@@ -1,14 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Element, Root } from "hast";
 import rehypeParse from "rehype-parse";
 import { unified } from "unified";
-import { collectCatalog } from "./catalog.ts";
+import { findCatalogResource } from "./catalog.ts";
 import { getGovernment, getHtml } from "./fetch-government.ts";
-import { governmentUrl, govbotSource, type Collection, type Dataset, type Entry, type FaqSource, type Snapshot } from "./model.ts";
+import { governmentUrl, govbotSource, type Collection, type Entry, type FaqSource, type Snapshot } from "./model.ts";
 
 const html = unified().use(rehypeParse);
 const digital = "https://www.digital.go.jp";
@@ -201,7 +201,7 @@ async function collectGovbot(): Promise<Snapshot> {
   }
 }
 
-async function collectPages(datasets: Dataset[]): Promise<{ sources: FaqSource[]; entries: Entry[] }> {
+async function collectPages(): Promise<{ sources: FaqSource[]; entries: Entry[] }> {
   const sources: FaqSource[] = [];
   const entries: Entry[] = [];
   const seen = new Set<string>();
@@ -248,29 +248,19 @@ async function collectPages(datasets: Dataset[]): Promise<{ sources: FaqSource[]
   const ppcTerms = ppc + "/notice/kiyaku/";
   await collect(ppc + "/personalinfo/faq/APPI_QA/", "個人情報保護委員会", ppcTerms, "個人情報保護", definitionQuestions, 100);
 
-  // Use CKAN's current resource URL for reviewed publishers and document families.
-  async function catalogFaq(name: string, scope: RegExp, publisher: string, terms: string, topic: string,
-                            parse: typeof headingQuestions, minimum: number) {
-    const dataset = datasets.find((item) => item.name === name);
-    const resource = dataset?.resources.find(({ url, format }) => format.toUpperCase() === "HTML" && scope.test(url));
-    if (!dataset || !resource) throw new Error(`Could not locate ${name} in e-Gov`);
-    await collect(resource.url, publisher, terms, topic, parse, minimum, dataset.url);
-  }
-  await catalogFaq("mext_20140912_0825", /^https:\/\/www\.mext\.go\.jp\/a_menu\/shotou\/kyoukasho\/[^/?#]+\.htm$/,
-    "文部科学省", "https://www.mext.go.jp/b_menu/1351168.htm", "教育・教科書", tableQuestions, 10);
-
+  const textbook = await findCatalogResource(
+    "mext_20140912_0825", /^https:\/\/www\.mext\.go\.jp\/a_menu\/shotou\/kyoukasho\/[^/?#]+\.htm$/,
+  );
+  await collect(textbook.url, "文部科学省", "https://www.mext.go.jp/b_menu/1351168.htm",
+    "教育・教科書", tableQuestions, 10, textbook.catalogUrl);
 
   return { sources, entries };
 }
 
 if (import.meta.main) {
-  const [output = join(import.meta.dirname, ".sorane", "collection.json"), catalogFile] = process.argv.slice(2);
-  const [datasets, govbot] = await Promise.all([
-    catalogFile ? readFile(catalogFile, "utf8").then((text) => JSON.parse(text) as Dataset[]) : collectCatalog(),
-    collectGovbot(),
-  ]);
-  const { sources, entries } = await collectPages(datasets);
-  const collection: Collection = { checkedAt: new Date().toISOString(), govbot, sources, entries, datasets };
+  const output = process.argv[2] ?? join(import.meta.dirname, ".sorane", "collection.json");
+  const [govbot, { sources, entries }] = await Promise.all([collectGovbot(), collectPages()]);
+  const collection: Collection = { checkedAt: new Date().toISOString(), govbot, sources, entries };
   await mkdir(dirname(output), { recursive: true });
   const temporary = output + "." + process.pid + ".tmp";
   await writeFile(temporary, JSON.stringify(collection));

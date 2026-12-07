@@ -25,17 +25,6 @@ export interface FaqSource {
   catalogUrl?: string;
 }
 
-export interface Dataset {
-  name: string;
-  title: string;
-  publisher: string;
-  publisherId: string;
-  url: string;
-  landingPage?: string;
-  publisherPage?: string;
-  resources: { title: string; url: string; format: string }[];
-}
-
 export const govbotSource: FaqSource = {
   id: "govbot",
   title: "総務省 Govbot FAQ",
@@ -44,19 +33,11 @@ export const govbotSource: FaqSource = {
   license: "https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html",
 };
 
-export const catalogHome = "https://data.e-gov.go.jp/data/ja/dataset/";
-export const catalogTerms = "https://data.e-gov.go.jp/info/terms/";
-
-export function faqLabel(value: string): boolean {
-  return /\bFAQ|\bQ\s*[&＆]\s*A|よくある(?:ご|お|御)?(?:質問|問[い]?合[わ]?せ)|質疑応答/i.test(value.normalize("NFKC"));
-}
-
 export interface Collection {
   checkedAt: string;
   govbot: Snapshot;
   sources: FaqSource[];
   entries: Entry[];
-  datasets: Dataset[];
 }
 
 export function governmentUrl(value: string | undefined, base?: string): string | undefined {

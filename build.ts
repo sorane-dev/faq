@@ -6,7 +6,6 @@ import { buildPage, escapeHtml, mergeConfig, runBuild } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
 import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
-import { renderCatalog } from "./catalog-pages.ts";
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
 
 interface Topic {
@@ -29,16 +28,19 @@ const snapshot: Snapshot = collection?.govbot ?? JSON.parse(execFileSync(
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 ));
 const entries = [...snapshot.entries, ...collection?.entries ?? []];
-const sources = [govbotSource, ...collection?.sources ?? []];
-const sourcesById = new Map(sources.map((source) => [source.id, source]));
+const sourcesById = new Map([govbotSource, ...collection?.sources ?? []].map((source) => [source.id, source]));
+const countsBySource = new Map<string, number>();
 const ids = new Set<string>();
 for (const entry of entries) {
   const id = entry.id.toLowerCase();
-  if (!/^[a-z][a-z0-9-]*$/.test(id) || ids.has(id) || (entry.sourceId && !sourcesById.has(entry.sourceId))) {
+  const sourceId = entry.sourceId ?? govbotSource.id;
+  if (!/^[a-z][a-z0-9-]*$/.test(id) || ids.has(id) || !sourcesById.has(sourceId)) {
     throw new Error(`Invalid, duplicate or unattributed FAQ: ${entry.id}`);
   }
   ids.add(id);
+  countsBySource.set(sourceId, (countsBySource.get(sourceId) ?? 0) + 1);
 }
+const sources = [...sourcesById.values()].filter(({ id }) => countsBySource.has(id));
 const content = join(cwd, ".sorane", "content");
 const dist = join(cwd, "dist");
 const themeVersion = createHash("sha256").update(readFileSync(
@@ -129,7 +131,7 @@ function html(path: string, title: string, bodyHtml: string, scripts: string[] =
     lang: "ja",
     pageKind: "website",
     headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a>${
-      collection ? '<a href="/sources/index.html">政府データの出典</a>' : ""
+      collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
     extraHead: scripts.map((url) => `<script type="module" src="${escapeHtml(url)}"></script>`),
   });
@@ -163,11 +165,6 @@ const sourceTerms = govbotSource.license;
 const sourceSummary = collection
   ? `${sources.length}件の公式出典からFAQを収録しています。`
   : `総務省 Govbot の${dateLabel}版を収録しています。`;
-const countsBySource = new Map<string, number>();
-for (const entry of entries) {
-  const id = entry.sourceId ?? govbotSource.id;
-  countsBySource.set(id, (countsBySource.get(id) ?? 0) + 1);
-}
 const originalLinks = sources.map((source) =>
   `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
     <p>${escapeHtml(source.publisher)} · ${countFormat.format(countsBySource.get(source.id) ?? 0)}件
@@ -381,7 +378,6 @@ html("data.html", "FAQデータ", `
   <h1>FAQデータ</h1>
   <p class="summary-count">${topics.size}分野・${entryCount}件${checkedLabel ? ` <span>／</span> ${checkedLabel}確認` : ""}</p>
   <p>${escapeHtml(sourceSummary)}</p>
-  ${collection ? '<p><a class="secondary" href="/sources/index.html">政府データの出典をすべて見る</a></p>' : ""}
   <h2>ダウンロード</h2>
   <ul class="items">${distributions.map((dist) => `<li><a href="${escapeHtml(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
   <p>CSV・JSONには分野、問い、回答、回答ページURL${collection ? "と原典のURL" : ""}を収録しています。OKFC（SQLite）は分野別です。</p>
@@ -394,19 +390,18 @@ html("data.html", "FAQデータ", `
   </table>
   <h2 id="sources">FAQ本文の出典と利用条件</h2>
   <p>出典の内容を閲覧用に整形しました。総務省 Govbot は${dateLabel}版を収録しています。</p>
-  <ul class="items">${originalLinks}</ul>
+  <ul class="items" id="faq-sources">${originalLinks}</ul>
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
 </article>`);
 
-if (collection) {
-  renderCatalog(collection.datasets, { label: checkedLabel!, iso: collection.checkedAt }, new Set(sources.map(({ url }) => url)),
-    (path, title, body) => html(path, title, body),
-    (path, body) => write(join(dist, path), body));
-}
-
 html("404.html", "ページが見つかりません", '<h1>ページが見つかりません</h1><p><a href="/">公開FAQを探す</a></p>');
-write(join(dist, "_redirects"), "/ /index.html 200\n");
+write(join(dist, "_redirects"), [
+  "/ /index.html 200",
+  "/sources/index.html /data.html#sources 301",
+  "/sources/faq.html /data.html#sources 301",
+  "",
+].join("\n"));
 const headers = join(dist, "_headers");
 write(headers, readFileSync(headers, "utf8").replace(
   "Cache-Control: public, max-age=31536000, immutable",
