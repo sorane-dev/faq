@@ -1,0 +1,24 @@
+site:
+  title: くらしの行政FAQ
+  description: 公開されている行政のよくある質問を、用件と分野から探せます。
+  base_url: https://faq.sorane.dev
+  lang: ja
+  open_data:
+    dcat_catalog: true
+
+build:
+  content_dir: .sorane/content
+  out_dir: dist
+  permalink: "{{slug}}.html"
+  static_dir: static
+  blog:
+    archives: false
+    tags: false
+  outputs:
+    catalog: true
+    llms_txt: true
+    okfc: true
+    feed: false
+  security:
+    link_scheme_check: error
+    csp_profile: strict
