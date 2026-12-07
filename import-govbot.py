@@ -1,5 +1,7 @@
 """Read the published Govbot XLSX snapshot and emit its rows as JSON."""
 
+import argparse
+import datetime
 import hashlib
 import io
 import json
@@ -39,14 +41,22 @@ def read_rows(workbook):
 
 
 def main():
-    if len(sys.argv) > 2:
-        raise SystemExit("usage: import-govbot.py [path to the Govbot XLSX]")
-    if len(sys.argv) == 2:
-        data = Path(sys.argv[1]).read_bytes()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("workbook", type=Path, nargs="?")
+    parser.add_argument("--published", nargs=2, metavar=("URL", "DATE"))
+    args = parser.parse_args()
+    if args.published and not args.workbook:
+        parser.error("--published requires a workbook downloaded from the official release page")
+
+    url, date = args.published or (WORKBOOK_URL, SNAPSHOT_DATE)
+    datetime.date.fromisoformat(date)
+    if args.workbook:
+        data = args.workbook.read_bytes()
     else:
         with urlopen(WORKBOOK_URL, timeout=30) as response:
             data = response.read(2 * 1024 * 1024)
-    if hashlib.sha256(data).hexdigest() != SHA256:
+    digest = hashlib.sha256(data).hexdigest()
+    if (not args.published or date <= SNAPSHOT_DATE) and digest != SHA256:
         raise SystemExit("The workbook differs from the published snapshot configured in import-govbot.py")
 
     rows = read_rows(data)
@@ -74,9 +84,9 @@ def main():
 
     json.dump({
         "source": SITE_SOURCE,
-        "workbook": WORKBOOK_URL,
-        "date": SNAPSHOT_DATE,
-        "sha256": SHA256,
+        "workbook": url,
+        "date": date,
+        "sha256": digest,
         "entries": entries,
     }, sys.stdout, ensure_ascii=False)
 

@@ -6,20 +6,8 @@ import { buildPage, escapeHtml, mergeConfig, runBuild } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
 import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
-interface Entry {
-  id: string;
-  topic: string;
-  question: string;
-  answer: string;
-}
-
-interface Snapshot {
-  source: string;
-  workbook: string;
-  date: string;
-  sha256: string;
-  entries: Entry[];
-}
+import { renderCatalog } from "./catalog-pages.ts";
+import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
 
 interface Topic {
   key: string;
@@ -31,11 +19,26 @@ const cwd = import.meta.dirname;
 const config = parseYaml(readFileSync(join(cwd, "sorane.yaml"), "utf8")) as MergeConfigInput;
 const resolved = mergeConfig(config);
 const site = resolved.site;
-const snapshot: Snapshot = JSON.parse(execFileSync(
+const args = process.argv.slice(2);
+const collection = args[0] === "--collection"
+  ? JSON.parse(readFileSync(args[1] ?? join(cwd, ".sorane", "collection.json"), "utf8")) as Collection
+  : undefined;
+const snapshot: Snapshot = collection?.govbot ?? JSON.parse(execFileSync(
   "python3",
-  [join(cwd, "import-govbot.py"), ...process.argv.slice(2)],
+  [join(cwd, "import-govbot.py"), ...args],
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 ));
+const entries = [...snapshot.entries, ...collection?.entries ?? []];
+const sources = [govbotSource, ...collection?.sources ?? []];
+const sourcesById = new Map(sources.map((source) => [source.id, source]));
+const ids = new Set<string>();
+for (const entry of entries) {
+  const id = entry.id.toLowerCase();
+  if (!/^[a-z][a-z0-9-]*$/.test(id) || ids.has(id) || (entry.sourceId && !sourcesById.has(entry.sourceId))) {
+    throw new Error(`Invalid, duplicate or unattributed FAQ: ${entry.id}`);
+  }
+  ids.add(id);
+}
 const content = join(cwd, ".sorane", "content");
 const dist = join(cwd, "dist");
 const themeVersion = createHash("sha256").update(readFileSync(
@@ -81,9 +84,9 @@ function answerMarkdown(answer: string): string {
   let text = "";
   let offset = 0;
   for (const match of answer.matchAll(links)) {
-    const url = new URL(match[2]);
+    const url = URL.parse(match[2]);
     text += markdownText(answer.slice(offset, match.index));
-    if (url.username || url.password) {
+    if (!url || url.username || url.password) {
       text += markdownText(match[1]);
     } else {
       text += `[${markdownText(match[1].trim())}](<${url.href}>)`;
@@ -125,14 +128,16 @@ function html(path: string, title: string, bodyHtml: string, scripts: string[] =
     rootPrefix: "/",
     lang: "ja",
     pageKind: "website",
-    headerSearchHtml: '<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a></nav>',
+    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a>${
+      collection ? '<a href="/sources/index.html">政府データの出典</a>' : ""
+    }</nav>`,
     extraHead: scripts.map((url) => `<script type="module" src="${escapeHtml(url)}"></script>`),
   });
   write(join(dist, path), page.replace('href="/assets/main.css"', `href="/assets/main.css?v=${themeVersion}"`));
 }
 
 const topics = new Map<string, Topic>();
-for (const entry of snapshot.entries) {
+for (const entry of entries) {
   const label = entry.topic;
   if (!topics.has(label)) {
     const key = majorTopicSlugs[label] ?? `group-${createHash("sha256").update(label).digest("hex").slice(0, 12)}`;
@@ -146,11 +151,28 @@ const orderedTopics = [
 ];
 
 rmSync(content, { force: true, recursive: true });
-const dataRoot = `/data/faq-${snapshot.date}`;
+const govbotRoot = `/data/faq-${snapshot.date}`;
+const dataRoot = collection ? "/data/faq-current" : govbotRoot;
 const dateLabel = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "UTC" }).format(new Date(snapshot.date));
-const entryCount = countFormat.format(snapshot.entries.length);
+const entryCount = countFormat.format(entries.length);
+const checkedLabel = collection && new Intl.DateTimeFormat("ja-JP", {
+  dateStyle: "long", timeZone: "Asia/Tokyo",
+}).format(new Date(collection.checkedAt));
 const sourceLabel = `総務省 Govbot FAQ（${dateLabel}時点）`;
-const sourceTerms = "https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html";
+const sourceTerms = govbotSource.license;
+const sourceSummary = collection
+  ? `${sources.length}件の公式出典からFAQを収録しています。`
+  : `総務省 Govbot の${dateLabel}版を収録しています。`;
+const countsBySource = new Map<string, number>();
+for (const entry of entries) {
+  const id = entry.sourceId ?? govbotSource.id;
+  countsBySource.set(id, (countsBySource.get(id) ?? 0) + 1);
+}
+const originalLinks = sources.map((source) =>
+  `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
+    <p>${escapeHtml(source.publisher)} · ${countFormat.format(countsBySource.get(source.id) ?? 0)}件
+    · <a href="${escapeHtml(source.license)}">利用条件</a>${source.catalogUrl
+      ? ` · <a href="${escapeHtml(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</p></li>`).join("\n");
 const generatorRepository = "https://github.com/sorane-dev/sites";
 const generatorLinkLabel = "サイト生成ツールのソースコード（GitHub）";
 const distributions = [
@@ -159,41 +181,44 @@ const distributions = [
   { title: "分野別 OKFC の一覧", format: "JSON", accessURL: "/okf/registry.json" },
   { title: "総務省の原本（Excel）", format: "XLSX", accessURL: snapshot.workbook },
 ];
-for (const entry of snapshot.entries) {
+for (const entry of entries) {
   const topic = topics.get(entry.topic)!;
   const question = entry.question.replace(/\s+/g, " ");
-  const next = nextActions[entry.topic] ?? ["総務省の案内を確認する", snapshot.source];
+  const source = sourcesById.get(entry.sourceId ?? govbotSource.id)!;
+  const originUrl = entry.sourceUrl ?? snapshot.source;
+  const originLabel = entry.sourceId ? `${source.publisher}「${source.title}」` : sourceLabel;
+  const originalId = entry.originalId ?? entry.id;
+  const next = entry.sourceId ? ["公式の回答を確認する", originUrl]
+    : nextActions[entry.topic] ?? ["総務省の案内を確認する", snapshot.source];
   const body = [
     `## ${markdownText(question)} {#answer}`,
     answerMarkdown(entry.answer),
     "### 次の案内",
-    `- [${next[0]}](${next[1]})`,
+    `- [${next[0]}](<${next[1]}>)`,
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
     "- [すべてのFAQを探す](/)",
-    `**出典** [${sourceLabel}](${snapshot.source}) · ID ${entry.id}
+    `**出典** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : ""}
 
-掲載内容は閲覧用に整形しています。対象や手続きが地域で異なる場合は、担当窓口の案内をご確認ください。`,
+掲載内容は閲覧用に整形しています。図表や最新の情報は公式ページをご確認ください。`,
   ].join("\n\n").replace(/\n\n- \[/g, "\n- [");
   write(join(content, topic.key, `${entry.id.toLowerCase()}.md`), doc({
     type: "faq", title: question, tags: [entry.topic], profile: "sorane-okf/0.3",
-    sources: [{ title: sourceLabel, resource: snapshot.source, id: entry.id }],
+    sources: [{ title: originLabel, resource: originUrl, id: originalId, license: source.license }],
   }, body));
 }
 
 write(join(content, "index.md"), doc({ type: "index", title: site.title }, site.description));
 write(join(content, "data.md"), doc({
-  type: "dataset", title: "FAQデータ", identifier: `govbot-faq-${snapshot.date}`,
+  type: "dataset", title: "FAQデータ", identifier: collection ? "sorane-government-faq" : `govbot-faq-${snapshot.date}`,
   description: `${entryCount}件・${topics.size}分野のFAQを公開用に整形したデータです。`,
-  resource: snapshot.workbook,
-  license: sourceTerms,
+  resource: collection ? site.base_url + dataRoot + ".json" : snapshot.workbook,
+  license: collection ? site.base_url + "/data.html#sources" : sourceTerms,
+  sources: sources.map(({ title, url, license }) => ({ title, resource: url, license })),
   publisher: { name: "空音", url: "https://sorane.dev" },
   profile: "sorane-okf/0.3",
   distributions,
-}, `総務省の [Govbot FAQデータ](${snapshot.source}) の${dateLabel}版を収録しています。
-
-CSV・JSON には原典の ID、分野、問い、回答と、この試作での回答ページ URL を収録しています。回答欄のリンクや改行は原本の表記を保持しています。CSV は UTF-8 です。OKFC（SQLite）は分野別に配布しています。各分野の一覧からも取得できます。
-
-原本の利用条件は[総務省ホームページの利用規約](${sourceTerms})、最新の配布版は[総務省の配布ページ](${snapshot.source})でご確認ください。このサイトは公開データ活用の試作です。
+}, `${sourceSummary}
+各データの利用条件は、出典に記載しています。掲載内容は閲覧用に整形しています。
 
 - [FAQを探す](/)
 - [データカタログ（DCAT）](/catalog-dcat.jsonld)
@@ -220,24 +245,39 @@ for (const topic of orderedTopics) {
     throw new Error(`The OKFC pack for ${topic.label} was not generated`);
   }
 }
-const publicEntries = snapshot.entries.map((entry) => ({ ...entry, url: site.base_url + entryUrl(entry) }));
-write(join(dist, `${dataRoot}.json`), JSON.stringify({
-  source: snapshot.source, workbook: snapshot.workbook, date: snapshot.date, sha256: snapshot.sha256, entries: publicEntries,
-}, null, 2) + "\n");
 function csvCell(value: string): string {
   const safe = /^[=+\-@\t\r\n]/.test(value) ? "'" + value : value;
   return `"${safe.replaceAll('"', '""')}"`;
 }
-write(join(dist, `${dataRoot}.csv`), [
-  "ID,第一階層,問い,回答,回答ページ",
-  ...publicEntries.map(({ id, topic, question, answer, url }) => [id, topic, question, answer, url].map(csvCell).join(",")),
-].join("\r\n") + "\r\n");
+function publishRows(path: string, records: Entry[], combined: boolean) {
+  const publicEntries = records.map((entry) => ({
+    ...entry,
+    url: site.base_url + entryUrl(entry),
+    ...(combined ? {
+      sourceId: entry.sourceId ?? govbotSource.id,
+      originalId: entry.originalId ?? entry.id,
+      sourceUrl: entry.sourceUrl ?? snapshot.source,
+    } : {}),
+  }));
+  const metadata = combined
+    ? { checkedAt: collection?.checkedAt, sources, govbot: { workbook: snapshot.workbook, date: snapshot.date, sha256: snapshot.sha256 } }
+    : { source: snapshot.source, workbook: snapshot.workbook, date: snapshot.date, sha256: snapshot.sha256 };
+  write(join(dist, `${path}.json`), JSON.stringify({ ...metadata, entries: publicEntries }, null, 2) + "\n");
+  write(join(dist, `${path}.csv`), [
+    "ID,第一階層,問い,回答,回答ページ" + (combined ? ",原典ID,出典URL" : ""),
+    ...publicEntries.map(({ id, topic, question, answer, url, originalId, sourceUrl }) =>
+      [id, topic, question, answer, url, ...(combined ? [originalId!, sourceUrl!] : [])].map(csvCell).join(",")),
+  ].join("\r\n") + "\r\n");
+}
+publishRows(govbotRoot, snapshot.entries, false);
+if (collection) publishRows(dataRoot, entries, true);
 
-const index = snapshot.entries.map((entry) => ({
+const index = entries.map((entry) => ({
   id: entry.id,
   topic: topics.get(entry.topic)!.key,
   question: entry.question.replace(/\s+/g, " "),
   answer: answerText(entry.answer),
+  publisher: sourcesById.get(entry.sourceId ?? govbotSource.id)!.publisher,
 }));
 const indexJson = JSON.stringify(index);
 const indexUrl = `/data/search-${createHash("sha256").update(indexJson).digest("hex").slice(0, 16)}.json`;
@@ -248,7 +288,7 @@ const searchExamples = exampleQueries.map(([label, query]) =>
 const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
 const leadingTopics = topicsByCount.slice(0, 5);
 const largestTopic = topicsByCount[0]!.entries.length;
-const share = (count: number) => shareFormat.format(count / snapshot.entries.length);
+const share = (count: number) => shareFormat.format(count / entries.length);
 // A logarithmic scale keeps small categories readable when the dataset is uneven.
 const cloudLinks = orderedTopics.map((topic) => {
   const size = Math.round(8 * Math.log(topic.entries.length) / Math.max(1, Math.log(largestTopic)));
@@ -261,7 +301,7 @@ const barRows = leadingTopics.map((topic) => `<li class="coverage-row">
     <span>${countFormat.format(topic.entries.length)}件 <small>${share(topic.entries.length)}</small></span></div>
   <meter min="0" max="${largestTopic}" value="${topic.entries.length}" aria-hidden="true"></meter>
 </li>`).join("\n");
-const entriesById = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
+const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
 const sampleCards = sampleQuestionIds.map((id) => entriesById.get(id)).filter((entry): entry is Entry => !!entry)
   .map((entry) => `<li><a class="question-card" href="${entryUrl(entry)}">
     <span class="question-category">${escapeHtml(entry.topic)}</span>
@@ -271,7 +311,7 @@ html("index.html", site.title, `
 <section class="hero" aria-labelledby="hero-heading">
   <p class="summary-count">${topics.size}分野 <span>／</span> ${entryCount}件の公開FAQ</p>
   <h1 id="hero-heading">暮らしの手続きを、<br>用件から探す。</h1>
-  <p class="summary">子育て、マイナンバー、年金など、国の制度や相談窓口を調べられます。</p>
+  <p class="summary">子育て、マイナンバー、医療保険など、府省庁が公開している質問と回答を探せます。</p>
   <form id="faq-search" data-index="${indexUrl}" hidden>
     <label for="query">公開FAQを検索</label>
     <div class="search-row">
@@ -291,7 +331,7 @@ html("index.html", site.title, `
   <p id="search-status" role="status"></p>
   <ol id="hits" class="items"></ol>
   <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
-  <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="${snapshot.source}">総務省の案内を確認する</a></div>
+  <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="/data.html#sources">公式の出典を探す</a></div>
 </section>
 <section id="topics" aria-labelledby="topics-heading" class="topics">
   <div class="explore-heading">
@@ -313,7 +353,7 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
   <ul class="sample-grid">${sampleCards}</ul>
 </section>` : ""}
 <aside class="data-callout" aria-labelledby="data-heading">
-  <div><h2 id="data-heading">FAQデータを使う</h2><p>総務省 Govbot の${dateLabel}版を収録した試作サイトです。</p></div>
+  <div><h2 id="data-heading">FAQデータを使う</h2><p>${escapeHtml(sourceSummary)}</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
 </aside>`, ["/static/search.mjs"]);
 
@@ -339,26 +379,31 @@ html("data.html", "FAQデータ", `
 <p class="breadcrumb"><a href="/">FAQを探す</a> / FAQデータ</p>
 <article class="dataset-page">
   <h1>FAQデータ</h1>
-  <p class="summary-count">${dateLabel}版 <span>／</span> ${topics.size}分野・${entryCount}件</p>
-  <p>総務省 Govbot の公開FAQを、検索・再利用しやすい形式に整形しました。</p>
+  <p class="summary-count">${topics.size}分野・${entryCount}件${checkedLabel ? ` <span>／</span> ${checkedLabel}確認` : ""}</p>
+  <p>${escapeHtml(sourceSummary)}</p>
+  ${collection ? '<p><a class="secondary" href="/sources/index.html">政府データの出典をすべて見る</a></p>' : ""}
   <h2>ダウンロード</h2>
   <ul class="items">${distributions.map((dist) => `<li><a href="${escapeHtml(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
-  <p>CSV・JSONには原典のID、分野、問い、回答、この試作での回答ページURLを収録しています。OKFC（SQLite）は分野別です。</p>
+  <p>CSV・JSONには分野、問い、回答、回答ページURL${collection ? "と原典のURL" : ""}を収録しています。OKFC（SQLite）は分野別です。</p>
   <h2 id="breakdown">分野別の内訳</h2>
   <table class="breakdown-table">
     <caption>分野ごとの収録件数と、全FAQに占める割合</caption>
     <thead><tr><th scope="col">分野</th><th scope="col">件数</th><th scope="col">割合</th></tr></thead>
     <tbody>${topicsByCount.map((topic) => `<tr><th scope="row"><a href="${topicUrl(topic)}">${escapeHtml(topic.label)}</a></th><td>${countFormat.format(topic.entries.length)}件</td><td>${share(topic.entries.length)}</td></tr>`).join("\n")}</tbody>
-    <tfoot><tr><th scope="row">合計</th><td>${entryCount}件</td><td>${share(snapshot.entries.length)}</td></tr></tfoot>
+    <tfoot><tr><th scope="row">合計</th><td>${entryCount}件</td><td>${share(entries.length)}</td></tr></tfoot>
   </table>
-  <h2>出典と利用条件</h2>
-  <ul class="items">
-    <li><a href="${snapshot.source}">総務省のFAQ配布ページ</a></li>
-    <li><a href="${sourceTerms}">総務省ホームページの利用規約</a></li>
-    <li><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></li>
-  </ul>
+  <h2 id="sources">FAQ本文の出典と利用条件</h2>
+  <p>出典の内容を閲覧用に整形しました。総務省 Govbot は${dateLabel}版を収録しています。</p>
+  <ul class="items">${originalLinks}</ul>
+  <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
 </article>`);
+
+if (collection) {
+  renderCatalog(collection.datasets, checkedLabel!, new Set(sources.map(({ url }) => url)),
+    (path, title, body) => html(path, title, body),
+    (path, body) => write(join(dist, path), body));
+}
 
 html("404.html", "ページが見つかりません", '<h1>ページが見つかりません</h1><p><a href="/">公開FAQを探す</a></p>');
 write(join(dist, "_redirects"), "/ /index.html 200\n");
@@ -367,4 +412,4 @@ write(headers, readFileSync(headers, "utf8").replace(
   "Cache-Control: public, max-age=31536000, immutable",
   "Cache-Control: public, max-age=300",
 ));
-console.log(`FAQ prototype: ${entryCount} entries, ${topics.size} topics in ${dist}`);
+console.log(`FAQ: ${entryCount} entries, ${topics.size} topics in ${dist}`);

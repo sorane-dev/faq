@@ -1,0 +1,17 @@
+{
+  "name": "sorane-faq",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "rehype-parse": "9.0.1",
+    "robots-parser": "3.1.2",
+    "unified": "11.0.5"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.1"
+  }
+}

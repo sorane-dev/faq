@@ -1,0 +1,76 @@
+name: Refresh government FAQ
+
+on:
+  pull_request:
+    paths:
+      - "faq/**"
+      - ".github/workflows/faq.yml"
+  schedule:
+    # Monday at 06:23 JST
+    - cron: "23 21 * * 0"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the validated build to faq.sorane.dev
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: faq-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            faq/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix faq
+          npm exec -- playwright install --with-deps chromium
+
+      - name: Check collectors and crawl official sources
+        run: |
+          node --test faq/collector.test.ts
+          node faq/crawl.ts
+
+      - name: Build and check the static site
+        run: |
+          node faq/build.ts --collection
+          npm run dev --prefix faq -- --port 4187 > "${RUNNER_TEMP}/faq-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true; cat "${RUNNER_TEMP}/faq-preview.log"' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://localhost:4187/ -o /dev/null; then break; fi
+            if [ "$attempt" -eq 30 ]; then exit 1; fi
+            sleep 1
+          done
+          node faq/check.mjs http://localhost:4187 --multi-source
+          npm run deploy --prefix faq -- --dry-run
+
+      - name: Deploy to faq.sorane.dev
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy --prefix faq
+
+      - name: Check the public site
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+        run: node faq/check.mjs https://faq.sorane.dev --multi-source

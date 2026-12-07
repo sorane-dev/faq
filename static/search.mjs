@@ -85,7 +85,7 @@ function mountSearch(form) {
       const item = document.createElement("li");
       const label = document.createElement("span");
       label.className = "result-topic";
-      label.textContent = topicNames.get(record.topic) ?? "";
+      label.textContent = [topicNames.get(record.topic), record.publisher].filter(Boolean).join(" · ");
       const link = document.createElement("a");
       link.href = "/" + encodeURIComponent(record.id.toLowerCase()) + ".html";
       link.textContent = record.question;
