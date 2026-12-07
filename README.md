@@ -20,9 +20,9 @@ node faq/check.mjs http://localhost:4187 --multi-source
 
 ## 取り込み範囲
 
-[総務省の配布ページ](https://www.soumu.go.jp/main_sosiki/hyouka/soudan_n/kyotsucb_top.html#faq)から現行のGovbot原本と版の日付を取得します。デジタル庁の案内ページからFAQを探し、厚生労働省・個人情報保護委員会のFAQと、[e-Govデータポータル](https://data.e-gov.go.jp/data/ja/api_guide)に登録された文部科学省のFAQも取り込みます。対象ページと利用条件は `crawl.ts` に記載しています。回答には公式ページと利用条件を付け、元のページに質問のアンカーがある場合はそこへリンクします。
+[総務省の配布ページ](https://www.soumu.go.jp/main_sosiki/hyouka/soudan_n/kyotsucb_top.html#faq)から現行のGovbot原本と版の日付を取得します。デジタル庁の案内ページ、厚生労働省、個人情報保護委員会のFAQも取り込みます。文部科学省の教科書FAQは、[対応するe-Govデータセット](https://data.e-gov.go.jp/data/ja/dataset/mext_20140912_0825)から原典のURLを取得します。回答には公式ページと利用条件を付け、元のページに質問のアンカーがある場合はそこへリンクします。
 
-`/sources/index.html` では e-Gov の全公開データセットを掲載元別に表示し、各データセットの e-Gov ページと `go.jp` の配布・掲載URLをたどれます。カタログのメタデータにFAQを示す文言がある資料は `/sources/faq.html` に表示します。PDF、旧式の表計算ファイル、抽出器を用意していないサイトなどは、公式リンクから閲覧できます。
+「FAQデータ」の出典一覧には、本文を収録した公式ページの名称、掲載元、収録件数、利用条件を載せます。配布JSONの `sources` には同じ出典が入り、各回答の `sourceId` から参照できます。
 
 ## 定期更新
 

@@ -3,7 +3,7 @@ import test from "node:test";
 import rehypeParse from "rehype-parse";
 import { unified } from "unified";
 import { definitionQuestions, headingQuestions, tableQuestions } from "./crawl.ts";
-import { faqLabel, governmentUrl } from "./model.ts";
+import { governmentUrl } from "./model.ts";
 
 const html = unified().use(rehypeParse);
 const base = "https://www.digital.go.jp/policies/faq";
@@ -34,13 +34,11 @@ test("table pairs retain the original anchor and pair only the matching Q and A"
   }]);
 });
 
-test("catalog links are public government URLs and FAQ labels include Japanese punctuation", () => {
+test("source links must point to government domains", () => {
   assert.equal(governmentUrl("/files/qa.pdf", base), "https://www.digital.go.jp/files/qa.pdf");
   for (const url of ["https://go.jp.example.com", "https://user@www.digital.go.jp", "javascript:alert(1)", "https://www.digital.go.jp:8000/"]) {
     assert.equal(governmentUrl(url), undefined);
   }
-  for (const title of ["よくあるお問い合わせ（ＦＡＱ）", "教科書Ｑ＆Ａ", "質疑応答集"]) assert.ok(faqLabel(title));
-  assert.ok(!faqLabel("予算報告書"));
 });
 
 

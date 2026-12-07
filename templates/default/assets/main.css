@@ -237,9 +237,6 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .items li { padding: .9rem .2rem; border-bottom: 1px solid var(--line); }
 .items a { font-size: 1.04rem; font-weight: 690; }
 .items p { margin: .3rem 0 0; }
-.catalog-list a { overflow-wrap: anywhere; }
-.catalog-list h2 { margin: 0; }
-.catalog-list li li { padding-block: .2rem; border-bottom: 0; }
 .result-topic { display: block; color: var(--subtle); font-size: .85rem; }
 .breadcrumb { margin-block: 1.5rem .65rem; color: var(--subtle); font-size: .94rem; }
 .topic-page h1, .faq-header h1, .dataset-header h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }

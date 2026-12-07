@@ -5,7 +5,7 @@ import { chromium, expect } from "@playwright/test";
 const origin = process.argv[2] ?? "http://localhost:4187";
 const multiSource = process.argv.includes("--multi-source");
 const expectedSnapshot = process.argv.includes("--expect-current")
-  ? JSON.parse(readFileSync(new URL("./dist/sources/catalog.json", import.meta.url), "utf8")).checkedAt
+  ? JSON.parse(readFileSync(new URL("./dist/data/faq-current.json", import.meta.url), "utf8")).checkedAt
   : undefined;
 if (process.argv.includes("--expect-current")) assert.ok(expectedSnapshot, "The build must have a publication timestamp");
 const browser = await chromium.launch();
@@ -97,8 +97,13 @@ try {
   assert.equal(entries.length, faqCount);
   if (multiSource) {
     assert.ok(sources.length > 4);
-    assert.ok(entries.every(({ sourceUrl, sourceId }) =>
-      new URL(sourceUrl).hostname.endsWith(".go.jp") && sources.some(({ id }) => id === sourceId)));
+    assert.ok(entries.every(({ sourceUrl }) => new URL(sourceUrl).hostname.endsWith(".go.jp")));
+    assert.deepEqual(sources.map(({ id }) => id).sort(), [...new Set(entries.map(({ sourceId }) => sourceId))].sort());
+    const officialLinks = await page.locator("#faq-sources > li > a").evaluateAll((anchors) =>
+      anchors.map((link) => ({ title: link.textContent, url: link.href })));
+    assert.deepEqual(officialLinks, sources.map(({ title, url }) => ({ title, url })));
+    await expect(page.locator("#faq-sources").getByRole("link", { name: "e-Govのデータセット" })).toHaveAttribute(
+      "href", "https://data.e-gov.go.jp/data/ja/dataset/mext_20140912_0825");
   }
   const countsByTopic = new Map();
   for (const { topic } of entries) countsByTopic.set(topic, (countsByTopic.get(topic) ?? 0) + 1);
@@ -115,27 +120,17 @@ try {
   assert.equal((await pack.body()).subarray(0, 15).toString(), "SQLite format 3");
   assert.equal((await page.request.get(new URL("/unlisted-faq.html", origin).toString())).status(), 404);
   if (multiSource) {
-    await page.getByRole("link", { name: "政府データの出典をすべて見る" }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("政府データの出典");
-    const result = await page.request.get(new URL("/sources/catalog.json", origin).toString());
-    assert.ok(result.ok());
-    const catalog = await result.json();
-    if (expectedSnapshot) assert.equal(catalog.checkedAt, expectedSnapshot);
-    assert.ok(catalog.datasets > 10_000 && catalog.urls > catalog.datasets);
-    assert.equal(catalog.publishers.reduce((total, { count }) => total + count, 0), catalog.datasets);
-    const group = catalog.publishers.find(({ publisher }) => publisher === "文部科学省");
-    assert.ok(group?.pages.length > 1);
-    await page.getByRole("link", { name: "文部科学省", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("文部科学省");
-    await page.getByRole("link", { name: "次のページ" }).click();
-    await expect(page.getByRole("link", { name: "前のページ" })).toBeVisible();
-    await page.goto(new URL("/sources/faq.html", origin).toString());
-    const candidate = page.locator("main li").filter({
-      has: page.getByRole("link", { name: "教科書Q&A", exact: true }),
-    });
-    await expect(candidate).toContainText("FAQ本文を収録");
-    await expect(candidate.getByRole("link", { name: "e-Govのデータセット" })).toHaveAttribute(
-      "href", "https://data.e-gov.go.jp/data/ja/dataset/mext_20140912_0825");
+    const sourceSection = new URL("/data.html#sources", origin).href;
+    await page.getByRole("link", { name: "FAQの出典", exact: true }).click();
+    await expect(page).toHaveURL(sourceSection);
+    for (const path of ["/sources/index.html", "/sources/faq.html"]) {
+      await page.goto(new URL(path, origin).href);
+      await expect(page).toHaveURL(sourceSection);
+    }
+    for (const path of ["/sources/catalog.json", "/sources/org_1500-1.html", "/sources/org_1500-1.json"]) {
+      const oldPage = await page.request.get(new URL(path, origin).href);
+      assert.equal(oldPage.status(), 404, path);
+    }
   }
   assert.deepEqual(errors, []);
 
