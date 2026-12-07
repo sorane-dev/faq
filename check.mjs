@@ -10,6 +10,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
+  await expect(page.locator(".data-callout p")).toHaveText(/^総務省 Govbot の.+版を収録した試作サイトです。$/);
   await expect(page.locator(".topic-card")).toHaveCount(27);
   const cloud = page.locator(".topic-cloud");
   const renderedCounts = await cloud.locator(".topic-card").evaluateAll((links) => links.map((link) => ({
@@ -60,6 +61,8 @@ try {
 
   await page.getByRole("link", { name: "FAQデータ", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("FAQデータ");
+  await expect(page.getByRole("link", { name: "サイト生成ツールのソースコード（GitHub）" }))
+    .toHaveAttribute("href", "https://github.com/sorane-dev/sites");
   const links = await page.locator("main a[href]").evaluateAll((anchors) =>
     anchors.map((a) => a.getAttribute("href")));
   const json = links.find((link) => /^\/data\/faq-.+\.json$/.test(link));

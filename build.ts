@@ -151,6 +151,8 @@ const dateLabel = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone
 const entryCount = countFormat.format(snapshot.entries.length);
 const sourceLabel = `総務省 Govbot FAQ（${dateLabel}時点）`;
 const sourceTerms = "https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html";
+const generatorRepository = "https://github.com/sorane-dev/sites";
+const generatorLinkLabel = "サイト生成ツールのソースコード（GitHub）";
 const distributions = [
   { title: "整形済み CSV", format: "CSV", accessURL: `${dataRoot}.csv` },
   { title: "整形済み JSON", format: "JSON", accessURL: `${dataRoot}.json` },
@@ -170,7 +172,7 @@ for (const entry of snapshot.entries) {
     "- [すべてのFAQを探す](/)",
     `**出典** [${sourceLabel}](${snapshot.source}) · ID ${entry.id}
 
-空音が閲覧用に整形した公開データです。対象や手続きが地域で異なる場合は、担当窓口の案内をご確認ください。`,
+掲載内容は閲覧用に整形しています。対象や手続きが地域で異なる場合は、担当窓口の案内をご確認ください。`,
   ].join("\n\n").replace(/\n\n- \[/g, "\n- [");
   write(join(content, topic.key, `${entry.id.toLowerCase()}.md`), doc({
     type: "faq", title: question, tags: [entry.topic], profile: "sorane-okf/0.3",
@@ -191,10 +193,11 @@ write(join(content, "data.md"), doc({
 
 CSV・JSON には原典の ID、分野、問い、回答と、この試作での回答ページ URL を収録しています。回答欄のリンクや改行は原本の表記を保持しています。CSV は UTF-8 です。OKFC（SQLite）は分野別に配布しています。各分野の一覧からも取得できます。
 
-原本の利用条件は[総務省ホームページの利用規約](https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html)、最新の配布版は[総務省の配布ページ](${snapshot.source})でご確認ください。このサイトは空音による公開データ活用の試作です。
+原本の利用条件は[総務省ホームページの利用規約](${sourceTerms})、最新の配布版は[総務省の配布ページ](${snapshot.source})でご確認ください。このサイトは公開データ活用の試作です。
 
 - [FAQを探す](/)
-- [データカタログ（DCAT）](/catalog-dcat.jsonld)`));
+- [データカタログ（DCAT）](/catalog-dcat.jsonld)
+- [${generatorLinkLabel}](${generatorRepository})`));
 
 await runBuild({
   cwd,
@@ -310,7 +313,7 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
   <ul class="sample-grid">${sampleCards}</ul>
 </section>` : ""}
 <aside class="data-callout" aria-labelledby="data-heading">
-  <div><h2 id="data-heading">FAQデータを使う</h2><p>総務省 Govbot の${dateLabel}版を収録した空音の試作です。</p></div>
+  <div><h2 id="data-heading">FAQデータを使う</h2><p>総務省 Govbot の${dateLabel}版を収録した試作サイトです。</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
 </aside>`, ["/static/search.mjs"]);
 
@@ -337,7 +340,7 @@ html("data.html", "FAQデータ", `
 <article class="dataset-page">
   <h1>FAQデータ</h1>
   <p class="summary-count">${dateLabel}版 <span>／</span> ${topics.size}分野・${entryCount}件</p>
-  <p>総務省 Govbot の公開FAQを、空音が検索・再利用しやすい形式に整形しました。</p>
+  <p>総務省 Govbot の公開FAQを、検索・再利用しやすい形式に整形しました。</p>
   <h2>ダウンロード</h2>
   <ul class="items">${distributions.map((dist) => `<li><a href="${escapeHtml(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
   <p>CSV・JSONには原典のID、分野、問い、回答、この試作での回答ページURLを収録しています。OKFC（SQLite）は分野別です。</p>
@@ -354,6 +357,7 @@ html("data.html", "FAQデータ", `
     <li><a href="${sourceTerms}">総務省ホームページの利用規約</a></li>
     <li><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></li>
   </ul>
+  <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
 </article>`);
 
 html("404.html", "ページが見つかりません", '<h1>ページが見つかりません</h1><p><a href="/">公開FAQを探す</a></p>');
