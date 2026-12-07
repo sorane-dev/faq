@@ -309,7 +309,7 @@ const sampleCards = sampleQuestionIds.map((id) => entriesById.get(id)).filter((e
   </a></li>`).join("\n");
 html("index.html", site.title, `
 <section class="hero" aria-labelledby="hero-heading">
-  <p class="summary-count">${topics.size}分野 <span>／</span> ${entryCount}件の公開FAQ</p>
+  <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${topics.size}分野 <span>／</span> ${entryCount}件の公開FAQ</p>
   <h1 id="hero-heading">暮らしの手続きを、<br>用件から探す。</h1>
   <p class="summary">子育て、マイナンバー、医療保険など、府省庁が公開している質問と回答を探せます。</p>
   <form id="faq-search" data-index="${indexUrl}" hidden>
@@ -400,7 +400,7 @@ html("data.html", "FAQデータ", `
 </article>`);
 
 if (collection) {
-  renderCatalog(collection.datasets, checkedLabel!, new Set(sources.map(({ url }) => url)),
+  renderCatalog(collection.datasets, { label: checkedLabel!, iso: collection.checkedAt }, new Set(sources.map(({ url }) => url)),
     (path, title, body) => html(path, title, body),
     (path, body) => write(join(dist, path), body));
 }

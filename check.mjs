@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
 
 const origin = process.argv[2] ?? "http://localhost:4187";
 const multiSource = process.argv.includes("--multi-source");
+const expectedSnapshot = process.argv.includes("--expect-current")
+  ? JSON.parse(readFileSync(new URL("./dist/sources/catalog.json", import.meta.url), "utf8")).checkedAt
+  : undefined;
+if (process.argv.includes("--expect-current")) assert.ok(expectedSnapshot, "The build must have a publication timestamp");
 const browser = await chromium.launch();
 
 try {
@@ -13,6 +18,7 @@ try {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
   await expect(page.locator(".data-callout p")).toHaveText(multiSource
     ? /公式出典からFAQを収録/ : /総務省 Govbot の.+版を収録/);
+  if (expectedSnapshot) await expect(page.locator(".hero .summary-count")).toHaveAttribute("data-checked-at", expectedSnapshot);
   const cloud = page.locator(".topic-cloud");
   const renderedCounts = await cloud.locator(".topic-card").evaluateAll((links) => links.map((link) => ({
     topic: link.querySelector(".topic-name").textContent,
@@ -86,7 +92,8 @@ try {
   assert.ok(json && csv && links.includes("/okf/registry.json"));
   const data = await page.request.get(new URL(json, origin).toString());
   assert.ok(data.ok());
-  const { entries, sources } = await data.json();
+  const { entries, sources, checkedAt } = await data.json();
+  if (expectedSnapshot) assert.equal(checkedAt, expectedSnapshot);
   assert.equal(entries.length, faqCount);
   if (multiSource) {
     assert.ok(sources.length > 4);
@@ -113,6 +120,7 @@ try {
     const result = await page.request.get(new URL("/sources/catalog.json", origin).toString());
     assert.ok(result.ok());
     const catalog = await result.json();
+    if (expectedSnapshot) assert.equal(catalog.checkedAt, expectedSnapshot);
     assert.ok(catalog.datasets > 10_000 && catalog.urls > catalog.datasets);
     assert.equal(catalog.publishers.reduce((total, { count }) => total + count, 0), catalog.datasets);
     const group = catalog.publishers.find(({ publisher }) => publisher === "文部科学省");

@@ -9,7 +9,7 @@ function link(url: string, label: string): string {
 
 export function renderCatalog(
   datasets: Dataset[],
-  checked: string,
+  checked: { label: string; iso: string },
   indexedUrls: Set<string>,
   html: (path: string, title: string, body: string) => void,
   write: (path: string, text: string) => void,
@@ -81,7 +81,7 @@ export function renderCatalog(
   html("sources/index.html", "政府データの出典", `
     <p class="breadcrumb"><a href="/data.html">FAQデータ</a> / 政府データの出典</p>
     <article class="dataset-page"><h1>政府データの出典</h1>
-    <p>${checked}確認 · ${count.format(datasets.length)}データセット · go.jp上の配布・掲載URL ${count.format(resourceUrls.size)}件</p>
+    <p>${checked.label}確認 · ${count.format(datasets.length)}データセット · go.jp上の配布・掲載URL ${count.format(resourceUrls.size)}件</p>
     <p>e-Govデータポータルを掲載元別に閲覧できます。データセットの詳細ページと、登録されているgo.jpの配布URLを掲載しています。</p>
     <ul class="items">
       <li>${link("/sources/faq.html", "カタログで見つかったFAQ資料")}（${count.format(candidates.size)}件）</li>
@@ -93,7 +93,7 @@ export function renderCatalog(
       `<li>${link(group.url, group.publisher)}（${count.format(group.count)}件）</li>`).join("")}</ul>
     </article>`);
   write("sources/catalog.json", JSON.stringify({
-    checked, source: catalogHome, license: catalogTerms, datasets: datasets.length,
+    checked: checked.label, checkedAt: checked.iso, source: catalogHome, license: catalogTerms, datasets: datasets.length,
     urls: resourceUrls.size, faqCandidates: candidates.size, publishers: manifest,
   }, null, 2) + "\n");
   console.log(`Catalog: ${datasets.length} datasets, ${resourceUrls.size} unique go.jp URLs, ${candidates.size} FAQ candidates`);

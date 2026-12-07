@@ -61,7 +61,7 @@ jobs:
             if [ "$attempt" -eq 30 ]; then exit 1; fi
             sleep 1
           done
-          node faq/check.mjs http://localhost:4187 --multi-source
+          node faq/check.mjs http://localhost:4187 --multi-source --expect-current
           npm run deploy --prefix faq -- --dry-run
 
       - name: Deploy to faq.sorane.dev
@@ -73,4 +73,9 @@ jobs:
 
       - name: Check the public site
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
-        run: node faq/check.mjs https://faq.sorane.dev --multi-source
+        run: |
+          for attempt in {1..12}; do
+            if node faq/check.mjs https://faq.sorane.dev --multi-source --expect-current; then exit 0; fi
+            if [ "$attempt" -lt 12 ]; then sleep 20; fi
+          done
+          exit 1
