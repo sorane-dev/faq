@@ -38,7 +38,9 @@ const snapshot: Snapshot = JSON.parse(execFileSync(
 ));
 const content = join(cwd, ".sorane", "content");
 const dist = join(cwd, "dist");
-const home = "/";
+const themeVersion = createHash("sha256").update(readFileSync(
+  join(cwd, "templates", "default", "assets", "main.css"),
+)).digest("hex").slice(0, 12);
 const pageSize = 40;
 
 const exampleQueries = [
@@ -60,6 +62,10 @@ const nextActions: Record<string, [string, string]> = {
   子育て: ["子育ての制度・支援を確認する", "https://www.cfa.go.jp/policies/kokoseido/"],
   マイナンバー: ["マイナンバー制度の案内を確認する", "https://www.digital.go.jp/policies/mynumber"],
 };
+
+const sampleQuestionIds = ["C-e-2", "D-d-01", "MJ-G-i-5"];
+const countFormat = new Intl.NumberFormat("ja-JP");
+const shareFormat = new Intl.NumberFormat("ja-JP", { style: "percent", maximumFractionDigits: 1 });
 
 function write(path: string, body: string): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -110,7 +116,7 @@ function topicUrl(topic: Topic, page = 1): string {
 }
 
 function html(path: string, title: string, bodyHtml: string, scripts: string[] = []): void {
-  write(join(dist, path), buildPage({
+  const page = buildPage({
     title: path === "index.html" ? site.title : `${title} | ${site.title}`,
     siteTitle: site.title,
     description: site.description,
@@ -121,7 +127,8 @@ function html(path: string, title: string, bodyHtml: string, scripts: string[] =
     pageKind: "website",
     headerSearchHtml: '<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a></nav>',
     extraHead: scripts.map((url) => `<script type="module" src="${escapeHtml(url)}"></script>`),
-  }));
+  });
+  write(join(dist, path), page.replace('href="/assets/main.css"', `href="/assets/main.css?v=${themeVersion}"`));
 }
 
 const topics = new Map<string, Topic>();
@@ -141,7 +148,7 @@ const orderedTopics = [
 rmSync(content, { force: true, recursive: true });
 const dataRoot = `/data/faq-${snapshot.date}`;
 const dateLabel = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "UTC" }).format(new Date(snapshot.date));
-const entryCount = new Intl.NumberFormat("ja-JP").format(snapshot.entries.length);
+const entryCount = countFormat.format(snapshot.entries.length);
 const sourceLabel = `総務省 Govbot FAQ（${dateLabel}時点）`;
 const sourceTerms = "https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html";
 const distributions = [
@@ -235,8 +242,28 @@ write(join(dist, indexUrl), indexJson);
 
 const searchExamples = exampleQueries.map(([label, query]) =>
   `<a href="/#q=${encodeURIComponent(query)}">${escapeHtml(label)}</a>`).join("\n");
-const card = (topic: Topic) => `<li><a class="topic-card" href="${topicUrl(topic)}"><span>${escapeHtml(topic.label)}</span><span class="topic-count">${topic.entries.length.toLocaleString("ja-JP")}件</span></a></li>`;
-const browseLinks = orderedTopics.map(card).join("\n");
+const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
+const leadingTopics = topicsByCount.slice(0, 5);
+const largestTopic = topicsByCount[0]!.entries.length;
+const share = (count: number) => shareFormat.format(count / snapshot.entries.length);
+// A logarithmic scale keeps small categories readable when the dataset is uneven.
+const cloudLinks = orderedTopics.map((topic) => {
+  const size = Math.round(8 * Math.log(topic.entries.length) / Math.max(1, Math.log(largestTopic)));
+  return `<li><a class="topic-card topic-size-${size}" href="${topicUrl(topic)}">
+    <span class="topic-name">${escapeHtml(topic.label)}</span><span class="topic-count">${countFormat.format(topic.entries.length)}件</span>
+  </a></li>`;
+}).join("\n");
+const barRows = leadingTopics.map((topic) => `<li class="coverage-row">
+  <div class="coverage-label"><a href="${topicUrl(topic)}">${escapeHtml(topic.label)}</a>
+    <span>${countFormat.format(topic.entries.length)}件 <small>${share(topic.entries.length)}</small></span></div>
+  <meter min="0" max="${largestTopic}" value="${topic.entries.length}" aria-hidden="true"></meter>
+</li>`).join("\n");
+const entriesById = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
+const sampleCards = sampleQuestionIds.map((id) => entriesById.get(id)).filter((entry): entry is Entry => !!entry)
+  .map((entry) => `<li><a class="question-card" href="${entryUrl(entry)}">
+    <span class="question-category">${escapeHtml(entry.topic)}</span>
+    <span class="question-label">${escapeHtml(entry.question.replace(/\s+/g, " "))}</span>
+  </a></li>`).join("\n");
 html("index.html", site.title, `
 <section class="hero" aria-labelledby="hero-heading">
   <p class="summary-count">${topics.size}分野 <span>／</span> ${entryCount}件の公開FAQ</p>
@@ -264,9 +291,24 @@ html("index.html", site.title, `
   <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="${snapshot.source}">総務省の案内を確認する</a></div>
 </section>
 <section id="topics" aria-labelledby="topics-heading" class="topics">
-  <h2 id="topics-heading">分野から探す</h2>
-  <ul class="topic-grid">${browseLinks}</ul>
+  <div class="explore-heading">
+    <h2 id="topics-heading">分野から探す</h2>
+    <p>文字が大きいほど、収録しているFAQが多い分野です。</p>
+  </div>
+  <div class="topic-explorer">
+    <ul class="topic-cloud" aria-label="全${topics.size}分野">${cloudLinks}</ul>
+    <section class="coverage" aria-labelledby="coverage-heading">
+      <h3 id="coverage-heading">収録件数の多い分野</h3>
+      <p>上位${leadingTopics.length}分野で全体の<strong>${share(leadingTopics.reduce((sum, topic) => sum + topic.entries.length, 0))}</strong></p>
+      <ol class="coverage-bars">${barRows}</ol>
+      <a class="coverage-link" href="/data.html#breakdown">全分野の内訳を見る</a>
+    </section>
+  </div>
 </section>
+${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-heading">
+  <h2 id="sample-heading">収録されている質問の例</h2>
+  <ul class="sample-grid">${sampleCards}</ul>
+</section>` : ""}
 <aside class="data-callout" aria-labelledby="data-heading">
   <div><h2 id="data-heading">FAQデータを使う</h2><p>総務省 Govbot の${dateLabel}版を収録した空音の試作です。</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
@@ -299,6 +341,13 @@ html("data.html", "FAQデータ", `
   <h2>ダウンロード</h2>
   <ul class="items">${distributions.map((dist) => `<li><a href="${escapeHtml(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
   <p>CSV・JSONには原典のID、分野、問い、回答、この試作での回答ページURLを収録しています。OKFC（SQLite）は分野別です。</p>
+  <h2 id="breakdown">分野別の内訳</h2>
+  <table class="breakdown-table">
+    <caption>分野ごとの収録件数と、全FAQに占める割合</caption>
+    <thead><tr><th scope="col">分野</th><th scope="col">件数</th><th scope="col">割合</th></tr></thead>
+    <tbody>${topicsByCount.map((topic) => `<tr><th scope="row"><a href="${topicUrl(topic)}">${escapeHtml(topic.label)}</a></th><td>${countFormat.format(topic.entries.length)}件</td><td>${share(topic.entries.length)}</td></tr>`).join("\n")}</tbody>
+    <tfoot><tr><th scope="row">合計</th><td>${entryCount}件</td><td>${share(snapshot.entries.length)}</td></tr></tfoot>
+  </table>
   <h2>出典と利用条件</h2>
   <ul class="items">
     <li><a href="${snapshot.source}">総務省のFAQ配布ページ</a></li>

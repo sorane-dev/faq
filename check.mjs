@@ -11,6 +11,22 @@ try {
   await page.goto(origin);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
   await expect(page.locator(".topic-card")).toHaveCount(27);
+  const cloud = page.locator(".topic-cloud");
+  const renderedCounts = await cloud.locator(".topic-card").evaluateAll((links) => links.map((link) => ({
+    topic: link.querySelector(".topic-name").textContent,
+    count: Number(link.querySelector(".topic-count").textContent.replace(/[^0-9]/g, "")),
+    size: parseFloat(getComputedStyle(link.querySelector(".topic-name")).fontSize),
+  })));
+  const orderedCounts = [...renderedCounts].sort((a, b) => b.count - a.count);
+  assert.ok(orderedCounts[0].size > orderedCounts.at(-1).size);
+  assert.ok(orderedCounts.every((entry, i) => i === 0 || entry.size <= orderedCounts[i - 1].size));
+  assert.equal(orderedCounts.reduce((total, entry) => total + entry.count, 0), 4617);
+  const bars = await page.locator(".coverage meter").evaluateAll((meters) => meters.map((meter) => [meter.value, meter.max]));
+  assert.deepEqual(bars, orderedCounts.slice(0, 5).map(({ count }) => [count, orderedCounts[0].count]));
+  await expect(page.locator(".sample-grid .question-card")).toHaveCount(3);
+  await page.getByRole("link", { name: /高額療養費制度とは何ですか。/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("高額療養費制度とは何ですか。");
+  await page.goto(origin);
   await expect(page.getByLabel("公開FAQを検索")).toBeVisible();
   const query = page.getByLabel("公開FAQを検索");
   for (const term of ["児童手当 引っ越し", "児童手当 引越し", "児童手当 転居", "A-b-26"]) {
@@ -51,7 +67,15 @@ try {
   assert.ok(json && csv && links.includes("/okf/registry.json"));
   const data = await page.request.get(new URL(json, origin).toString());
   assert.ok(data.ok());
-  assert.equal((await data.json()).entries.length, 4617);
+  const entries = (await data.json()).entries;
+  assert.equal(entries.length, 4617);
+  const countsByTopic = new Map();
+  for (const { topic } of entries) countsByTopic.set(topic, (countsByTopic.get(topic) ?? 0) + 1);
+  assert.equal(countsByTopic.size, 27);
+  for (const { topic, count } of orderedCounts) assert.equal(count, countsByTopic.get(topic));
+  await expect(page.locator(".breakdown-table tbody tr")).toHaveCount(27);
+  await expect(page.locator(".breakdown-table tfoot")).toContainText("4,617件");
+  await expect(page.locator(".breakdown-table tbody tr").first()).toContainText("警察関係");
   const csvResponse = await page.request.get(new URL(csv, origin).toString());
   assert.ok(csvResponse.ok());
   assert.match(await csvResponse.text(), /^ID,第一階層,問い,回答,回答ページ/);
