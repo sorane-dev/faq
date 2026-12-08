@@ -375,8 +375,10 @@ async function checkVoiceInput(qaUrl) {
         if (langs[0] !== "ja-JP" || !processLocally) throw new Error("Use local Japanese speech recognition");
         return installed ? "available" : "downloadable";
       }
-      static async install({ langs }) {
-        if (langs[0] !== "ja-JP" || !navigator.userActivation.isActive) throw new Error("User-initiated installation required");
+      static async install({ langs, processLocally }) {
+        if (langs[0] !== "ja-JP" || !processLocally || !navigator.userActivation.isActive) {
+          throw new Error("User-initiated Japanese language pack installation required");
+        }
         return installed = true;
       }
       get processLocally() { return this.local; }

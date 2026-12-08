@@ -120,7 +120,7 @@ function mountVoice(container) {
     status.textContent = "日本語の音声入力を準備しています。";
     let installed = false;
     try {
-      installed = await Recognition.install({ langs: options.langs });
+      installed = await Recognition.install(options);
     } catch {
       // The user can retry without losing the search text.
     } finally {
