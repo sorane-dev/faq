@@ -16,6 +16,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
+  await expect(page.getByRole("link", { name: "AIでFAQを探す（実験）" })).toHaveCount(0);
   await expect(page.locator(".data-callout p")).toHaveText(multiSource
     ? /公式出典からFAQを収録/ : /総務省 Govbot の.+版を収録/);
   if (expectedSnapshot) await expect(page.locator(".hero .summary-count")).toHaveAttribute("data-checked-at", expectedSnapshot);
@@ -227,16 +228,14 @@ try {
   await expect(browse.locator(".contact-list li")).toHaveCount(contactIds.size);
 
   const qaUrl = new URL("/labs/qa.html", origin).href;
-  await page.goto(origin);
-  await expect(page.getByRole("link", { name: "AIでFAQを探す（実験）" })).toHaveCount(0);
-  await page.goto(new URL("/data.html", origin).href);
+  await page.goto(new URL("/data.html", origin).href, { waitUntil: "domcontentloaded" });
   await page.getByRole("link", { name: "AIでFAQを探す（実験）" }).click();
   await expect(page).toHaveURL(qaUrl);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
 
   const qa = await browser.newPage();
   await qa.addInitScript(() => { delete globalThis.LanguageModel; });
-  await qa.goto(qaUrl);
+  await qa.goto(qaUrl, { waitUntil: "domcontentloaded" });
   await expect(qa.locator("#qa-model-status")).toContainText("関連FAQを表示します");
   await qa.getByLabel("質問", { exact: true }).fill("引っ越すけど子ども手当はどうなる？");
   await qa.getByRole("button", { name: "質問する" }).click();
@@ -266,7 +265,7 @@ try {
       },
     };
   });
-  await withAi.goto(qaUrl);
+  await withAi.goto(qaUrl, { waitUntil: "domcontentloaded" });
   await withAi.getByRole("button", { name: "ChromeのAIを準備する" }).click();
   await expect(withAi.locator("#qa-model-status")).toContainText("AIで回答できます");
   const qaIndex = new URL(await withAi.locator("#qa-form").getAttribute("data-index"), origin).href;
