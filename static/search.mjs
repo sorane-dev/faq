@@ -6,10 +6,10 @@ const aliasPattern = new RegExp([...aliases.keys()].sort((a, b) => b.length - a.
 const stopWords = new Set(["する", "した", "ある", "たい", "について", "ください", "知り", "どう", "でき", "ます", "です", "教え", "方法"]);
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
 
-function normalize(value) {
-  return value.normalize("NFKC").toLowerCase().replace(aliasPattern, (match) => aliases.get(match))
-    .replace(/[ァ-ヶ]/g, (match) => String.fromCharCode(match.charCodeAt(0) - 0x60))
+export function normalize(value, foldKana = true) {
+  const text = value.normalize("NFKC").toLowerCase().replace(aliasPattern, (match) => aliases.get(match))
     .replace(/\s+/g, " ").trim();
+  return foldKana ? text.replace(/[ァ-ヶ]/g, (match) => String.fromCharCode(match.charCodeAt(0) - 0x60)) : text;
 }
 
 function queryTerms(value) {

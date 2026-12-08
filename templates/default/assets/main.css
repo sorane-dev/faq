@@ -266,6 +266,22 @@ td, th { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left;
 .breakdown-table caption { margin-bottom: .65rem; text-align: left; color: var(--subtle); font-size: .92rem; }
 .breakdown-table thead, .breakdown-table tfoot { background: #edf2e9; }
 .breakdown-table td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.qa-page { margin-block: 2rem; overflow-wrap: anywhere; }
+.qa-page h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
+#qa-form { margin-top: 1.5rem; }
+#qa-form label { font-weight: 700; }
+.qa-note { color: var(--subtle); font-size: .94rem; }
+#qa-status:empty { display: none; }
+#qa-answer {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: #fffefa;
+}
+#qa-answer h2 { margin-top: 0; }
+#qa-summary { white-space: pre-line; }
+#qa-answer blockquote { margin: .75rem 0 0; padding-inline-start: .9rem; border-inline-start: .2rem solid var(--line); }
 .breakdown-table thead th:not(:first-child) { text-align: right; }
 
 @media (max-width: 48rem) {
