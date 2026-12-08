@@ -7,7 +7,7 @@ import { parseYaml } from "@sorane/okf";
 import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
-import { govbotAgency, govbotReplacement, govbotReplacementSources } from "./govbot.ts";
+import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govbot.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { normalize } from "./static/search.mjs";
@@ -32,12 +32,7 @@ const snapshot: Snapshot = collection?.govbot ?? JSON.parse(execFileSync(
   [join(cwd, "import-govbot.py"), ...args],
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 ));
-const replacements = new Map<string, NonNullable<ReturnType<typeof govbotReplacement>>>();
-const govbotEntries = snapshot.entries.filter((entry) => {
-  const destination = govbotReplacement(entry);
-  if (destination) replacements.set(entry.id, destination);
-  return !destination;
-});
+const govbotEntries = snapshot.entries.map(correctGovbotTopic);
 const contacts = govbotEntries.flatMap((entry) => {
   const contact = extractContact(entry);
   return contact ? [contact] : [];
@@ -54,7 +49,7 @@ for (const entry of [...snapshot.entries, ...collection?.entries ?? []]) {
     throw new Error(`Invalid, duplicate or unattributed FAQ: ${entry.id}`);
   }
   ids.add(id);
-  if (!contactIds.has(entry.id) && !replacements.has(entry.id)) {
+  if (!contactIds.has(entry.id)) {
     countsBySource.set(sourceId, (countsBySource.get(sourceId) ?? 0) + 1);
   }
 }
@@ -179,7 +174,7 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
 
 const collectedReferences = collection?.references ?? [];
 const referenceUrls = new Set(collectedReferences.map(({ url }) => url));
-const references = [...collectedReferences, ...govbotReplacementSources.filter(({ url }) => !referenceUrls.has(url))];
+const references = [...collectedReferences, ...govbotAdditionalGuides.filter(({ url }) => !referenceUrls.has(url))];
 const referenceLabels = {
   faq: "FAQの原典", article: "解説", contact: "窓口一覧", index: "公式の案内",
   pdf: "PDF", review: "確認中", unavailable: "取得できなかった出典",
@@ -559,8 +554,7 @@ html("data.html", "FAQデータ", `
   </table>
   <h2 id="sources">FAQ本文の出典と利用条件</h2>
   <p>出典の内容を閲覧用に整形しました。総務省 Govbot は${dateLabel}版を収録しています。</p>
-  <p>Govbotの配布元は総務省です。制度の案内機関を確認できたFAQには、公式案内へのリンクも掲載しています。${replacements.size
-    ? ` Govbotで分野の誤りを確認した${countFormat.format(replacements.size)}件は公式案内に誘導します。` : ""}</p>
+  <p>Govbotの配布元は総務省です。制度の案内機関を確認できたFAQには、公式案内へのリンクも掲載しています。原本の分野に誤りを確認した場合は、公式案内と照合して分類を補正しています。</p>
   <ul class="items" id="faq-sources">${originalLinks}</ul>
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   ${candidateCatalogue}
@@ -585,7 +579,6 @@ write(join(dist, "_redirects"), [
   "/ /index.html 200",
   "/sources/index.html /data.html#sources 301",
   "/sources/faq.html /data.html#sources 301",
-  ...Array.from(replacements, ([id, guide]) => `/${id.toLowerCase()}.html ${guide.url} 302`),
   ...(contacts.length ? [
     `/contacts ${contactsHome} 301`,
     `/contacts/ ${contactsHome} 301`,

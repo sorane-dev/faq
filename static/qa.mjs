@@ -19,6 +19,11 @@ export function prepareFaqs(records) {
   return prepareIndex(records.filter(({ kind, answer }) => kind === "faq" && answer));
 }
 
+function questionSubject(question) {
+  return normalize(question).replace(/[。!?]+$/, "")
+    .replace(/(?:とは|って)(?:何|なん|なに)(?:ですか)?$|について(?:教えて(?:ください)?|知りたい)?$/, "").trim();
+}
+
 export function retrieveFaqs(index, question) {
   const text = normalize(question, false).replace(aliasPattern, (match) => searchAliases[match]);
   const query = normalize(text).replace(/[。、!?]+$/, "");
@@ -30,7 +35,12 @@ export function retrieveFaqs(index, question) {
     .filter(({ segment, isWordLike }) => isWordLike && (segment.length > 1 || /\p{Script=Han}/u.test(segment))
       && !stopWords.has(segment))
     .map(({ segment }) => normalize(segment)))];
-  if (!terms.length) return [];
+  if (!terms.length) {
+    // The Japanese segmenter can split names written in hiragana into single characters.
+    const subject = questionSubject(text);
+    if (subject.length < 2 || stopWords.has(subject)) return [];
+    terms.push(subject);
+  }
   const asksDeadline = /いつまで|期限/.test(query);
 
   // Rare terms in FAQ titles carry more weight than mentions in answer text.
@@ -107,8 +117,7 @@ function resultLink(record) {
 }
 
 function officialGuides(index, question) {
-  const subject = normalize(question).replace(/[。!?]+$/, "")
-    .replace(/(?:とは|って)(?:何|なん|なに)(?:ですか)?$|について(?:教えて(?:ください)?|知りたい)?$/, "").trim();
+  const subject = questionSubject(question);
   if (!subject) return [];
   return index.filter(({ questionKey }) => questionKey.includes(subject)).slice(0, 4);
 }

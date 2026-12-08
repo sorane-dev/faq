@@ -189,11 +189,17 @@ try {
   assert.deepEqual(index.filter(({ kind }) => kind === "faq").map(({ id }) => id).sort(), entries.map(({ id }) => id).sort());
   assert.ok(!entries.some(({ id, topic }) => /^MF-[BC]-/i.test(id) && topic === "植物品種の権利と制度（種苗法）"));
   const foodLossUrl = "https://www.maff.go.jp/j/shokusan/recycle/syoku_loss/keihatsu.html";
-  if (!entries.some(({ id }) => id === "MF-B-a-1")) {
-    const moved = await page.request.get(new URL("/mf-b-a-1.html", origin).href, { maxRedirects: 0 });
-    assert.equal(moved.status(), 302);
-    assert.equal(moved.headers().location, foodLossUrl);
-  }
+  const foodLoss = entries.find(({ id }) => id === "MF-B-a-1");
+  assert.equal(foodLoss.topic, "食品ロス削減");
+  assert.equal(foodLoss.agencyUrl, foodLossUrl);
+  assert.equal(foodLoss.sourceRole, "distribution");
+  assert.match(foodLoss.answer, /食品ロス削減国民運動のロゴマーク/);
+  const restored = await page.request.get(new URL("/mf-b-a-1.html", origin).href, { maxRedirects: 0 });
+  assert.equal(restored.status(), 200);
+  const restoredHtml = await restored.text();
+  assert.match(restoredHtml, /食品ロス削減国民運動のロゴマーク/);
+  assert.ok(restoredHtml.includes(foodLossUrl));
+  assert.ok(!restoredHtml.includes("種苗法"));
   const plant = entries.find(({ id }) => id === "MF-D-A-a-1");
   assert.equal(plant.agency, "農林水産省");
   assert.equal(plant.sourcePublisher, "総務省");
@@ -282,10 +288,15 @@ try {
     }
     assert.deepEqual(await invoke({ query: "えふぃいがかがけぜ", limit: 2 }), { count: 0, results: [] });
     await assert.rejects(invoke({ query: "年金", limit: 21 }));
-    const foodLoss = await invoke({ query: "ろすのん", limit: 5 });
-    assert.ok(foodLoss.results.some(({ kind, sourcePublisher, url }) =>
+    const foodLossResults = await invoke({ query: "ろすのん", limit: 5 });
+    assert.equal(foodLossResults.results[0].url, new URL("/mf-b-a-1.html", origin).href);
+    assert.equal(foodLossResults.results[0].agency, "農林水産省");
+    assert.equal(foodLossResults.results[0].agencyUrl, foodLossUrl);
+    assert.match(foodLossResults.results[0].text, /食品ロス削減国民運動のロゴマーク/);
+    assert.ok(foodLossResults.results.every(({ detail }) => !detail.includes("種苗法")));
+    const foodLossGuide = await invoke({ query: "ろすのん", kind: "source" });
+    assert.ok(foodLossGuide.results.some(({ kind, sourcePublisher, url }) =>
       kind === "source" && sourcePublisher === "農林水産省" && url === foodLossUrl));
-    assert.ok(foodLoss.results.every(({ detail }) => !detail.includes("種苗法")));
     const [plantResult] = (await invoke({ query: "MF-D-A-a-1", limit: 1 })).results;
     assert.equal(plantResult.agency, plant.agency);
     assert.equal(plantResult.agencyUrl, plant.agencyUrl);
@@ -341,7 +352,7 @@ try {
   await expect(qa).toHaveURL(qaUrl);
   await qa.getByLabel("質問", { exact: true }).fill("ろすのんとは何ですか？");
   await qa.getByRole("button", { name: "質問する" }).click();
-  await expect(qa.locator("#qa-sources a").first()).toHaveAttribute("href", foodLossUrl);
+  await expect(qa.locator("#qa-sources a").first()).toHaveAttribute("href", "/mf-b-a-1.html#answer");
   await qa.close();
 
   const withAi = await browser.newPage();
