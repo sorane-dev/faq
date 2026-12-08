@@ -1,3 +1,4 @@
+import { collectCandidateSources } from "./candidates.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
@@ -260,10 +261,17 @@ async function collectPages(): Promise<{ sources: FaqSource[]; entries: Entry[] 
 if (import.meta.main) {
   const output = process.argv[2] ?? join(import.meta.dirname, ".sorane", "collection.json");
   const [govbot, { sources, entries }] = await Promise.all([collectGovbot(), collectPages()]);
-  const collection: Collection = { checkedAt: new Date().toISOString(), govbot, sources, entries };
+  const additional = await collectCandidateSources([...govbot.entries, ...entries], sources);
+  const collection: Collection = {
+    checkedAt: new Date().toISOString(),
+    govbot,
+    sources: [...sources, ...additional.sources],
+    entries: [...entries, ...additional.entries],
+    references: additional.references,
+  };
   await mkdir(dirname(output), { recursive: true });
   const temporary = output + "." + process.pid + ".tmp";
   await writeFile(temporary, JSON.stringify(collection));
   await rename(temporary, output);
-  console.log(`Collected ${govbot.entries.length + entries.length} records from ${1 + sources.length} official sources`);
+  console.log(`Collected ${govbot.entries.length + collection.entries.length} records from ${1 + collection.sources.length} official sources`);
 }

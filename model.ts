@@ -35,6 +35,7 @@ export const govbotSource: FaqSource = {
 
 export interface Collection {
   checkedAt: string;
+  references?: SourceReference[];
   govbot: Snapshot;
   sources: FaqSource[];
   entries: Entry[];
@@ -49,4 +50,20 @@ export function governmentUrl(value: string | undefined, base?: string): string 
   } catch {
     return;
   }
+}
+
+export type CandidateKind = "faq" | "contact" | "article" | "index" | "pdf" | "review" | "unavailable";
+
+export interface CandidateSource {
+  url: string;
+  title: string;
+  publisher: string;
+  kind: CandidateKind;
+}
+
+export interface SourceReference extends CandidateSource {
+  status: "collected" | "linked" | "unavailable";
+  license?: string;
+  checkedAt?: string;
+  questions?: { title: string; url: string }[];
 }

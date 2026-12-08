@@ -4,16 +4,17 @@
 
 ## ビルドと確認
 
-リポジトリ直下で実行します。Node.js 26 と Python 3 が必要です。
+リポジトリ直下で実行します。Node.js 26、Python 3 と lxml が必要です。
 
 ```sh
 npm ci
 npm ci --prefix faq
+python3 -m pip install lxml==6.1.1
 node faq/crawl.ts
 node faq/build.ts --collection
 npm run dev --prefix faq -- --port 4187
 # 別のターミナルで実行します。
-node faq/check.mjs http://localhost:4187 --multi-source
+node faq/check.mjs http://localhost:4187 --multi-source --expanded --webmcp
 ```
 
 取得したデータは `faq/.sorane/collection.json`、ビルドしたサイトは `faq/dist/` に生成されます。後者だけを Cloudflare Workers Static Assets に配置します。収集せずに既存の Govbot 原本だけを使う場合は `node faq/build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。
@@ -24,9 +25,15 @@ node faq/check.mjs http://localhost:4187 --multi-source
 
 「FAQデータ」の出典一覧には、本文を収録した公式ページの名称、掲載元、収録件数、利用条件を載せます。配布JSONの `sources` には同じ出典が入り、各回答の `sourceId` から参照できます。
 
+府省庁・独立行政法人・裁判所や個別の行政サービスの収集候補は `candidate-sources.jsonl` に管理します。各回、HTMLのFAQ本文と確認待ちのページを取得し、年金・マイナポータル・e-Taxの目次から新しい個別ページも探索します。本文の整形・公開に使う利用条件は `candidates.ts` のURL範囲に対応しています。範囲外の候補や解説記事、PDFには原典へのリンクを掲載します。全候補URLと本文の収録状況は [収集対象一覧（JSON）](https://faq.sorane.dev/data/faq-sources-current.json) から取得できます。
+
+## ブラウザーのAIアシスタント
+
+WebMCPを有効にしたブラウザーでは、トップページを開くと `search_site` が利用できます。キーワードでFAQ、窓口、公式案内を検索し、画面にも同じ検索結果を表示します。結果には原典URLが含まれ、公式リンク型の項目は原典へ遷移します。実装は空音の検索ツール登録と共通です。プレビュー版のChromeで試す場合は [ChromeのWebMCP案内](https://developer.chrome.com/docs/ai/webmcp) を参照してください。
+
 ## 窓口データ
 
-総務省 Govbot の「国等の相談窓口はこちら」と、他の分野で同じ窓口形式（「対象業務等」欄）を採用しているレコードをトップページの窓口一覧（`/#contacts`）と `/data/contacts-current.json` に収録します。JSONには原典のID、表示名、取扱業務、担当、受付時間、電話・Web・チャットの連絡手段と原文を収録します。対象範囲は Govbot の窓口案内に基づき、地域別の窓口一覧は公式リンクから閲覧できます。
+総務省 Govbot の「国等の相談窓口はこちら」と、他の分野で同じ窓口形式（「対象業務等」欄）を採用しているレコードをトップページの窓口一覧（`/#contacts`）と `/data/contacts-current.json` に収録します。JSONには原典のID、表示名、取扱業務、担当、受付時間、電話・Web・チャットの連絡手段と原文を収録します。個別窓口は Govbot の窓口案内を出典とし、各機関の管轄・地域別の一覧は公式リンクで案内します。配布JSONでは `directories` に窓口一覧の出典を収録します。
 
 現在のFAQ配布データは `/data/faq-current.json` と対応するCSVです。従来の `/data/faq-YYYY-MM-DD.*` は Govbot の版別配布として扱います。移動した回答ページは元のIDのURLから窓口詳細に移動できます。
 
@@ -38,7 +45,7 @@ node faq/check.mjs http://localhost:4187 --multi-source
 
 ## 定期更新
 
-GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ローカルのブラウザー検証、デプロイの dry run がすべて成功した回に公開します。取得に失敗した際は、公開済みのサイトから引き続き検索できます。公開ステップは `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を使います。トークンには `sorane-faq` を更新できる権限が必要です。公開直後の確認は、Cloudflareのキャッシュが切り替わるまで再試行し、公開ページと配布データの収集日時を今回のビルドと照合します。
+GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ローカルのブラウザー検証、デプロイの dry run がすべて成功した回に公開します。既存の必須収集元や拡張後のFAQ全体を確認できなかった回は、前回公開したサイトを提供します。個別候補の取得結果も出典一覧に記録します。公開ステップは `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を使います。トークンには `sorane-faq` を更新できる権限が必要です。公開直後の確認は、Cloudflareのキャッシュが切り替わるまで再試行し、公開ページと配布データの収集日時を今回のビルドと照合します。
 
 ## 国税庁FAQのSQLiteデータベース
 

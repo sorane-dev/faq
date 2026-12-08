@@ -4,11 +4,13 @@ import { chromium, expect } from "@playwright/test";
 
 const origin = process.argv[2] ?? "http://localhost:4187";
 const multiSource = process.argv.includes("--multi-source");
+const expanded = process.argv.includes("--expanded");
+const webMcp = process.argv.includes("--webmcp");
 const expectedSnapshot = process.argv.includes("--expect-current")
   ? JSON.parse(readFileSync(new URL("./dist/data/faq-current.json", import.meta.url), "utf8")).checkedAt
   : undefined;
 if (process.argv.includes("--expect-current")) assert.ok(expectedSnapshot, "The build must have a publication timestamp");
-const browser = await chromium.launch();
+const browser = await chromium.launch(webMcp ? { args: ["--enable-features=WebMCP"] } : {});
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -144,6 +146,24 @@ try {
   assert.ok(directory.entries.every(({ service, originalText, url }) =>
     service && originalText && new URL(url).pathname.startsWith("/contacts/")));
 
+  if (expanded) {
+    const sourcesResponse = await page.request.get(new URL("/data/faq-sources-current.json", origin).href);
+    assert.ok(sourcesResponse.ok());
+    const registry = await sourcesResponse.json();
+    if (expectedSnapshot) assert.equal(registry.checkedAt, expectedSnapshot);
+    assert.ok(registry.sources.length >= 3_469);
+    assert.equal(new Set(registry.sources.map(({ url }) => url)).size, registry.sources.length);
+    const catalogue = await browser.newPage();
+    await catalogue.goto(new URL("/data.html", origin).href);
+    assert.equal(await catalogue.locator("#source-candidates ul > li > a").count(), registry.sources.length);
+    await catalogue.close();
+    assert.ok(registry.sources.some((source) => source.publisher === "日本年金機構" && source.questions?.length));
+    assert.ok(registry.sources.some((source) => source.publisher === "裁判所" && source.status === "linked" && source.questions?.length));
+    assert.ok(sources.some((source) => source.url.startsWith("https://shinsei.e-gov.go.jp/")));
+    assert.ok(entries.some((entry) => entry.topic === "電子申請" && entry.answer.length > 12));
+    assert.ok(directory.directories.some(({ url }) => url === "https://houmukyoku.moj.go.jp/homu/static/kankatsu.html"));
+  }
+
   const archiveResponse = await page.request.get(new URL(`/data/faq-${govbot.date}.json`, origin).href);
   assert.ok(archiveResponse.ok());
   const archive = await archiveResponse.json();
@@ -205,6 +225,40 @@ try {
   await page.goto(new URL("/d-e-03.html", origin).href);
   await expect(page.getByRole("link", { name: "窓口情報を見る — ねんきんダイヤル" }))
     .toHaveAttribute("href", "/contacts/u-15.html");
+
+  if (webMcp) {
+    await page.goto(origin);
+    await expect.poll(() => page.evaluate(async () => {
+      const context = document.modelContext;
+      return (await context?.getTools() ?? []).filter(({ name }) => name === "search_site").length;
+    })).toBe(1);
+    const invoke = (input) => page.evaluate(async (input) => {
+      const context = document.modelContext;
+      const tool = (await context.getTools()).find(({ name }) => name === "search_site");
+      if (!tool.annotations.readOnlyHint || !tool.annotations.untrustedContentHint) throw new Error("Unsafe tool annotations");
+      const output = await context.executeTool(tool, typeof tool.inputSchema === "string" ? JSON.stringify(input) : input);
+      return typeof output === "string" ? JSON.parse(output) : output;
+    }, input);
+    await query.fill("ねんきんダイヤル");
+    await query.press("Enter");
+    await expect(page.locator('#hits li[data-kind="contact"]').first()).toBeVisible();
+    const humanUrls = await page.locator("#hits a").evaluateAll((links) => links.map(({ href }) => href));
+    const result = await invoke({ query: "ねんきんダイヤル", limit: 8 });
+    assert.deepEqual(result.results.map(({ url }) => url), humanUrls.slice(0, 8));
+    assert.ok(result.results.some(({ kind }) => kind === "faq"));
+    assert.ok(result.results.some(({ kind }) => kind === "contact"));
+    assert.ok(result.results.every(({ sourceUrl }) => new URL(sourceUrl).hostname.endsWith(".go.jp")));
+    assert.ok((await invoke({ query: "ねんきんダイヤル", kind: "contact" })).results.every(({ kind }) => kind === "contact"));
+    if (expanded) {
+      const directory = await invoke({ query: "登記管轄一覧表", kind: "contact" });
+      assert.ok(directory.results.some(({ kind, url }) =>
+        kind === "directory" && url === "https://houmukyoku.moj.go.jp/homu/static/kankatsu.html"));
+      const result = await invoke({ query: "指定可能な文字", kind: "faq", limit: 8 });
+      assert.ok(result.results.some(({ sourceUrl }) => sourceUrl.startsWith("https://shinsei.e-gov.go.jp/")));
+    }
+    assert.deepEqual(await invoke({ query: "えふぃいがかがけぜ", limit: 2 }), { count: 0, results: [] });
+    await assert.rejects(invoke({ query: "年金", limit: 21 }));
+  }
 
   assert.deepEqual(errors, []);
 

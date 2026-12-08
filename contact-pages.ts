@@ -1,3 +1,4 @@
+import type { SourceReference } from "./model.ts";
 import { escapeHtml } from "@sorane/core";
 import { contactsData, contactsHome, contactUrl, type Contact, type ContactChannel } from "./contacts.ts";
 
@@ -9,7 +10,7 @@ function contactList(contacts: Contact[]) {
     `<li><a href="${contactUrl(contact.id)}">${escapeHtml(contact.name)}</a></li>`).join("")}</ul>`;
 }
 
-export function contactBrowse(contacts: Contact[]): string {
+export function contactBrowse(contacts: Contact[], officialDirectories: SourceReference[] = []): string {
   const sorted = [...contacts].sort((a, b) => a.name.localeCompare(b.name, "ja") || a.id.localeCompare(b.id));
   const byId = new Map(sorted.map((contact) => [contact.id, contact]));
   const featured = featuredContactIds.flatMap((id) => byId.get(id) ?? []);
@@ -23,6 +24,11 @@ export function contactBrowse(contacts: Contact[]): string {
       ${remaining.length ? `<details>
         <summary>ほかの窓口を見る（${count.format(remaining.length)}件）</summary>
         ${contactList(remaining)}
+      </details>` : ""}
+      ${officialDirectories.length ? `<details>
+        <summary>機関別の公式窓口一覧（${count.format(officialDirectories.length)}件）</summary>
+        <ul class="items">${officialDirectories.map((source) =>
+          `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a></li>`).join("")}</ul>
       </details>` : ""}
       <p><a href="/contact-data.html">窓口データと出典</a></p>
     </section>`;
@@ -48,6 +54,7 @@ export function renderContacts(options: {
   contacts: Contact[];
   source: { url: string; workbook: string; license: string; date: string };
   checkedAt?: string;
+  officialDirectories?: SourceReference[];
   baseUrl: string;
   html: (path: string, title: string, body: string) => void;
   write: (path: string, body: string) => void;
@@ -63,6 +70,7 @@ export function renderContacts(options: {
     schemaVersion: 1,
     checkedAt,
     source,
+    ...(options.officialDirectories?.length ? { directories: options.officialDirectories } : {}),
     entries: sorted.map((entry) => ({ ...entry, url: baseUrl + contactUrl(entry.id) })),
   }, null, 2) + "\n");
 

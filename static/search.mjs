@@ -1,3 +1,7 @@
+import { registerSearchTool } from "../../packages/search/assets/webmcp.mjs";
+
+const kinds = { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" };
+
 const aliases = new Map([
   ["引っ越し", "転居"], ["引越し", "転居"], ["引越", "転居"],
   ["引っ越す", "転居"], ["引っ越した", "転居した"], ["旅券", "パスポート"],
@@ -75,6 +79,7 @@ function mountSearch(form) {
   const pageSize = 12;
   let index;
   let request = 0;
+  let toolRequest = 0;
   let matches = [];
   let rendered = 0;
 
@@ -87,7 +92,7 @@ function mountSearch(form) {
       label.className = "result-topic";
       const kind = document.createElement("span");
       kind.className = "result-kind";
-      kind.textContent = record.kind === "contact" ? "窓口" : "FAQ";
+      kind.textContent = kinds[record.kind];
       label.append(kind);
       if (record.detail) label.append(" · " + record.detail);
       const link = document.createElement("a");
@@ -105,6 +110,38 @@ function mountSearch(form) {
       rendered.toLocaleString("ja-JP") + "件表示）";
   }
 
+  async function findMatches(text, kind) {
+    index ??= fetch(form.dataset.index).then((response) => {
+      if (!response.ok) throw new Error("Search index unavailable");
+      return response.json();
+    }).then(prepareIndex).catch((error) => {
+      index = undefined;
+      throw error;
+    });
+    const matches = searchEntries(await index, text).filter((result) =>
+      !kind || result.kind === kind || (kind === "contact" && result.kind === "directory"));
+    // Keep FAQ and contact visible together even when one type has many close matches.
+    if (!kind && matches.length) {
+      const other = matches[0].kind === "faq" ? ["contact", "directory"] : ["faq"];
+      const index = matches.findIndex((record) => other.includes(record.kind));
+      if (index >= pageSize) {
+        const [record] = matches.splice(index, 1);
+        matches.splice(pageSize - 1, 0, record);
+      }
+    }
+    return matches;
+  }
+
+  function showMatches(found) {
+    matches = found;
+    rendered = 0;
+    if (matches.length) addResults();
+    else {
+      status.textContent = "一致するFAQ・窓口はありません。短いキーワードでお試しください。";
+      help.hidden = false;
+    }
+  }
+
   async function refresh(scroll = false) {
     const revision = ++request;
     const text = query.value.trim();
@@ -119,29 +156,9 @@ function mountSearch(form) {
     status.textContent = "FAQと窓口を検索しています。";
     results.setAttribute("aria-busy", "true");
     try {
-      index ??= fetch(form.dataset.index).then((response) => {
-        if (!response.ok) throw new Error("Search index unavailable");
-        return response.json();
-      }).then(prepareIndex).catch((error) => {
-        index = undefined;
-        throw error;
-      });
-      const records = await index;
+      const found = await findMatches(text);
       if (revision !== request) return;
-      matches = searchEntries(records, text);
-      rendered = 0;
-      if (matches.length) {
-        // Give the best result of each matching kind a place on the first page.
-        const otherKind = matches.findIndex((record) => record.kind !== matches[0].kind);
-        if (otherKind >= pageSize) {
-          const [record] = matches.splice(otherKind, 1);
-          matches.splice(pageSize - 1, 0, record);
-        }
-        addResults();
-      } else {
-        status.textContent = "一致するFAQ・窓口はありません。短いキーワードでお試しください。";
-        help.hidden = false;
-      }
+      showMatches(found);
     } catch {
       if (revision !== request) return;
       status.textContent = "検索用データを読み込めませんでした。下の一覧からお探しください。";
@@ -160,21 +177,69 @@ function mountSearch(form) {
     refresh(scroll && !!query.value);
   }
 
-  function submit() {
-    const term = query.value.trim();
+  function updateAddress(term) {
     const address = term ? "#" + new URLSearchParams({ q: term }) : location.pathname;
     history.replaceState(null, "", address);
-    refresh(!!term);
   }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    submit();
+    const term = query.value.trim();
+    updateAddress(term);
+    refresh(!!term);
   });
   more.addEventListener("click", () => {
     const firstNewIndex = rendered;
     addResults();
     hits.children[firstNewIndex]?.querySelector("a").focus();
+  });
+  registerSearchTool({
+    description: "Search Japanese government FAQs, contact offices and official guides. Returns the same results shown on this page, including the official source URL. Answers are provided for republished FAQs; other matches link to the original.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 120 },
+        kind: { type: "string", enum: ["faq", "contact", "source"], description: "Optional filter. Contact includes official directory links." },
+        limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
+      },
+      required: ["query"], additionalProperties: false,
+    },
+    async execute(input, { signal } = {}) {
+      if (!input || typeof input !== "object" || Array.isArray(input) ||
+          Object.keys(input).some((key) => !["query", "kind", "limit"].includes(key))) {
+        throw new TypeError("Expected query, optional kind and limit");
+      }
+      const { query: text, kind, limit = 8 } = input;
+      if (typeof text !== "string" || !text.trim() || text.length > 120 ||
+          (kind !== undefined && !["faq", "contact", "source"].includes(kind)) ||
+          !Number.isInteger(limit) || limit < 1 || limit > 20) {
+        throw new TypeError("Invalid FAQ search input");
+      }
+      signal?.throwIfAborted();
+      const revision = request;
+      const toolRevision = ++toolRequest;
+      const found = await findMatches(text.trim(), kind);
+      signal?.throwIfAborted();
+      if (revision === request && toolRevision === toolRequest) {
+        ++request;
+        query.value = text.trim();
+        updateAddress(query.value);
+        hits.replaceChildren();
+        more.hidden = true;
+        help.hidden = true;
+        results.hidden = false;
+        results.removeAttribute("aria-busy");
+        showMatches(found);
+      }
+      return {
+        count: found.length,
+        results: found.slice(0, limit).map((result) => ({
+          kind: result.kind, title: result.question, detail: result.detail,
+          text: result.answer.slice(0, 1800), url: new URL(result.url, document.baseURI).href,
+          ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
+        })),
+      };
+    },
   });
   window.addEventListener("hashchange", () => loadAddress(true));
   document.querySelector(".search-examples").hidden = false;
