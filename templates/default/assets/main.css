@@ -76,6 +76,11 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 }
 .summary-count span { margin-inline: .2em; }
 .hero h1 { margin: 0; font-size: clamp(2.05rem, 6.9vw, 4.25rem); line-height: 1.14; }
+.search-privacy, #search-mode, #offline-date { color: var(--subtle); font-size: .875rem; }
+.search-privacy { margin-block: .45rem; }
+.offline-settings { margin-block: 2rem; }
+#offline-content { overflow-wrap: anywhere; }
+#offline-content dd { white-space: pre-line; }
 .summary { margin: .9rem 0 1.35rem; color: var(--subtle); }
 #faq-search { max-width: 44rem; margin-top: 1.15rem; }
 #faq-search label { font-weight: 700; }

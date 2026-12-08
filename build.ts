@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { buildPage, escapeHtml, mergeConfig, runBuild } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
@@ -12,6 +12,7 @@ import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } 
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
+import { dimensions, embeddingModel } from "./semantic.mjs";
 
 interface Topic {
   key: string;
@@ -413,9 +414,16 @@ function hashedModule(name: string, source: string): string {
 
 const webmcpScriptUrl = hashedModule("webmcp", readFileSync(join(cwd, "../packages/search/assets/webmcp.mjs"), "utf8"));
 const relatedScriptUrl = hashedModule("related-search", readFileSync(join(cwd, "static", "related-search.mjs"), "utf8"));
+const offlineDataUrl = hashedModule("offline-data", readFileSync(join(cwd, "static", "offline-data.mjs"), "utf8"));
+const offlineModule = (name: string) => readFileSync(join(cwd, "static", `${name}.mjs`), "utf8")
+  .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl));
+const pwaScriptUrl = hashedModule("pwa", offlineModule("pwa"));
+const offlineDetailUrl = hashedModule("offline-detail", offlineModule("offline-detail"));
+write(join(dist, "sw.js"), offlineModule("offline-sw"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
   .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl))
-  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl)));
+  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
+  .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl)));
 
@@ -454,11 +462,13 @@ html("index.html", site.title, `
       <button type="submit">検索</button>
     </div>
   </form>
+  <p class="search-privacy">オンライン検索では検索語を検索サービスに送信します。</p>
   <noscript><p>分野別のFAQと窓口一覧を閲覧できます。</p></noscript>
   <nav class="search-examples" aria-label="検索例" hidden><span>検索例</span>${searchExamples}</nav>
 </section>
 <section id="search-results" aria-labelledby="results-heading" hidden>
   <h2 id="results-heading">検索結果</h2>
+  <p id="search-mode" hidden></p>
   <p id="search-status" role="status"></p>
   <ol id="hits" class="items"></ol>
   <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
@@ -487,7 +497,38 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
 <aside class="data-callout" aria-labelledby="data-heading">
   <div><h2 id="data-heading">FAQデータを使う</h2><p>${escapeHtml(sourceSummary)}</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
-</aside>`, [`<script type="module" src="${searchScriptUrl}"></script>`]);
+</aside>
+<section id="offline-settings" class="offline-settings" aria-labelledby="offline-heading" hidden>
+  <h2 id="offline-heading">オフラインで使う</h2>
+  <p role="status"></p>
+  <button id="save-offline" class="secondary" type="button">オフライン用データを保存</button>
+  <button id="install-app" class="secondary" type="button" hidden>アプリをインストール</button>
+</section>`, [
+  '<link rel="manifest" href="/manifest.webmanifest">',
+  '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
+  '<meta name="theme-color" content="#174755">',
+  `<script type="module" src="${searchScriptUrl}"></script>`,
+  `<script type="module" src="${pwaScriptUrl}"></script>`,
+]);
+
+const icons = [192, 512].map((size) => {
+  const src = `/static/faq-icon-${size}.png`;
+  copyFileSync(join(cwd, src), join(dist, src));
+  return { src, sizes: `${size}x${size}`, type: "image/png" };
+});
+write(join(dist, "manifest.webmanifest"), JSON.stringify({
+  id: "/", start_url: "/", scope: "/", display: "standalone", lang: "ja",
+  name: site.title, short_name: "行政FAQ", background_color: "#ffffff", theme_color: "#174755", icons,
+}));
+
+const offlineDetail = "offline-detail.html";
+html(offlineDetail, "保存済みFAQ・窓口", `
+<p class="breadcrumb"><a href="/">FAQ・窓口を検索</a></p>
+<article class="question-page">
+  <p id="offline-date">オフライン</p>
+  <h1 id="offline-title">保存済みのページがありません</h1>
+  <div id="offline-content"><p>検索画面から保存済みのFAQや窓口を探せます。</p></div>
+</article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${offlineDetailUrl}"></script>`]);
 
 html(qaPath, "AIでFAQを探す（実験）", `
 <p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / AIでFAQを探す（実験）</p>
@@ -574,6 +615,32 @@ if (contacts.length) {
   });
 }
 
+function snapshotAsset(path: string, name: string, extension: string, fallback = ""): string {
+  const contents = existsSync(join(dist, path)) ? readFileSync(join(dist, path), "utf8") : fallback;
+  const hash = createHash("sha256").update(contents).digest("hex").slice(0, 16);
+  const url = `/${name}-${hash}.${extension}`;
+  write(join(dist, url), contents);
+  return url;
+}
+const modelKey = createHash("sha256").update(embeddingModel).update(String(dimensions))
+  .update(readFileSync(join(cwd, "semantic.mjs"))).digest("hex").slice(0, 12);
+const pack = {
+  checkedAt: collection?.checkedAt ?? snapshot.date,
+  home: snapshotAsset("index.html", "static/offline-home", "html"),
+  detail: snapshotAsset(offlineDetail, "static/offline-detail", "html"),
+  index: indexUrl,
+  related: relatedUrl,
+  contacts: snapshotAsset(contactsData, "data/offline-contacts", "json", '{"entries":[]}'),
+  vectors: `/data/vectors-${indexHash}-${modelKey}.f32`,
+  assets: [
+    searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
+    `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", ...icons.map(({ src }) => src),
+  ],
+};
+write(join(dist, "offline.json"), JSON.stringify({
+  ...pack, version: createHash("sha256").update(JSON.stringify(pack)).digest("hex").slice(0, 16),
+}));
+
 html("404.html", "ページが見つかりません", '<h1>ページが見つかりません</h1><p><a href="/">公開FAQを探す</a></p>');
 write(join(dist, "_redirects"), [
   "/ /index.html 200",
@@ -594,5 +661,5 @@ const headers = join(dist, "_headers");
 write(headers, readFileSync(headers, "utf8").replace(
   "Cache-Control: public, max-age=31536000, immutable",
   "Cache-Control: public, max-age=300",
-));
+) + "\n/sw.js\n  Cache-Control: no-cache\n/offline.json\n  Cache-Control: no-cache\n/static/offline-home-*\n  X-Robots-Tag: noindex\n");
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);
