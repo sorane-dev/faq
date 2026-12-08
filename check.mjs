@@ -225,6 +225,71 @@ try {
   await browse.getByText(/ほかの窓口を見る/).click();
   await expect(browse.getByRole("link", { name: "日本企業支援窓口", exact: true })).toBeVisible();
   await expect(browse.locator(".contact-list li")).toHaveCount(contactIds.size);
+
+  const qaUrl = new URL("/labs/qa.html", origin).href;
+  await page.goto(origin);
+  await expect(page.getByRole("link", { name: "AIでFAQを探す（実験）" })).toHaveCount(0);
+  await page.goto(new URL("/data.html", origin).href);
+  await page.getByRole("link", { name: "AIでFAQを探す（実験）" }).click();
+  await expect(page).toHaveURL(qaUrl);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+
+  const qa = await browser.newPage();
+  await qa.addInitScript(() => { delete globalThis.LanguageModel; });
+  await qa.goto(qaUrl);
+  await expect(qa.locator("#qa-model-status")).toContainText("関連FAQを表示します");
+  await qa.getByLabel("質問", { exact: true }).fill("引っ越すけど子ども手当はどうなる？");
+  await qa.getByRole("button", { name: "質問する" }).click();
+  await expect(qa.locator("#qa-sources a").first()).toHaveAttribute("href", "/a-b-26.html#answer");
+  await expect(qa).toHaveURL(qaUrl);
+  await qa.close();
+
+  const withAi = await browser.newPage();
+  await withAi.addInitScript(() => {
+    let prepared = false;
+    globalThis.qaPromptCount = 0;
+    globalThis.LanguageModel = {
+      availability: async () => prepared ? "available" : "downloadable",
+      create: async (options) => {
+        if (!prepared && !navigator.userActivation.isActive) throw new Error("User activation needed");
+        prepared = true;
+        return {
+          destroy() {},
+          async prompt(input, { responseConstraint }) {
+            const { passages } = JSON.parse(input);
+            if (!passages.length || options.expectedOutputs[0].languages[0] !== "ja" || responseConstraint.type !== "object") {
+              throw new Error("Japanese structured output expected");
+            }
+            return JSON.stringify({ source: ++globalThis.qaPromptCount === 1 ? 1 : 99 });
+          },
+        };
+      },
+    };
+  });
+  const requests = [];
+  withAi.on("request", (request) => requests.push({ url: request.url(), method: request.method() }));
+  await withAi.goto(qaUrl);
+  await withAi.getByRole("button", { name: "ChromeのAIを準備する" }).click();
+  await expect(withAi.locator("#qa-model-status")).toContainText("AIで回答できます");
+  await withAi.getByLabel("質問", { exact: true }).fill("引っ越すけど子ども手当はどうなる？");
+  await withAi.getByRole("button", { name: "質問する" }).click();
+  await expect(withAi.locator("#qa-answer blockquote")).toHaveText(index.find(({ id }) => id === "A-b-26").answer);
+  const citation = withAi.locator("#qa-citation a");
+  await expect(citation).toHaveAttribute("href", "/a-b-26.html#answer");
+  const citationPage = await withAi.request.get(new URL(await citation.getAttribute("href"), origin).href);
+  assert.ok(citationPage.ok());
+  assert.match(await citationPage.text(), /id="answer"/);
+  await withAi.getByRole("button", { name: "質問する" }).click();
+  await expect(withAi.locator("#qa-status")).toContainText("根拠を確認できませんでした");
+  await expect(withAi.locator("#qa-answer")).toBeHidden();
+  await withAi.getByLabel("質問", { exact: true }).fill("火星の住民票はどこに申請しますか？");
+  await withAi.getByRole("button", { name: "質問する" }).click();
+  await expect(withAi.locator("#qa-status")).toContainText("根拠を確認できませんでした");
+  await expect(withAi.locator("#qa-answer")).toBeHidden();
+  assert.equal(await withAi.evaluate(() => globalThis.qaPromptCount), 2);
+  assert.ok(requests.every(({ url, method }) =>
+    new URL(url).origin === new URL(origin).origin && !new URL(url).searchParams.has("q") && method === "GET"));
+  assert.deepEqual(errors, []);
   console.log("FAQ smoke checks passed for " + origin);
 } finally {
   await browser.close();

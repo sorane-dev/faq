@@ -54,6 +54,7 @@ const themeVersion = createHash("sha256").update(readFileSync(
   join(cwd, "templates", "default", "assets", "main.css"),
 )).digest("hex").slice(0, 12);
 const pageSize = 40;
+const qaPath = "labs/qa.html";
 
 const exampleQueries = [
   ["児童手当・引っ越し", "児童手当 引っ越し"],
@@ -134,7 +135,7 @@ function topicUrl(topic: Topic, page = 1): string {
   return `/topics/${topic.key}${page > 1 ? `-page-${page}` : ""}.html`;
 }
 
-function html(path: string, title: string, bodyHtml: string, scripts: string[] = []): void {
+function html(path: string, title: string, bodyHtml: string, extraHead: string[] = []): void {
   const page = buildPage({
     title: path === "index.html" ? site.title : `${title} | ${site.title}`,
     siteTitle: site.title,
@@ -147,7 +148,7 @@ function html(path: string, title: string, bodyHtml: string, scripts: string[] =
     headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a>${contacts.length ? `<a href="${contactsHome}">窓口一覧</a>` : ""}<a href="/data.html">FAQデータ</a>${
       collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
-    extraHead: scripts.map((url) => `<script type="module" src="${escapeHtml(url)}"></script>`),
+    extraHead,
   });
   write(join(dist, path), page.replace('href="/assets/main.css"', `href="/assets/main.css?v=${themeVersion}"`));
 }
@@ -326,9 +327,16 @@ const contactIndex = contacts.map((contact) => ({
 const indexJson = JSON.stringify([...faqIndex, ...contactIndex]);
 const indexUrl = `/data/search-${createHash("sha256").update(indexJson).digest("hex").slice(0, 16)}.json`;
 write(join(dist, indexUrl), indexJson);
-const searchScript = readFileSync(join(cwd, "static", "search.mjs"), "utf8");
-const searchScriptUrl = `/static/search-${createHash("sha256").update(searchScript).digest("hex").slice(0, 16)}.mjs`;
-write(join(dist, searchScriptUrl), searchScript);
+
+function hashedModule(name: string, source: string): string {
+  const url = `/static/${name}-${createHash("sha256").update(source).digest("hex").slice(0, 16)}.mjs`;
+  write(join(dist, url), source);
+  return url;
+}
+
+const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8"));
+const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")
+  .replace('"./search.mjs"', JSON.stringify(searchScriptUrl)));
 
 const searchExamples = exampleQueries.map(([label, query]) =>
   `<a href="/#q=${encodeURIComponent(query)}">${escapeHtml(label)}</a>`).join("\n");
@@ -398,7 +406,35 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
 <aside class="data-callout" aria-labelledby="data-heading">
   <div><h2 id="data-heading">FAQデータを使う</h2><p>${escapeHtml(sourceSummary)}</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
-</aside>`, [searchScriptUrl]);
+</aside>`, [`<script type="module" src="${searchScriptUrl}"></script>`]);
+
+html(qaPath, "AIでFAQを探す（実験）", `
+<p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / AIでFAQを探す（実験）</p>
+<article class="qa-page">
+  <h1>AIでFAQを探す（実験）</h1>
+  <p>質問を入力すると、公開FAQから関連する資料を探します。対応するデスクトップ版Chromeでは、ブラウザー内のAIが質問に答えるFAQを選び、掲載されている回答を表示します。</p>
+  <p class="qa-note">質問はこの端末内で処理します。AIが質問と異なるFAQを選ぶことがあります。手続きの前に公式情報をご確認ください。</p>
+  <form id="qa-form" data-index="${indexUrl}" hidden>
+    <label for="qa-query">質問</label>
+    <div class="search-row">
+      <input id="qa-query" type="search" maxlength="160" autocomplete="off" required placeholder="例：引っ越すと児童手当はどうなりますか？">
+      <button type="submit">質問する</button>
+    </div>
+    <p id="qa-model-status" class="qa-note" role="status"></p>
+    <button type="button" id="qa-setup" class="secondary" hidden>ChromeのAIを準備する</button>
+  </form>
+  <noscript><p>このページで質問するにはJavaScriptが必要です。<a href="/#topics">分野別のFAQ</a>も閲覧できます。</p></noscript>
+  <p id="qa-status" role="status"></p>
+  <section id="qa-answer" aria-labelledby="qa-answer-heading" hidden>
+    <h2 id="qa-answer-heading">AIが選んだFAQの回答</h2>
+    <p id="qa-citation"></p>
+    <blockquote></blockquote>
+  </section>
+  <section id="qa-sources" aria-labelledby="qa-sources-heading" hidden>
+    <h2 id="qa-sources-heading">関連FAQ</h2>
+    <ol class="items"></ol>
+  </section>
+</article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`]);
 
 for (const topic of orderedTopics) {
   const pages = Math.ceil(topic.entries.length / pageSize);
@@ -440,6 +476,7 @@ html("data.html", "FAQデータ", `
   <ul class="items" id="faq-sources">${originalLinks}</ul>
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
+  <p><a href="/${qaPath}">AIでFAQを探す（実験）</a></p>
 </article>`);
 
 if (contacts.length) {
