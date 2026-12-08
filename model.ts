@@ -3,6 +3,8 @@ export interface Entry {
   topic: string;
   question: string;
   answer: string;
+  answerStatus?: "official-referral";
+  answerReferralUrl?: string;
   sourceId?: string;
   sourceUrl?: string;
   originalId?: string;

@@ -47,6 +47,7 @@ const policies = [
   { scope: "https://www.caa.go.jp/policies/policy/representation/fair_labeling/faq/", terms: "https://www.caa.go.jp/terms_of_use/", topic: "消費生活" },
   { scope: "https://www.jftc.go.jp/", terms: "https://www.jftc.go.jp/kiyaku/index.html", topic: "公正取引" },
   { scope: "https://www.jma.go.jp/jma/kishou/know/faq/", terms: "https://www.jma.go.jp/jma/kishou/info/coment.html", topic: "気象・防災" },
+  { scope: "https://www.nenkin.go.jp/section/faq/", terms: "https://www.nenkin.go.jp/info/aboutweb/aboutsite.html", topic: "年金" },
   { scope: "https://www.e-tax.nta.go.jp/toiawase/", terms: "https://www.e-tax.nta.go.jp/chuijiko/chosakuken.htm", topic: "税" },
 ] as const;
 

@@ -15,6 +15,7 @@ const fieldLabels = {
   "担当": "operator",
   "チャットボットはこちら": "chat",
   "メールアドレス": "email",
+  "メール": "email",
   "FAX": "fax",
   "ＦＡＸ": "fax",
   "ファクス": "fax",
@@ -87,13 +88,18 @@ function phoneChannels(field: string): ContactChannel[] {
   return [...phones].map(([number, label]) => ({ kind: "phone", number, label }));
 }
 
+const verifiedContactGuides = new Map([
+  ["E-14", { url: "https://www.jftc.go.jp/soudan/soudan/freelance.html", label: "公正取引委員会のフリーランス相談窓口" }],
+  ["W-82", { url: "https://www.nite.go.jp/nite/innovation/index.html", label: "製品評価技術基盤機構のチームNITE案内" }],
+]);
+
 export function extractContact(entry: Entry): Contact | undefined {
   const lines = entry.answer.split(/\r?\n/);
   const fields = new Map<ContactField, string[]>();
   const prefix: string[] = [];
   let target = prefix;
   for (const line of lines) {
-    const field = /^\s*([^:：]+?)\s*[:：]\s*(.*)$/.exec(line);
+    const field = /^\s*([^:：]+?)\s*[:：]\s*(.*)$/.exec(line) ?? /^\s*[（(](メール)[）)]\s*(.+)$/.exec(line);
     const label = field?.[1].trim();
     const key = label && Object.hasOwn(fieldLabels, label) ? fieldLabels[label as keyof typeof fieldLabels] : undefined;
     if (key && field) {
@@ -122,6 +128,8 @@ export function extractContact(entry: Entry): Contact | undefined {
   for (const link of officialLinks(entry.answer)) {
     if (!linked.has(link.url)) channels.push({ kind: "web", ...link });
   }
+  const guide = verifiedContactGuides.get(entry.id);
+  if (guide && !channels.length) channels.push({ kind: "web", ...guide });
   const name = prefix.join(" ").replace(/\s+/g, " ").trim() || entry.question.replace(/\s+/g, " ").trim();
   return {
     id: entry.id, name, service, operator: field("operator"), address: field("address"),

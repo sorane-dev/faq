@@ -17,6 +17,7 @@ test("heading pairs require a matching answer identifier and keep links to origi
     <h2 id="registration">Q1-2 どこで登録しますか。</h2><h3>A1-2</h3>
     <p>詳細は<a href="/service/register">登録方法</a>をご覧ください。</p>
     <p>個別に確認してください。<script>omit()</script></p>
+    <h4>必要書類</h4><ul><li>本人確認書類</li></ul>
     <h2>Q1-3 申請できますか。</h2><h3>A2</h3><p>この回答は別の項目です。</p>
     <h2>対象外</h2><p>ページの補足です。</p>
   </main>`);
@@ -26,6 +27,7 @@ test("heading pairs require a matching answer identifier and keep links to origi
   assert.equal(entry.anchor, "registration");
   assert.equal(entry.question, "どこで登録しますか。");
   assert.match(entry.answer, /<登録方法, https:\/\/www\.digital\.go\.jp\/service\/register>/);
+  assert.match(entry.answer, /必要書類\s+本人確認書類/);
   assert.doesNotMatch(entry.answer, /omit|補足|別の項目/);
 });
 
@@ -155,4 +157,48 @@ test("weekly discovery only takes in-scope questions and keeps the canonical Myn
     url: "https://faq.myna.go.jp/faq/show/321?site_domain=default",
     title: "利用者登録の質問", publisher: seed.publisher, kind: "review",
   }]);
+});
+
+
+test("collection detects large losses in active published sources", async () => {
+  const { lostSourceCoverage } = await import("./verify-source-coverage.mjs");
+  const source = { id: "one", url: "https://www.jftc.go.jp/fllaw_limited/fllaw_qa.html" };
+  const publication = (n: number) => ({
+    sources: [source],
+    entries: Array.from({ length: n }, () => ({ sourceId: source.id })),
+  });
+  assert.deepEqual(lostSourceCoverage(publication(117), publication(0), [source]), [
+    { url: source.url, before: 117, after: 0 },
+  ]);
+  assert.deepEqual(lostSourceCoverage(publication(117), publication(97), [source]), []);
+  assert.deepEqual(lostSourceCoverage(publication(117), publication(0), []), []);
+  const pension = Array.from({ length: 25 }, (_, i) => ({
+    id: `pension-${i}`, publisher: "日本年金機構", url: `https://www.nenkin.go.jp/section/faq/${i}.html`,
+  }));
+  const pensions = (n: number) => ({ sources: pension.slice(0, n), entries: pension.slice(0, n).map(({ id }) => ({ sourceId: id })) });
+  assert.deepEqual(lostSourceCoverage(pensions(25), pensions(5), pension), [
+    { publisher: "日本年金機構", before: 25, after: 5 },
+  ]);
+});
+
+test("search prefers an identical agency answer and keeps exact distribution ID lookup", async () => {
+  const { prepareIndex, searchEntries } = await import("./static/search.mjs");
+  const shared = { kind: "faq", question: "届出が必要ですか。", answer: "手続き窓口に届け出てください。" };
+  const index = prepareIndex([
+    { ...shared, id: "d-1", sourceRole: "distribution" },
+    { ...shared, id: "agency-1", sourceRole: "original" },
+    { ...shared, id: "d-2", answer: "手続き窓口に届け出る必要はありません。", sourceRole: "distribution" },
+  ]);
+  assert.deepEqual(searchEntries(index, shared.question).map(({ id }) => id), ["agency-1", "d-2"]);
+  assert.equal(searchEntries(index, "D-1")[0].id, "d-1");
+});
+
+test("contacts with no published channel cite the verified agency guidance", () => {
+  const original = "対象業務等：評価制度構築支援\n受付時間：24時間受付\n（メール）teamnite@nite.go.jp";
+  const contact = extractContact({ id: "W-82", question: "チームNITE相談窓口", topic: "国等の相談窓口はこちら", answer: original });
+  assert.equal(contact?.hours, "24時間受付");
+  assert.equal(contact?.email, "teamnite@nite.go.jp");
+  assert.equal(contact?.originalText, original);
+  assert.equal(contact?.channels[0].kind, "web");
+  assert.equal(contact?.channels[0].kind === "web" && contact.channels[0].url, "https://www.nite.go.jp/nite/innovation/index.html");
 });

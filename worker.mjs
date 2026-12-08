@@ -68,8 +68,10 @@ function fuse(...rankings) {
   return [...scores].sort((a, b) => b[1] - a[1]).map(([order]) => order);
 }
 
-function publicRecord({ kind, question, answer, detail, url, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl }) {
-  return { kind, question, answer: answer.slice(0, 1800), detail, url, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl };
+function publicRecord({ kind, question, answer, detail, url, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
+  answerStatus, answerReferralUrl }) {
+  return { kind, question, answer: answer.slice(0, 1800), detail, url, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
+    answerStatus, answerReferralUrl };
 }
 
 export function createWorker() {

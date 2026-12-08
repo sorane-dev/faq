@@ -8,6 +8,7 @@ import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
 import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govbot.ts";
+import { reviewAnswer } from "./reviewed-answers.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { renderSourceList } from "./source-list.ts";
@@ -40,7 +41,7 @@ const contacts = govbotEntries.flatMap((entry) => {
   return contact ? [contact] : [];
 });
 const contactIds = new Set(contacts.map(({ id }) => id));
-const entries = [...govbotEntries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []];
+const entries = [...govbotEntries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []].map(reviewAnswer);
 const sourcesById = new Map([govbotSource, ...collection?.sources ?? []].map((source) => [source.id, source]));
 const countsBySource = new Map<string, number>();
 const ids = new Set<string>();
@@ -113,17 +114,18 @@ function markdownText(text: string): string {
   return text.replace(/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/g, "\\$&");
 }
 
+const answerLink = /<([^<>]+?),\s*(https?:\/\/[^<>\s]+)>/gi;
+
 function answerMarkdown(answer: string): string {
-  const links = /<([^<>\n]+),\s*(https?:\/\/[^<>\s]+)>/gi;
   let text = "";
   let offset = 0;
-  for (const match of answer.matchAll(links)) {
+  for (const match of answer.matchAll(answerLink)) {
     const url = URL.parse(match[2]);
     text += markdownText(answer.slice(offset, match.index));
     if (!url || url.username || url.password) {
       text += markdownText(match[1]);
     } else {
-      text += `[${markdownText(match[1].trim())}](<${url.href}>)`;
+      text += `[${markdownText(match[1].replace(/\s+/g, " ").trim())}](<${url.href}>)`;
     }
     offset = match.index + match[0].length;
   }
@@ -135,7 +137,7 @@ function answerMarkdown(answer: string): string {
 }
 
 function answerText(answer: string): string {
-  return answer.replace(/<([^<>\n]+),\s*https?:\/\/[^<>\s]+>/gi, "$1").replace(/\s+/g, " ").trim();
+  return answer.replace(answerLink, "$1").replace(/\s+/g, " ").trim();
 }
 
 function doc(metadata: Record<string, unknown>, body: string): string {
@@ -353,6 +355,7 @@ const faqIndex = entries.map((entry) => {
     answer: answerText(entry.answer),
     detail: [entry.topic, agency, attribution].filter(Boolean).join(" · "),
     sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl,
+    answerStatus: entry.answerStatus, answerReferralUrl: entry.answerReferralUrl,
   };
 });
 const contactIndex = contacts.map((contact) => ({
