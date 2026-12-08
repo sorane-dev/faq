@@ -266,11 +266,16 @@ try {
       },
     };
   });
-  const requests = [];
-  withAi.on("request", (request) => requests.push({ url: request.url(), method: request.method() }));
   await withAi.goto(qaUrl);
   await withAi.getByRole("button", { name: "ChromeのAIを準備する" }).click();
   await expect(withAi.locator("#qa-model-status")).toContainText("AIで回答できます");
+  const qaIndex = new URL(await withAi.locator("#qa-form").getAttribute("data-index"), origin).href;
+  const requests = [];
+  withAi.on("request", (request) => {
+    if (request.resourceType() === "script" &&
+      request.url().startsWith("https://static.cloudflareinsights.com/beacon.min.js")) return;
+    requests.push({ url: request.url(), method: request.method() });
+  });
   await withAi.getByLabel("質問", { exact: true }).fill("引っ越すけど子ども手当はどうなる？");
   await withAi.getByRole("button", { name: "質問する" }).click();
   await expect(withAi.locator("#qa-answer blockquote")).toHaveText(index.find(({ id }) => id === "A-b-26").answer);
@@ -287,8 +292,7 @@ try {
   await expect(withAi.locator("#qa-status")).toContainText("根拠を確認できませんでした");
   await expect(withAi.locator("#qa-answer")).toBeHidden();
   assert.equal(await withAi.evaluate(() => globalThis.qaPromptCount), 2);
-  assert.ok(requests.every(({ url, method }) =>
-    new URL(url).origin === new URL(origin).origin && !new URL(url).searchParams.has("q") && method === "GET"));
+  assert.deepEqual(requests, [{ url: qaIndex, method: "GET" }]);
   assert.deepEqual(errors, []);
   console.log("FAQ smoke checks passed for " + origin);
 } finally {
