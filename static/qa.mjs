@@ -89,14 +89,15 @@ const responseConstraint = {
   additionalProperties: false,
 };
 
-async function generateAnswer(model, question, candidates) {
+async function generateAnswer(model, question, candidates, signal) {
   const passages = candidates.map(({ question, answer }, i) => ({ source: i + 1, question, text: answer.slice(0, 950) }));
   const session = await model.create({
     ...modelOptions,
     initialPrompts: [{ role: "system", content: instructions }],
+    signal,
   });
   try {
-    const result = JSON.parse(await session.prompt(JSON.stringify({ question, passages }), { responseConstraint }));
+    const result = JSON.parse(await session.prompt(JSON.stringify({ question, passages }), { responseConstraint, signal }));
     const { source, quote, answer } = result ?? {};
     const passage = Number.isInteger(source) && passages[source - 1];
     if (!passage || typeof quote !== "string" || typeof answer !== "string") return null;
@@ -200,8 +201,9 @@ async function mountQa(form) {
         return;
       }
       status.textContent = "ChromeのAIが回答を作成しています。";
+      const signal = AbortSignal.timeout(45000);
       try {
-        const answer = await generateAnswer(model, question, evidence);
+        const answer = await generateAnswer(model, question, evidence, signal);
         if (!answer) {
           status.textContent = "回答を裏付ける根拠を確認できませんでした。";
           return;
@@ -212,7 +214,8 @@ async function mountQa(form) {
         answerPanel.hidden = false;
         status.textContent = "AIによる回答を表示しました。";
       } catch {
-        status.textContent = "AI回答を作成できませんでした。関連FAQからご確認ください。";
+        status.textContent = signal.aborted ? "AI回答に時間がかかっています。関連FAQからご確認ください。"
+          : "AI回答を作成できませんでした。関連FAQからご確認ください。";
       }
     } catch {
       status.textContent = "検索用データを読み込めませんでした。もう一度お試しください。";
