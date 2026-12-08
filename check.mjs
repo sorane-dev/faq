@@ -247,7 +247,7 @@ try {
   const withAi = await browser.newPage();
   await withAi.addInitScript(() => {
     let prepared = false;
-    let prompts = 0;
+    globalThis.qaPromptCount = 0;
     globalThis.LanguageModel = {
       availability: async () => prepared ? "available" : "downloadable",
       create: async (options) => {
@@ -262,7 +262,8 @@ try {
             }
             return JSON.stringify({
               source: 1,
-              quote: ++prompts === 1 ? passages[0].text.split("。")[0] + "。" : "この文章はFAQ原文にありません。",
+              quote: ++globalThis.qaPromptCount === 1
+                ? passages[0].text.split("。")[0] + "。" : "この文章はFAQ原文にありません。",
               answer: "転入先の市区町村で申請します。",
             });
           },
@@ -286,6 +287,11 @@ try {
   await withAi.getByRole("button", { name: "質問する" }).click();
   await expect(withAi.locator("#qa-status")).toContainText("根拠を確認できませんでした");
   await expect(withAi.locator("#qa-answer")).toBeHidden();
+  await withAi.getByLabel("質問", { exact: true }).fill("火星の住民票はどこに申請しますか？");
+  await withAi.getByRole("button", { name: "質問する" }).click();
+  await expect(withAi.locator("#qa-status")).toContainText("根拠を確認できませんでした");
+  await expect(withAi.locator("#qa-answer")).toBeHidden();
+  assert.equal(await withAi.evaluate(() => globalThis.qaPromptCount), 2);
   assert.ok(requests.every(({ url, method }) =>
     new URL(url).origin === new URL(origin).origin && !new URL(url).searchParams.has("q") && method === "GET"));
   assert.deepEqual(errors, []);
