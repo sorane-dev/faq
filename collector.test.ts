@@ -117,7 +117,7 @@ test("MHLW benefit pages keep mixed-text answers, guidance links, and real quest
   await writeFile(file, `<main>
     <div class="m-hdgLv4"><h4><a name="Q1"></a>Ｑ１ 申請には何が必要ですか。</h4></div>申請書を用意してください。<br>
     書式は<a href="/files/form.pdf">申請書の様式</a>を参照してください。
-    <p><a href="#質問一覧">質問一覧に戻る</a></p>
+    <p><a href="#質問一覧">質問一覧に戻る&nbsp;</a></p>
     <div class="m-hdgLv3"><h3>次の手続き</h3></div>ここは別の説明です。
     <section><div class="heading-lv3"><div class="inner">
       <div class="m-hdgLv5"><h5>Q2 どこに提出しますか。</h5></div>

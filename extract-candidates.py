@@ -144,8 +144,9 @@ def schema(doc):
 def mhlw_benefits(area, url):
     wrapper_classes = {"m-hdgLv4", "m-hdgLv5"}
     section_classes = {"m-hdgLv2", "m-hdgLv3", "heading-lv3"} | wrapper_classes
-    for backlink in area.xpath('.//a[@href="#質問一覧" and normalize-space(.)="質問一覧に戻る"]'):
-        backlink.drop_tree()
+    for backlink in area.xpath('.//a[@href="#質問一覧"]'):
+        if label(backlink) == "質問一覧に戻る":
+            backlink.drop_tree()
     for heading in area.xpath('.//h4 | .//h5'):
         question = label(heading)
         wrapper = heading.getparent()
