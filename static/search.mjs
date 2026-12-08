@@ -26,23 +26,24 @@ export function prepareIndex(records) {
     order,
     normalizedId: normalize(record.id),
     questionKey: normalize(record.question),
-    answerKey: normalize(record.answer),
+    answerKey: normalize([record.answer, record.keywords].filter(Boolean).join(" ")),
   }));
 }
 
-export function searchFaq(index, rawQuery, topic = "") {
+export function searchEntries(index, rawQuery) {
   const query = normalize(rawQuery);
   if (!query) return [];
   const terms = queryTerms(query);
   const results = [];
   for (const record of index) {
-    if (topic && record.topic !== topic) continue;
     const { questionKey, answerKey, normalizedId } = record;
     if (normalizedId === query) {
       results.push({ record, score: 1000 });
       continue;
     }
-    const exact = questionKey.includes(query) ? 14 : answerKey.includes(query) ? 5 : 0;
+    const exact = questionKey === query ? 22
+      : questionKey.includes(query) ? 14
+        : answerKey.includes(query) ? 5 : 0;
     let score = 0;
     let matched = 0;
     for (const term of terms) {
@@ -57,7 +58,7 @@ export function searchFaq(index, rawQuery, topic = "") {
   results.sort((a, b) => b.score - a.score || a.record.order - b.record.order);
   const seen = new Set();
   return results.map(({ record }) => record).filter((record) => {
-    const key = record.question + "\0" + record.answer;
+    const key = [record.kind, record.question, record.answer].join("\0");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -66,13 +67,11 @@ export function searchFaq(index, rawQuery, topic = "") {
 
 function mountSearch(form) {
   const query = form.querySelector("#query");
-  const topic = form.querySelector("#search-topic");
   const results = document.querySelector("#search-results");
   const status = document.querySelector("#search-status");
   const hits = document.querySelector("#hits");
   const more = document.querySelector("#more-results");
   const help = document.querySelector("#search-help");
-  const topicNames = new Map([...topic.options].map(({ value, textContent }) => [value, textContent]));
   const pageSize = 12;
   let index;
   let request = 0;
@@ -83,11 +82,16 @@ function mountSearch(form) {
     const fragment = document.createDocumentFragment();
     for (const record of matches.slice(rendered, rendered + pageSize)) {
       const item = document.createElement("li");
+      item.dataset.kind = record.kind;
       const label = document.createElement("span");
       label.className = "result-topic";
-      label.textContent = [topicNames.get(record.topic), record.publisher].filter(Boolean).join(" · ");
+      const kind = document.createElement("span");
+      kind.className = "result-kind";
+      kind.textContent = record.kind === "contact" ? "窓口" : "FAQ";
+      label.append(kind);
+      if (record.detail) label.append(" · " + record.detail);
       const link = document.createElement("a");
-      link.href = "/" + encodeURIComponent(record.id.toLowerCase()) + ".html";
+      link.href = record.url;
       link.textContent = record.question;
       const snippet = document.createElement("p");
       snippet.textContent = record.answer.length > 150 ? record.answer.slice(0, 150) + "…" : record.answer;
@@ -97,7 +101,7 @@ function mountSearch(form) {
     hits.append(fragment);
     rendered = hits.children.length;
     more.hidden = rendered >= matches.length;
-    status.textContent = "該当するFAQ " + matches.length.toLocaleString("ja-JP") + "件（" +
+    status.textContent = matches.length.toLocaleString("ja-JP") + "件（" +
       rendered.toLocaleString("ja-JP") + "件表示）";
   }
 
@@ -112,7 +116,7 @@ function mountSearch(form) {
       results.removeAttribute("aria-busy");
       return;
     }
-    status.textContent = "FAQを検索しています。";
+    status.textContent = "FAQと窓口を検索しています。";
     results.setAttribute("aria-busy", "true");
     try {
       index ??= fetch(form.dataset.index).then((response) => {
@@ -124,19 +128,23 @@ function mountSearch(form) {
       });
       const records = await index;
       if (revision !== request) return;
-      matches = searchFaq(records, text, topic.value);
+      matches = searchEntries(records, text);
       rendered = 0;
       if (matches.length) {
+        // Give the best result of each matching kind a place on the first page.
+        const otherKind = matches.findIndex((record) => record.kind !== matches[0].kind);
+        if (otherKind >= pageSize) {
+          const [record] = matches.splice(otherKind, 1);
+          matches.splice(pageSize - 1, 0, record);
+        }
         addResults();
       } else {
-        status.textContent = topic.value
-          ? "この分野に一致するFAQはありません。分野を広げてお試しください。"
-          : "公開FAQに一致する項目がありません。短いキーワードや分野からお探しください。";
+        status.textContent = "一致するFAQ・窓口はありません。短いキーワードでお試しください。";
         help.hidden = false;
       }
     } catch {
       if (revision !== request) return;
-      status.textContent = "検索用データを読み込めませんでした。分野一覧はそのままご覧いただけます。";
+      status.textContent = "検索用データを読み込めませんでした。下の一覧からお探しください。";
       help.hidden = false;
     } finally {
       if (revision === request) {
@@ -149,25 +157,20 @@ function mountSearch(form) {
   function loadAddress(scroll = false) {
     const params = new URLSearchParams(location.hash.slice(1));
     query.value = (params.get("q") ?? "").slice(0, 120);
-    const selected = params.get("topic");
-    topic.value = topicNames.has(selected) ? selected : "";
     refresh(scroll && !!query.value);
   }
 
   function submit() {
     const term = query.value.trim();
-    if (!term) return;
-    const params = new URLSearchParams({ q: term });
-    if (topic.value) params.set("topic", topic.value);
-    history.replaceState(null, "", "#" + params.toString());
-    refresh(true);
+    const address = term ? "#" + new URLSearchParams({ q: term }) : location.pathname;
+    history.replaceState(null, "", address);
+    refresh(!!term);
   }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     submit();
   });
-  topic.addEventListener("change", submit);
   more.addEventListener("click", () => {
     const firstNewIndex = rendered;
     addResults();

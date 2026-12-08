@@ -265,5 +265,5 @@ if (import.meta.main) {
   const temporary = output + "." + process.pid + ".tmp";
   await writeFile(temporary, JSON.stringify(collection));
   await rename(temporary, output);
-  console.log(`Collected ${govbot.entries.length + entries.length} FAQs from ${1 + sources.length} official sources`);
+  console.log(`Collected ${govbot.entries.length + entries.length} records from ${1 + sources.length} official sources`);
 }
