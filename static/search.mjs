@@ -1,5 +1,6 @@
 import { registerSearchTool } from "../../packages/search/assets/webmcp.mjs";
 import { rankRelated, relatedTerms } from "./related-search.mjs";
+import { readSaved, savedSet } from "./offline-data.mjs";
 
 const kinds = { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" };
 
@@ -64,7 +65,7 @@ export function searchEntries(index, rawQuery) {
   return distinctRecords(results.map(({ record }) => record));
 }
 
-function distinctRecords(records) {
+export function distinctRecords(records) {
   const seen = new Set();
   return records.filter((record) => {
     const key = [record.kind, record.question, record.answer].join("\0");
@@ -74,9 +75,12 @@ function distinctRecords(records) {
   });
 }
 
+export function matchesKind(record, kind) {
+  return !kind || record.kind === kind || (kind === "contact" && record.kind === "directory");
+}
+
 export async function searchWithRelated(index, text, kind, loadRelated) {
-  const acceptsKind = (result) =>
-    !kind || result.kind === kind || (kind === "contact" && result.kind === "directory");
+  const acceptsKind = (result) => matchesKind(result, kind);
   const matches = searchEntries(index, text).filter(acceptsKind);
   const query = normalize(text);
   if (matches.length >= 5 || matches.some(({ normalizedId, questionKey }) =>
@@ -96,6 +100,7 @@ function mountSearch(form) {
   const query = form.querySelector("#query");
   const results = document.querySelector("#search-results");
   const status = document.querySelector("#search-status");
+  const searchMode = document.querySelector("#search-mode");
   const hits = document.querySelector("#hits");
   const more = document.querySelector("#more-results");
   const help = document.querySelector("#search-help");
@@ -106,6 +111,8 @@ function mountSearch(form) {
   let toolRequest = 0;
   let matches = [];
   let rendered = 0;
+  let activeSearch;
+  let offline;
 
   function addResults() {
     const fragment = document.createDocumentFragment();
@@ -150,12 +157,43 @@ function mountSearch(form) {
     return relatedIndex;
   }
 
-  async function findMatches(text, kind) {
+  async function searchLocally(text, kind) {
+    const saved = await savedSet().catch(() => null);
+    if (saved) {
+      if (offline?.name !== saved.cacheName) offline = { name: saved.cacheName };
+      const data = offline;
+      data.index ??= readSaved(saved, "index").then(prepareIndex).catch(() => null);
+      const records = await data.index;
+      if (records) {
+        const load = () => data.related ??= readSaved(saved, "related").catch(() => null);
+        return { matches: await searchWithRelated(records, text, kind, load), savedAt: saved.checkedAt };
+      }
+    }
     index ??= loadIndex(form.dataset.index).then(prepareIndex).catch((error) => {
       index = undefined;
       throw error;
     });
-    const matches = await searchWithRelated(await index, text, kind, loadRelated);
+    return { matches: await searchWithRelated(await index, text, kind, loadRelated), local: true };
+  }
+
+  async function searchOnline(text, kind, signal) {
+    if (!navigator.onLine) return null;
+    const response = await fetch("/api/search", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: text, kind }),
+      signal: AbortSignal.any([AbortSignal.timeout(4000), ...(signal ? [signal] : [])]),
+    });
+    if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return null;
+    const result = await response.json();
+    return Array.isArray(result.results) ? { matches: result.results } : null;
+  }
+
+  async function findMatches(text, kind, signal) {
+    const online = await searchOnline(text, kind, signal).catch(() => null);
+    signal?.throwIfAborted();
+    const result = online ?? await searchLocally(text, kind);
+    const { matches } = result;
     // Keep FAQ and contact visible together even when one type has many close matches.
     if (!kind && matches.length) {
       const other = matches[0].kind === "faq" ? ["contact", "directory"] : ["faq"];
@@ -165,11 +203,18 @@ function mountSearch(form) {
         matches.splice(pageSize - 1, 0, record);
       }
     }
-    return matches;
+    return result;
   }
 
   function showMatches(found) {
-    matches = found;
+    matches = found.matches;
+    if (found.savedAt) {
+      const date = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
+      searchMode.textContent = `端末の保存データで検索しています（${date.format(new Date(found.savedAt))}確認分）。`;
+    } else {
+      searchMode.textContent = found.local ? "キーワードで検索しています。" : "";
+    }
+    searchMode.hidden = !searchMode.textContent;
     rendered = 0;
     if (matches.length) addResults();
     else {
@@ -179,11 +224,15 @@ function mountSearch(form) {
   }
 
   async function refresh(scroll = false) {
+    activeSearch?.abort();
+    const controller = new AbortController();
+    activeSearch = controller;
     const revision = ++request;
     const text = query.value.trim();
     hits.replaceChildren();
     more.hidden = true;
     help.hidden = true;
+    searchMode.hidden = true;
     results.hidden = !text;
     if (!text) {
       results.removeAttribute("aria-busy");
@@ -192,7 +241,7 @@ function mountSearch(form) {
     status.textContent = "FAQと窓口を検索しています。";
     results.setAttribute("aria-busy", "true");
     try {
-      const found = await findMatches(text);
+      const found = await findMatches(text, undefined, controller.signal);
       if (revision !== request) return;
       showMatches(found);
     } catch {
@@ -254,9 +303,10 @@ function mountSearch(form) {
       signal?.throwIfAborted();
       const revision = request;
       const toolRevision = ++toolRequest;
-      const found = await findMatches(text.trim(), kind);
+      const found = await findMatches(text.trim(), kind, signal);
       signal?.throwIfAborted();
       if (revision === request && toolRevision === toolRequest) {
+        activeSearch?.abort();
         ++request;
         query.value = text.trim();
         updateAddress(query.value);
@@ -268,8 +318,8 @@ function mountSearch(form) {
         showMatches(found);
       }
       return {
-        count: found.length,
-        results: found.slice(0, limit).map((result) => ({
+        count: found.matches.length,
+        results: found.matches.slice(0, limit).map((result) => ({
           kind: result.kind, title: result.question, detail: result.detail,
           text: result.answer.slice(0, 1800), url: new URL(result.url, document.baseURI).href,
           ...(result.related ? { match: "related" } : {}),
