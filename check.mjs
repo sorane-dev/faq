@@ -266,11 +266,23 @@ try {
   await mobile.goto(origin);
   if (process.env.FAQ_SCREENSHOT) await mobile.screenshot({ path: process.env.FAQ_SCREENSHOT });
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const textSize = mobile.getByLabel("文字サイズ");
+  const normalSize = await mobile.locator("html").evaluate((html) => parseFloat(getComputedStyle(html).fontSize));
+  await textSize.selectOption("extra-large");
+  await expect.poll(() => mobile.locator("html").evaluate((html) => parseFloat(getComputedStyle(html).fontSize)))
+    .toBe(normalSize * 1.5);
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await mobile.getByRole("link", { name: "児童手当・引っ越し", exact: true }).click();
   await expect(mobile.locator("#hits a").first()).toHaveAttribute("href", "/a-b-26.html");
+  await mobile.locator("#hits a").first().click();
+  await expect(textSize).toHaveValue("extra-large");
+  await expect(mobile.locator("html")).toHaveAttribute("data-text-size", "extra-large");
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await textSize.selectOption("normal");
 
   const noScript = await browser.newPage({ javaScriptEnabled: false });
   await noScript.goto(origin);
+  await expect(noScript.getByLabel("文字サイズ")).toBeHidden();
   await noScript.getByRole("link", { name: /子育て/ }).first().click();
   await expect(noScript.getByRole("heading", { level: 1 })).toHaveText("子育て");
   await noScript.getByRole("link", { name: "窓口一覧", exact: true }).click();
@@ -346,8 +358,108 @@ try {
   await expect(withAi.locator("#qa-answer")).toBeHidden();
   assert.equal(await withAi.evaluate(() => globalThis.qaPromptCount), 2);
   assert.deepEqual(requests, [{ url: qaIndex, method: "GET" }]);
+  await checkVoiceInput(qaUrl);
   assert.deepEqual(errors, []);
   console.log("FAQ smoke checks passed for " + origin);
 } finally {
   await browser.close();
+}
+
+
+async function checkVoiceInput(qaUrl) {
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    let installed = false;
+    class Recognition {
+      static async available({ langs, processLocally }) {
+        if (langs[0] !== "ja-JP" || !processLocally) throw new Error("Use local Japanese speech recognition");
+        return installed ? "available" : "downloadable";
+      }
+      static async install({ langs }) {
+        if (langs[0] !== "ja-JP" || !navigator.userActivation.isActive) throw new Error("User-initiated installation required");
+        return installed = true;
+      }
+      get processLocally() { return this.local; }
+      set processLocally(value) { this.local = value; }
+      start() {
+        if (!installed || !this.local || this.lang !== "ja-JP") throw new Error("Recognition must stay on device");
+        globalThis.testRecognition = this;
+      }
+      stop() { this.onend(); }
+      abort() { this.aborted = true; this.onend(); }
+    }
+    globalThis.SpeechRecognition = Recognition;
+  });
+
+  for (const path of ["/", "/index.html", "/labs/qa.html", "/a-b-26.html"]) {
+    const url = new URL(path, origin).href;
+    const response = await page.request.get(url);
+    assert.ok(response.ok());
+    const policy = response.headers()["permissions-policy"];
+    const speechPage = path !== "/a-b-26.html";
+    assert.match(policy, speechPage ? /microphone=\(self\)/ : /microphone=\(\)/);
+    if (speechPage) {
+      assert.match(policy, /on-device-speech-recognition=\(self\)/);
+      assert.doesNotMatch(policy, /microphone=\(\)/);
+    }
+  }
+
+  await page.goto(origin);
+  const voice = page.locator(".voice-input");
+  const button = voice.getByRole("button");
+  const status = voice.getByRole("status");
+  const query = page.getByLabel("FAQ・窓口を検索");
+  const requests = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await query.fill("児童手当");
+  await expect(button).toHaveText("音声で入力");
+  await button.click();
+  await expect(button).toHaveText("日本語の音声入力を準備");
+  await button.click();
+  await expect(button).toHaveText("音声で入力");
+  await button.click();
+  await expect(button).toHaveText("音声入力を終了");
+  await page.evaluate(() => {
+    const recognition = globalThis.testRecognition;
+    recognition.onresult({ results: [Object.assign([{ transcript: "引っ越し" }], { isFinal: true })] });
+    recognition.onend();
+  });
+  await expect(query).toHaveValue("児童手当 引っ越し");
+  await expect(status).toContainText("内容を確認");
+  await expect(page).toHaveURL(new URL("/", origin).href);
+  await expect(page.locator("#search-results")).toBeHidden();
+  assert.deepEqual(requests, []);
+
+  await query.press("Enter");
+  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/a-b-26.html");
+  await button.click();
+  await query.fill("手入力");
+  await page.evaluate(() => {
+    const recognition = globalThis.testRecognition;
+    if (!recognition.aborted) throw new Error("Typing should cancel recognition");
+    recognition.onresult({ results: [Object.assign([{ transcript: "遅れて届いた結果" }], { isFinal: true })] });
+  });
+  await expect(query).toHaveValue("手入力");
+
+  await button.click();
+  await page.evaluate(() => globalThis.testRecognition.onerror({ error: "not-allowed" }));
+  await expect(button).toHaveText("音声で入力");
+  await expect(status).toContainText("マイクの使用が許可されていません");
+  await expect(query).toHaveValue("手入力");
+
+  await page.goto(qaUrl);
+  await expect(button).toHaveText("音声で入力");
+  await expect(page.getByLabel("質問", { exact: true })).toBeVisible();
+  await page.close();
+
+  const unsupported = await browser.newPage();
+  await unsupported.addInitScript(() => {
+    globalThis.SpeechRecognition = class {
+      start() { throw new Error("Remote recognition must not start"); }
+    };
+  });
+  await unsupported.goto(origin);
+  await expect(unsupported.locator(".voice-input")).toBeHidden();
+  await expect(unsupported.getByLabel("FAQ・窓口を検索")).toBeVisible();
+  await unsupported.close();
 }

@@ -135,6 +135,27 @@ function topicUrl(topic: Topic, page = 1): string {
   return `/topics/${topic.key}${page > 1 ? `-page-${page}` : ""}.html`;
 }
 
+function withReadingControls(page: string): string {
+  return page
+    .replace(/href="(?:\.\/|\/)assets\/main\.css"/, `href="/assets/main.css?v=${themeVersion}"`)
+    .replace("</head>", `<script type="module" src="${readingScriptUrl}"></script>\n</head>`)
+    .replace("</header>", `<label class="text-size" hidden>文字サイズ
+  <select>
+    <option value="normal">標準</option>
+    <option value="large">大</option>
+    <option value="extra-large">特大</option>
+  </select>
+</label>
+</header>`);
+}
+
+function voiceControls(): string {
+  return `<div class="voice-input" hidden>
+      <button class="secondary" type="button" aria-describedby="voice-status"></button>
+      <p id="voice-status" role="status"></p>
+    </div>`;
+}
+
 function html(path: string, title: string, bodyHtml: string, extraHead: string[] = []): void {
   const page = buildPage({
     title: path === "index.html" ? site.title : `${title} | ${site.title}`,
@@ -150,7 +171,7 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     }</nav>`,
     extraHead,
   });
-  write(join(dist, path), page.replace('href="/assets/main.css"', `href="/assets/main.css?v=${themeVersion}"`));
+  write(join(dist, path), withReadingControls(page));
 }
 
 const references = collection?.references ?? [];
@@ -370,6 +391,17 @@ function hashedModule(name: string, source: string): string {
   return url;
 }
 
+const readingScriptUrl = hashedModule("reading", readFileSync(join(cwd, "static", "reading.mjs"), "utf8"));
+const voiceScriptUrl = hashedModule("voice", readFileSync(join(cwd, "static", "voice.mjs"), "utf8"));
+const voiceScript = `<script type="module" src="${voiceScriptUrl}"></script>`;
+
+const generatedReadingPages = entries.map((entry) => entryUrl(entry));
+if (contacts.length) generatedReadingPages.push("/contact-data.html");
+for (const url of generatedReadingPages) {
+  const path = join(dist, url);
+  write(path, withReadingControls(readFileSync(path, "utf8")));
+}
+
 const webmcpScriptUrl = hashedModule("webmcp", readFileSync(join(cwd, "../packages/search/assets/webmcp.mjs"), "utf8"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
   .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl)));
@@ -410,6 +442,7 @@ html("index.html", site.title, `
       <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off">
       <button type="submit">検索</button>
     </div>
+    ${voiceControls()}
   </form>
   <noscript><p>分野別のFAQと窓口一覧を閲覧できます。</p></noscript>
   <nav class="search-examples" aria-label="検索例" hidden><span>検索例</span>${searchExamples}</nav>
@@ -444,7 +477,7 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
 <aside class="data-callout" aria-labelledby="data-heading">
   <div><h2 id="data-heading">FAQデータを使う</h2><p>${escapeHtml(sourceSummary)}</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
-</aside>`, [`<script type="module" src="${searchScriptUrl}"></script>`]);
+</aside>`, [`<script type="module" src="${searchScriptUrl}"></script>`, voiceScript]);
 
 html(qaPath, "AIでFAQを探す（実験）", `
 <p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / AIでFAQを探す（実験）</p>
@@ -458,6 +491,7 @@ html(qaPath, "AIでFAQを探す（実験）", `
       <input id="qa-query" type="search" maxlength="160" autocomplete="off" required placeholder="例：引っ越すと児童手当はどうなりますか？">
       <button type="submit">質問する</button>
     </div>
+    ${voiceControls()}
     <p id="qa-model-status" class="qa-note" role="status"></p>
     <button type="button" id="qa-setup" class="secondary" hidden>ChromeのAIを準備する</button>
   </form>
@@ -472,7 +506,7 @@ html(qaPath, "AIでFAQを探す（実験）", `
     <h2 id="qa-sources-heading">関連FAQ</h2>
     <ol class="items"></ol>
   </section>
-</article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`]);
+</article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`, voiceScript]);
 
 for (const topic of orderedTopics) {
   const pages = Math.ceil(topic.entries.length / pageSize);
@@ -547,8 +581,17 @@ write(join(dist, "_redirects"), [
   "",
 ].join("\n"));
 const headers = join(dist, "_headers");
-write(headers, readFileSync(headers, "utf8").replace(
+const baseHeaders = readFileSync(headers, "utf8").replace(
   "Cache-Control: public, max-age=31536000, immutable",
   "Cache-Control: public, max-age=300",
-));
+);
+const policy = baseHeaders.match(/^  Permissions-Policy: (.+)$/m)?.[1];
+if (!policy?.includes("microphone=()")) throw new Error("Missing default microphone policy");
+const speechPolicy = policy.replace("microphone=()", "microphone=(self)") + ", on-device-speech-recognition=(self)";
+// Match non-root paths separately so the home page never gets two microphone policies.
+write(headers, baseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
+  ["/:page", "/:directory/*"].map((path) =>
+    `\n${path}\n  Permissions-Policy: ${policy}\n`).join("") +
+  ["/", "/index.html", `/${qaPath}`].map((path) =>
+    `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join(""));
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);

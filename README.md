@@ -19,6 +19,10 @@ node faq/check.mjs http://localhost:4187 --multi-source --expanded --webmcp
 
 取得したデータは `faq/.sorane/collection.json`、ビルドしたサイトは `faq/dist/` に生成されます。後者だけを Cloudflare Workers Static Assets に配置します。収集せずに既存の Govbot 原本だけを使う場合は `node faq/build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。
 
+## 文字サイズと音声入力
+
+ヘッダーで選んだ文字サイズは、FAQ本文・窓口・分野別一覧を含むサイト内のページに適用し、このブラウザーに保存します。検索と実験ページでは、日本語を端末内で認識できるブラウザーで音声入力を使えます。初回はブラウザーが日本語の認識データをダウンロードする場合があります。発話は端末内で文字に変わり、検索欄に入ります。検索する前に内容を確認・編集できます。
+
 ## 取り込み範囲
 
 [総務省の配布ページ](https://www.soumu.go.jp/main_sosiki/hyouka/soudan_n/kyotsucb_top.html#faq)から現行のGovbot原本と版の日付を取得します。デジタル庁の案内ページ、厚生労働省、個人情報保護委員会のFAQも取り込みます。文部科学省の教科書FAQは、[対応するe-Govデータセット](https://data.e-gov.go.jp/data/ja/dataset/mext_20140912_0825)から原典のURLを取得します。回答には公式ページと利用条件を付け、元のページに質問のアンカーがある場合はそこへリンクします。
