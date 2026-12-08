@@ -1,0 +1,79 @@
+name: Refresh National Tax Agency FAQ database
+
+on:
+  pull_request:
+    paths:
+      - "faq/nta/**"
+      - "faq/crawl.ts"
+      - "faq/fetch-government.ts"
+      - "faq/model.ts"
+      - "faq/package*.json"
+      - ".github/workflows/nta-faq.yml"
+  schedule:
+    # Thursday at 05:41 JST
+    - cron: "41 20 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nta-faq-database-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: faq/package-lock.json
+
+      - name: Check extraction and database transactions
+        run: |
+          npm ci --prefix faq
+          node --test faq/nta/nta.test.ts
+
+      - name: Install PDF text extraction
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils poppler-data
+
+      - name: Check the official invoice PDF with the runner's Poppler
+        if: github.event_name == 'pull_request'
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { extract, invoiceGuideNumbers, invoiceNumber } from "./faq/nta/extract.ts";
+          import { discover, fetchNta } from "./faq/nta/sources.ts";
+
+          const targets = await discover();
+          const guide = targets.find(({ document, edition }) => document && edition);
+          const questions = targets.filter(({ collection, document }) => collection === "invoice-faq" && !document);
+          const { pdf } = extract(await fetchNta(guide.url), guide);
+          assert.deepEqual(invoiceGuideNumbers(pdf.text), new Set(questions.map(({ id }) => invoiceNumber(id))));
+          for (const target of [questions[0], questions.at(-1)]) {
+            assert.ok(extract(await fetchNta(target.url), target).faq?.answer);
+          }
+          console.log(`Verified ${questions.length} question numbers and the first and last answers`);
+          JS
+
+      - name: Crawl all four official indexes and write the snapshot
+        if: github.event_name != 'pull_request'
+        run: node faq/nta/crawl.ts faq/.sorane/nta-faq.sqlite3
+
+      - name: Preserve the validated SQLite database
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nta-faq-sqlite
+          path: faq/.sorane/nta-faq.sqlite3
+          if-no-files-found: error
+          retention-days: 90
