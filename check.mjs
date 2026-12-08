@@ -98,9 +98,28 @@ try {
     assert.ok(sources.length > 4);
     assert.ok(entries.every(({ sourceUrl }) => new URL(sourceUrl).hostname.endsWith(".go.jp")));
     assert.deepEqual(sources.map(({ id }) => id).sort(), [...new Set(entries.map(({ sourceId }) => sourceId))].sort());
-    const officialLinks = await page.locator("#faq-sources > li > a").evaluateAll((anchors) =>
-      anchors.map((link) => ({ title: link.textContent, url: link.href })));
-    assert.deepEqual(officialLinks, sources.map(({ title, url }) => ({ title, url })));
+    const officialLinks = await page.locator("#faq-sources .faq-source-link").evaluateAll((anchors) =>
+      anchors.map((link) => [link.href, link.textContent]));
+    assert.deepEqual(officialLinks.sort(), sources.map(({ title, url }) => [url, title]).sort());
+    const etaxIds = new Set(sources.filter(({ url }) =>
+      url.startsWith("https://www.e-tax.nta.go.jp/toiawase/")).map(({ id }) => id));
+    const etax = page.locator("#faq-sources-etax");
+    await expect(etax).toHaveCount(etaxIds.size ? 1 : 0);
+    if (etaxIds.size) {
+      const questionCount = entries.filter(({ sourceId }) => etaxIds.has(sourceId)).length;
+      const summary = etax.locator(":scope > summary");
+      await expect(summary).toHaveText(`国税庁 › e-Taxのよくある質問（${questionCount.toLocaleString("ja-JP")}問）`);
+      const categories = etax.locator(":scope > .faq-source-category");
+      await expect(categories.first()).toBeHidden();
+      await summary.press("Enter");
+      await expect(categories.first()).toBeVisible();
+      await expect(etax.locator(".faq-source-link")).toHaveCount(etaxIds.size);
+      const category = categories.first();
+      const original = category.locator(".faq-source-link").first();
+      await expect(original).toBeHidden();
+      await category.locator("summary").press("Enter");
+      await expect(original).toBeVisible();
+    }
     await expect(page.locator("#faq-sources").getByRole("link", { name: "e-Govのデータセット" })).toHaveAttribute(
       "href", "https://data.e-gov.go.jp/data/ja/dataset/mext_20140912_0825");
   }

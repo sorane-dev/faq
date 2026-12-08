@@ -235,6 +235,10 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .items li { padding: .9rem .2rem; border-bottom: 1px solid var(--line); }
 .items a { font-size: 1.04rem; font-weight: 690; }
 .items p { margin: .3rem 0 0; }
+#faq-sources-etax summary { cursor: pointer; color: var(--accent); font-weight: 690; }
+#faq-sources-etax summary:focus-visible { outline: 3px solid #a35612; outline-offset: 3px; }
+.faq-source-category { margin: .6rem 0 0 .8rem; }
+.faq-source-category .items { margin-block: .4rem; }
 .result-topic { display: block; color: var(--subtle); font-size: .85rem; }
 .result-kind { color: var(--ink); font-weight: 750; }
 .contact-list {

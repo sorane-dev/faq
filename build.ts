@@ -10,6 +10,7 @@ import { govbotSource, type Collection, type Entry, type Snapshot } from "./mode
 import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govbot.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
+import { renderSourceList } from "./source-list.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
 
@@ -221,11 +222,7 @@ const sourceTerms = govbotSource.license;
 const sourceSummary = collection
   ? `${sources.length}件の公式出典からFAQを収録しています。`
   : `総務省 Govbot の${dateLabel}版を収録しています。`;
-const originalLinks = sources.map((source) =>
-  `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
-    <p>${source.id === govbotSource.id ? "配布元 " : ""}${escapeHtml(source.publisher)} · ${countFormat.format(countsBySource.get(source.id) ?? 0)}件
-    · <a href="${escapeHtml(source.license)}">利用条件</a>${source.catalogUrl
-      ? ` · <a href="${escapeHtml(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</p></li>`).join("\n");
+const originalLinks = renderSourceList(sources, countsBySource);
 const generatorRepository = "https://github.com/sorane-dev/sites";
 const generatorLinkLabel = "サイト生成ツールのソースコード（GitHub）";
 const distributions = [
