@@ -33,7 +33,7 @@ test("case extraction keeps the facts, legal references and caveats", () => {
 });
 
 test("invoice extraction matches numbered PDF questions and preserves the answer layout", () => {
-  const source = target("invoice-faq", "17-2");
+  const source = { ...target("invoice-faq", "17-2"), title: "事例の見出し" };
   const pdf = "（事例の見出し）\n\n 問 １７－２ 申請は必要ですか。 【令和７年４月追加】\n【答】\n本文。\n 表 1\n 表 2";
   const row = invoiceQuestion(pdf, source);
   assert.equal(row.title, "事例の見出し");

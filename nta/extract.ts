@@ -107,10 +107,9 @@ export function invoiceQuestion(value: string, target: Target): RecordFields {
     throw new Error(`Invoice question number does not match ${target.id}: ${target.url}`);
   }
   const question = compact(front.slice(number.index + number[0].length)).replace(/\s*【[^】]*(?:改訂|追加)[^】]*】\s*$/, "");
-  const title = front.slice(0, number.index).split("\n").map((line) => line.trim()).filter(Boolean).at(-1)?.replace(/^[（(](.*)[）)]$/, "$1") ?? target.title;
   const answer = value.slice(answerMarker.index + answerMarker[0].length).trim();
   if (!question || !answer) throw new Error(`Empty invoice question or answer: ${target.url}`);
-  return { title, question, answer, category: "インボイス制度" };
+  return { title: target.title, question, answer, category: "インボイス制度" };
 }
 
 export interface FaqRecord extends RecordFields {

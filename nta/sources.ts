@@ -173,13 +173,15 @@ export async function discover(load: LoadResource = fetchNta): Promise<Target[]>
   const invoiceEdition = currentGuide.label.normalize("NFKC").match(/\(([^()]+(?:改訂|更新))\)/)?.[1];
   if (!invoiceEdition) throw new Error(`Missing revision date for the full invoice Q&A: ${guide.url}`);
   const invoiceFaq: Target[] = [];
-  for (const { url, label } of officialLinks(invoice)) {
+  for (const { url, label, element } of officialLinks(invoice)) {
     if (!url.pathname.startsWith(invoicePath + "pdf/qa/")) continue;
     const id = url.pathname.match(/\/(\d+(?:-\d+)?)\.pdf$/i)?.[1];
     if (!id) throw new Error(`Unknown invoice question PDF: ${url.href}`);
     url.hash = "";
+    const heading = [...elements(element)].find(({ tagName }) => tagName === "b" || tagName === "strong");
     invoiceFaq.push({ collection: "invoice-faq", id, url: url.href,
-      title: label.replace(/\s*[（(]PDF[^）)]*[）)]\s*$/i, ""), indexUrl: invoice.url, edition: invoiceEdition, format: "pdf" });
+      title: heading ? compact(text(heading)) : label.replace(/\s*[（(]PDF[^）)]*[）)]\s*$/i, ""),
+      indexUrl: invoice.url, edition: invoiceEdition, format: "pdf" });
   }
 
   // Preserve the source collections, including supplemental sheets that duplicate revised questions.
