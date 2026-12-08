@@ -22,9 +22,13 @@ function channelLink(channel: ContactChannel) {
   return `<li><a href="${escapeHtml(channel.url)}">${escapeHtml(channel.label)}</a></li>`;
 }
 
+function readableField(value: string): string {
+  return escapeHtml(value.replace(/<([^<>]+?),\s*https?:\/\/[^<>\s]+>/gi, "$1")).replace(/\n/g, "<br>");
+}
+
 function td(label: string, value?: string) {
   if (!value) return "";
-  return `<dt>${label}</dt><dd>${escapeHtml(value).replace(/\n/g, "<br>")}</dd>`;
+  return `<dt>${label}</dt><dd>${readableField(value)}</dd>`;
 }
 
 export function renderContacts(options: {
@@ -105,7 +109,11 @@ export function renderContacts(options: {
         <h1>${escapeHtml(contact.name)}</h1>
         <section id="answer" aria-labelledby="contact-info-heading">
           <h2 id="contact-info-heading">相談できること</h2>
-          <p>${escapeHtml(contact.service).replace(/\n/g, "<br>")}</p>
+          <p>${readableField(contact.service)}</p>
+          ${phone.length || web.length ? `<nav class="contact-actions" aria-label="連絡手段">
+            ${phone.length ? '<a class="secondary" href="#contact-phone">電話番号を見る</a>' : ""}
+            ${web.length ? '<a class="secondary" href="#contact-web">Web案内を見る</a>' : ""}
+          </nav>` : ""}
           <dl class="contact-fields">
             ${td("受付時間", contact.hours)}
             ${td("担当", contact.operator)}
@@ -115,8 +123,8 @@ export function renderContacts(options: {
             ${td("FAX", contact.fax)}
             ${!phone.length && !web.length ? td("連絡方法", contact.phone ?? contact.chat) : ""}
           </dl>
-          ${phone.length ? `<h2>電話で相談する</h2><ul class="items">${phone.map(channelLink).join("")}</ul>` : ""}
-          ${web.length ? `<h2>Webで確認する</h2><ul class="items">${web.map(channelLink).join("")}</ul>` : ""}
+          ${phone.length ? `<h2 id="contact-phone">電話で相談する</h2><ul class="items">${phone.map(channelLink).join("")}</ul>` : ""}
+          ${web.length ? `<h2 id="contact-web">Webで確認する</h2><ul class="items">${web.map(channelLink).join("")}</ul>` : ""}
           <details class="contact-original">
             <summary>原本の記載を確認する</summary>
             <p>${escapeHtml(contact.originalLabel).replace(/\n/g, "<br>")}</p>
