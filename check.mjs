@@ -322,7 +322,8 @@ try {
     assert.equal(plantResult.sourceRole, "distribution");
   }
 
-  const failedRelated = await browser.newPage();
+  const failedRelated = await browser.newPage({ serviceWorkers: "block" });
+  await failedRelated.route("**/api/search", (route) => route.abort());
   await failedRelated.route("**/data/related-*.json", (route) => route.abort());
   await failedRelated.goto(origin);
   const fallbackQuery = failedRelated.getByLabel("FAQ・窓口を検索");

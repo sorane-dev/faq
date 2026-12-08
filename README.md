@@ -1,8 +1,10 @@
 # くらしの行政FAQ
 
-[faq.sorane.dev](https://faq.sorane.dev/) は、府省庁の公開FAQを空音で検索・閲覧できるように整形します。質問別ページ、分野別一覧、窓口ディレクトリ、CSV・JSON・OKFC は同じ収集結果から生成します。FAQと窓口は同じ検索欄から探せます。検索はブラウザー内で実行し、検索語は URL のフラグメントに入ります。
+[faq.sorane.dev](https://faq.sorane.dev/) は、府省庁の公開FAQを空音で検索・閲覧できるように整形します。質問別ページ、分野別一覧、窓口ディレクトリ、CSV・JSON・OKFC は同じ収集結果から生成します。FAQと窓口は同じ検索欄から探せます。
 
-ID・質問の完全一致を優先します。一致する結果が少ないときは、日本語の単語と行政用語の言い換えから候補を補います。追加の候補には「関連候補」と表示します。単語検索の索引は定期更新時に配布データと一緒に作成し、ブラウザーは必要になった時点で取得します。
+オンラインではサイトの検索APIに検索語を送ります。質問やIDの完全一致を優先し、自然文ではWorkers AIの意味検索と再ランキングで関連候補を探します。検索APIは掲載済みのFAQや窓口を返します。検索語はURLのフラグメントにも入り、アプリでは検索APIのリクエスト本文を保存しません。
+
+インストールしたアプリを最初にオンラインで開くと、FAQ本文、窓口情報、索引を保存します。通常のタブからは「オフライン用データを保存」でも利用できます。通信できないときには保存済み索引で検索し、FAQ本文や窓口の電話番号・受付時間を閲覧できます。公式サイトのリンクは接続中に開けます。保存データはオンラインで開いたときに確認し、新しい版の保存が完了した時点で切り替えます。
 
 ## ビルドと確認
 
@@ -14,12 +16,13 @@ npm ci --prefix faq
 python3 -m pip install lxml==6.1.1
 node faq/crawl.ts
 node faq/build.ts --collection
-npm run dev --prefix faq -- --port 4187
+npm run dev --prefix faq -- --local --infer-origin-from-routes false --port 4187
 # 別のターミナルで実行します。
 node faq/check.mjs http://localhost:4187 --multi-source --expanded --webmcp
+node faq/check-pwa.mjs http://localhost:4187
 ```
 
-取得したデータは `faq/.sorane/collection.json`、ビルドしたサイトは `faq/dist/` に生成されます。後者だけを Cloudflare Workers Static Assets に配置します。収集せずに既存の Govbot 原本だけを使う場合は `node faq/build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。
+取得したデータは `faq/.sorane/collection.json`、ビルドしたサイトは `faq/dist/` に生成されます。静的ファイルと検索APIを同じWorkerで配信します。収集せずに既存の Govbot 原本だけを使う場合は `node faq/build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。ローカルのプレビューではキーワード検索とオフライン動作を確認できます。
 
 ## 取り込み範囲
 
@@ -51,7 +54,7 @@ Govbotの原本で「種苗法」に誤分類された質問は、公式案内�
 
 ## 定期更新
 
-GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ローカルのブラウザー検証、デプロイの dry run がすべて成功した回に公開します。既存の必須収集元や拡張後のFAQ全体を確認できなかった回は、前回公開したサイトを提供します。個別候補の取得結果も出典一覧に記録します。公開ステップは `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を使います。トークンには `sorane-faq` を更新できる権限が必要です。公開直後の確認は、Cloudflareのキャッシュが切り替わるまで再試行し、公開ページと配布データの収集日時を今回のビルドと照合します。
+GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node faq/prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
 
 ## 国税庁FAQのSQLiteデータベース
 

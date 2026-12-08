@@ -53,13 +53,13 @@ jobs:
 
       - name: Check collectors and crawl official sources
         run: |
-          node --test faq/collector.test.ts
+          node --test faq/collector.test.ts faq/worker.test.mjs
           node faq/crawl.ts
 
       - name: Build and check the static site
         run: |
           node faq/build.ts --collection
-          npm run dev --prefix faq -- --port 4187 > "${RUNNER_TEMP}/faq-preview.log" 2>&1 &
+          npm run dev --prefix faq -- --local --infer-origin-from-routes false --port 4187 > "${RUNNER_TEMP}/faq-preview.log" 2>&1 &
           preview=$!
           trap 'kill "$preview" 2>/dev/null || true; cat "${RUNNER_TEMP}/faq-preview.log"' EXIT
           for attempt in {1..30}; do
@@ -68,6 +68,7 @@ jobs:
             sleep 1
           done
           node faq/check.mjs http://localhost:4187 --multi-source --expect-current --expanded --webmcp
+          node faq/check-pwa.mjs http://localhost:4187
           npm run deploy --prefix faq -- --dry-run
 
       - name: Deploy to faq.sorane.dev
@@ -75,13 +76,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npm run deploy --prefix faq
+        run: |
+          node faq/prepare-semantic.mjs
+          npm run deploy --prefix faq
 
       - name: Check the public site
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
         run: |
           for attempt in {1..12}; do
-            if node faq/check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp; then exit 0; fi
+            if node faq/check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp &&
+              node faq/check-pwa.mjs https://faq.sorane.dev --semantic; then exit 0; fi
             if [ "$attempt" -lt 12 ]; then sleep 20; fi
           done
           exit 1
