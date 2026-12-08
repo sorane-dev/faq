@@ -249,6 +249,18 @@ try {
     assert.ok(result.results.some(({ kind }) => kind === "contact"));
     assert.ok(result.results.every(({ sourceUrl }) => new URL(sourceUrl).hostname.endsWith(".go.jp")));
     assert.ok((await invoke({ query: "ねんきんダイヤル", kind: "contact" })).results.every(({ kind }) => kind === "contact"));
+    const paraphrase = "戸籍の写しを取るつもりなのですが、本籍がどこなのか分かりません。自分で確認する手段は何がありますか？";
+    await query.fill(paraphrase);
+    await query.press("Enter");
+    const expectedPath = "/mj-g-f-1.html";
+    await expect(page.locator(`#hits li:has(a[href="${expectedPath}"])`)).toContainText("関連候補");
+    const paraphraseUrls = await page.locator("#hits a").evaluateAll((links) => links.map(({ href }) => href));
+    const related = await invoke({ query: paraphrase, limit: 5 });
+    assert.deepEqual(related.results.map(({ url }) => url), paraphraseUrls.slice(0, 5));
+    assert.equal(related.results.find(({ url }) => new URL(url).pathname === expectedPath)?.match, "related");
+    const exact = await invoke({ query: "MJ-G-f-1", limit: 1 });
+    assert.equal(new URL(exact.results[0].url).pathname, expectedPath);
+    assert.equal(exact.results[0].match, undefined);
     if (expanded) {
       const directory = await invoke({ query: "登記管轄一覧表", kind: "contact" });
       assert.ok(directory.results.some(({ kind, url }) =>
@@ -259,6 +271,18 @@ try {
     assert.deepEqual(await invoke({ query: "えふぃいがかがけぜ", limit: 2 }), { count: 0, results: [] });
     await assert.rejects(invoke({ query: "年金", limit: 21 }));
   }
+
+  const failedRelated = await browser.newPage();
+  await failedRelated.route("**/data/related-*.json", (route) => route.abort());
+  await failedRelated.goto(origin);
+  const fallbackQuery = failedRelated.getByLabel("FAQ・窓口を検索");
+  await fallbackQuery.fill("戸籍の写しを取るつもりなのですが、本籍がどこなのか分かりません。自分で確認する手段は何がありますか？");
+  await fallbackQuery.press("Enter");
+  await expect(failedRelated.locator("#search-status")).toHaveText(/一致するFAQ・窓口はありません/);
+  await fallbackQuery.fill("MJ-G-f-1");
+  await fallbackQuery.press("Enter");
+  await expect(failedRelated.locator("#hits a").first()).toHaveAttribute("href", "/mj-g-f-1.html");
+  await failedRelated.close();
 
   assert.deepEqual(errors, []);
 
