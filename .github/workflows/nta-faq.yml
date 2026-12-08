@@ -42,10 +42,28 @@ jobs:
           node --test faq/nta/nta.test.ts
 
       - name: Install PDF text extraction
-        if: github.event_name != 'pull_request'
         run: |
           sudo apt-get update
           sudo apt-get install -y poppler-utils poppler-data
+
+      - name: Check the official invoice PDF with the runner's Poppler
+        if: github.event_name == 'pull_request'
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { extract, invoiceGuideNumbers, invoiceNumber } from "./faq/nta/extract.ts";
+          import { discover, fetchNta } from "./faq/nta/sources.ts";
+
+          const targets = await discover();
+          const guide = targets.find(({ document, edition }) => document && edition);
+          const questions = targets.filter(({ collection, document }) => collection === "invoice-faq" && !document);
+          const { pdf } = extract(await fetchNta(guide.url), guide);
+          assert.deepEqual(invoiceGuideNumbers(pdf.text), new Set(questions.map(({ id }) => invoiceNumber(id))));
+          for (const target of [questions[0], questions.at(-1)]) {
+            assert.ok(extract(await fetchNta(target.url), target).faq?.answer);
+          }
+          console.log(`Verified ${questions.length} question numbers and the first and last answers`);
+          JS
 
       - name: Crawl all four official indexes and write the snapshot
         if: github.event_name != 'pull_request'
