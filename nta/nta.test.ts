@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { storeSnapshot } from "./database.ts";
-import { invoiceQuestion, readHtml, type FaqRecord, type PdfRecord } from "./extract.ts";
+import { invoiceGuideNumbers, invoiceQuestion, readHtml, type FaqRecord, type PdfRecord } from "./extract.ts";
 import { parsePage, type Collection, type Target } from "./sources.ts";
 
 function target(collection: Collection, id = "001"): Target {
@@ -39,6 +39,7 @@ test("invoice extraction matches numbered PDF questions and preserves the answer
   assert.equal(row.title, "事例の見出し");
   assert.equal(row.question, "申請は必要ですか。");
   assert.equal(row.answer, "本文。\n 表 1\n 表 2");
+  assert.deepEqual(invoiceGuideNumbers(pdf + "\n 問１ 3万円の例\n 問17-2 同じ例"), new Set(["17-2", "1"]));
   assert.throws(() => invoiceQuestion(pdf, target("invoice-faq", "17-3")), /question number/);
 });
 

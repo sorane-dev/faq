@@ -89,13 +89,21 @@ export function pdfText(resource: Resource): string {
   return value;
 }
 
+export function invoiceNumber(id: string): string {
+  return id.normalize("NFKC").replace(/\s/g, "").replace(/[‐‑−]/g, "-").split("-").map(Number).join("-");
+}
+
+export function invoiceGuideNumbers(value: string): Set<string> {
+  return new Set([...value.normalize("NFKC").matchAll(/^[^\S\n]*問[^\S\n]*(\d+(?:[^\S\n]*[-‐‑−][^\S\n]*\d+)?)(?=[^\S\n]+\S|[^\d\s‐‑−-])/gm)]
+    .map((match) => invoiceNumber(match[1])));
+}
+
 export function invoiceQuestion(value: string, target: Target): RecordFields {
   const answerMarker = /^\s*[【［\[（(]\s*答\s*[】］\]）)]/m.exec(value);
   if (!answerMarker) throw new Error(`Missing invoice answer: ${target.url}`);
   const front = value.slice(0, answerMarker.index);
   const number = /(?:^|\n)\s*問\s*([0-9０-９]+(?:\s*[-－‐‑−]\s*[0-9０-９]+)?)\s*/.exec(front);
-  const canonicalId = (id: string) => id.normalize("NFKC").replace(/\s/g, "").replace(/[‐‑−]/g, "-").split("-").map(Number).join("-");
-  if (!number || canonicalId(number[1]) !== canonicalId(target.id)) {
+  if (!number || invoiceNumber(number[1]) !== invoiceNumber(target.id)) {
     throw new Error(`Invoice question number does not match ${target.id}: ${target.url}`);
   }
   const question = compact(front.slice(number.index + number[0].length)).replace(/\s*【[^】]*(?:改訂|追加)[^】]*】\s*$/, "");

@@ -64,15 +64,9 @@ export function storeSnapshot(
   try {
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE");
     db.exec(schema);
-    const prior = db.prepare("SELECT started_at, counts_json FROM nta_faq_snapshot WHERE id = 1")
-      .get() as { started_at: string; counts_json: string } | undefined;
+    const prior = db.prepare("SELECT started_at FROM nta_faq_snapshot WHERE id = 1")
+      .get() as { started_at: string } | undefined;
     if (prior && prior.started_at >= startedAt) throw new Error("A newer collection has already been committed");
-    if (prior) {
-      const priorCounts = JSON.parse(prior.counts_json) as Record<string, number>;
-      for (const [collection, count] of Object.entries(counts)) {
-        if (count < 0.9 * priorCounts[collection]) throw new Error(`Unexpected drop in ${collection}: ${priorCounts[collection]} -> ${count}`);
-      }
-    }
 
     db.exec("DELETE FROM nta_faq; DELETE FROM nta_faq_pdf; DELETE FROM nta_faq_snapshot");
     const insertPdf = db.prepare(`

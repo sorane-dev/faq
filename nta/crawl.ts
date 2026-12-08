@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { storeSnapshot } from "./database.ts";
-import { extract, type FaqRecord, type PdfRecord } from "./extract.ts";
+import { extract, invoiceGuideNumbers, invoiceNumber, type FaqRecord, type PdfRecord } from "./extract.ts";
 import { discover, fetchNta, type LoadResource, type Target } from "./sources.ts";
 
 export async function collectNtaDatabase(path: string, load: LoadResource = fetchNta): Promise<void> {
@@ -40,6 +40,15 @@ export async function collectNtaDatabase(path: string, load: LoadResource = fetc
   // The existing fetcher spaces request starts per host and honors robots.txt.
   await Promise.all(Array.from({ length: 5 }, () => collect()));
   if (errors.length) throw new AggregateError(errors, `${errors.length} resources failed; the database was left intact`);
+
+  const guide = pdfs.find(({ target }) => target.document && target.edition);
+  if (!guide) throw new Error("Missing full invoice Q&A guide");
+  const numberedQuestions = invoiceGuideNumbers(guide.text);
+  const indexedQuestions = new Set(records.filter(({ target }) => target.collection === "invoice-faq")
+    .map(({ target }) => invoiceNumber(target.id)));
+  if (numberedQuestions.size !== indexedQuestions.size || [...indexedQuestions].some((id) => !numberedQuestions.has(id))) {
+    throw new Error("Invoice Q&A index and full PDF disagree; the database was left intact");
+  }
 
   await mkdir(dirname(path), { recursive: true });
   const counts = storeSnapshot(path, startedAt, targets, records, pdfs);

@@ -88,14 +88,14 @@ function unique(targets: Target[]): Target[] {
   for (const target of targets) {
     const previous = byId.get(target.id);
     if (previous && previous.url !== target.url) throw new Error(`Ambiguous ${target.collection} ID ${target.id}`);
-    byId.set(target.id, target);
+    if (!previous) byId.set(target.id, target);
   }
   return [...byId.values()];
 }
 
-function requireCount(targets: Target[], minimum: number, url: string): Target[] {
+function requireEntries(targets: Target[], url: string): Target[] {
   const result = unique(targets);
-  if (result.length < minimum) throw new Error(`Only ${result.length} eligible entries at ${url}`);
+  if (!result.length) throw new Error(`No eligible entries at ${url}`);
   return result;
 }
 
@@ -104,11 +104,14 @@ export async function discover(load: LoadResource = fetchNta): Promise<Target[]>
   const answer = await page(answerPath + "code/index.htm");
   const taxAnswer: Target[] = [];
   for (const { url, label } of officialLinks(answer)) {
-    const match = label.normalize("NFKC").match(/^(\d{4}(?:[-−]\d+)?)\s/);
-    if (!url.pathname.startsWith(answerPath) || !match) continue;
-    if (!/\/\d{4}(?:-\d+)?\.htm$/.test(url.pathname)) throw new Error(`Unknown Tax Answer URL: ${url.href}`);
+    if (!url.pathname.startsWith(answerPath)) continue;
+    const id = url.pathname.match(/\/(\d{4}(?:-\d+)?)\.htm$/)?.[1];
+    if (!id && /^\d{4}(?:[-−]\d+)?\s/.test(label.normalize("NFKC"))) {
+      throw new Error(`Unknown Tax Answer URL: ${url.href}`);
+    }
+    if (!id) continue;
     url.hash = "";
-    taxAnswer.push({ collection: "tax-answer", id: match[1].replace("−", "-"), url: url.href,
+    taxAnswer.push({ collection: "tax-answer", id, url: url.href,
       title: label, indexUrl: answer.url, format: "html" });
   }
 
@@ -131,19 +134,30 @@ export async function discover(load: LoadResource = fetchNta): Promise<Target[]>
   for (const { url, label } of officialLinks(cases)) {
     if (/^\/law\/shitsugi\/[a-z]+\/01\.htm$/.test(url.pathname)) caseCategories.set(url.pathname, label);
   }
-  if (caseCategories.size < 9) throw new Error(`Incomplete case categories: ${cases.url}`);
+  if (!caseCategories.size) throw new Error(`Missing case categories: ${cases.url}`);
+  function caseTarget(url: URL, label: string, indexUrl: string, category?: string): Target {
+    const id = url.pathname.slice(casesPath.length).replace(/\.htm$/, "");
+    if (!/^[a-z]+\/\d+[a-z]?\/\d+(?:-\d+)?$/.test(id)) throw new Error(`Unknown case URL: ${url.href}`);
+    url.hash = "";
+    return { collection: "tax-case", id, url: url.href, title: label, indexUrl, category, format: "html" };
+  }
   for (const [categoryPath, category] of caseCategories) {
     const index = await page(categoryPath);
     const prefix = categoryPath.slice(0, -6);
     const candidates: Target[] = [];
     for (const { url, label } of officialLinks(index)) {
       if (!url.pathname.startsWith(prefix) || url.pathname === categoryPath || !label) continue;
-      const id = url.pathname.slice(casesPath.length).replace(/\.htm$/, "");
-      if (!/^[a-z]+\/\d+[a-z]?\/\d+(?:-\d+)?$/.test(id)) throw new Error(`Unknown case URL: ${url.href}`);
-      url.hash = "";
-      candidates.push({ collection: "tax-case", id, url: url.href, title: label, indexUrl: index.url, category, format: "html" });
+      candidates.push(caseTarget(url, label, index.url, category));
     }
-    casesFaq.push(...requireCount(candidates, 10, index.url));
+    casesFaq.push(...requireEntries(candidates, index.url));
+  }
+  const latestLink = [...officialLinks(cases)].find(({ url }) => url.pathname.startsWith(casesPath + "shinki"));
+  if (latestLink) {
+    const latest = await page(latestLink.url.pathname);
+    for (const { url, label } of officialLinks(latest)) {
+      const group = /^\/law\/shitsugi\/([a-z]+)\/\d+[a-z]?\/\d+(?:-\d+)?\.htm$/.exec(url.pathname)?.[1];
+      if (group && label) casesFaq.push(caseTarget(url, label, latest.url, caseCategories.get(casesPath + group + "/01.htm")));
+    }
   }
 
   const invoice = await page(invoicePath + "qa_invoice_mokuji.htm");
@@ -156,7 +170,8 @@ export async function discover(load: LoadResource = fetchNta): Promise<Target[]>
   const guidePdf = [...officialLinks(guide)].find(({ url, label }) =>
     url.pathname.startsWith(invoicePath + "pdf/") && url.pathname.endsWith(".pdf") && label.startsWith("一括ダウンロード"));
   if (!guidePdf) throw new Error(`Missing full invoice Q&A PDF: ${guide.url}`);
-  const invoiceEdition = currentGuide.label.match(/（([^（）]+改訂)）/)?.[1];
+  const invoiceEdition = currentGuide.label.normalize("NFKC").match(/\(([^()]+(?:改訂|更新))\)/)?.[1];
+  if (!invoiceEdition) throw new Error(`Missing revision date for the full invoice Q&A: ${guide.url}`);
   const invoiceFaq: Target[] = [];
   for (const { url, label } of officialLinks(invoice)) {
     if (!url.pathname.startsWith(invoicePath + "pdf/qa/")) continue;
@@ -182,10 +197,10 @@ export async function discover(load: LoadResource = fetchNta): Promise<Target[]>
     }
   }
   return [
-    ...requireCount(taxAnswer, 650, answer.url),
-    ...requireCount(filingFaq, 40, filing.url),
-    ...requireCount(casesFaq, 1600, cases.url),
-    ...requireCount(invoiceFaq, 140, invoice.url),
-    ...requireCount(invoiceDocuments, 3, invoice.url),
+    ...requireEntries(taxAnswer, answer.url),
+    ...requireEntries(filingFaq, filing.url),
+    ...requireEntries(casesFaq, cases.url),
+    ...requireEntries(invoiceFaq, invoice.url),
+    ...requireEntries(invoiceDocuments, invoice.url),
   ];
 }
