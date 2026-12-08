@@ -9,6 +9,8 @@ import type { MergeConfigInput } from "../packages/core/src/config.ts";
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
+import { normalize } from "./static/search.mjs";
+import { buildRelatedIndex } from "./static/related-search.mjs";
 
 interface Topic {
   key: string;
@@ -369,9 +371,15 @@ const referenceIndex = references.flatMap((source) => {
 });
 if (references.length) write(join(dist, "data/faq-sources-current.json"),
   JSON.stringify({ checkedAt: collection?.checkedAt, sources: references }, null, 2) + "\n");
-const indexJson = JSON.stringify([...faqIndex, ...contactIndex, ...referenceIndex]);
-const indexUrl = `/data/search-${createHash("sha256").update(indexJson).digest("hex").slice(0, 16)}.json`;
+const searchRecords = [...faqIndex, ...contactIndex, ...referenceIndex];
+const indexJson = JSON.stringify(searchRecords);
+const indexHash = createHash("sha256").update(indexJson).digest("hex").slice(0, 16);
+const indexUrl = `/data/search-${indexHash}.json`;
 write(join(dist, indexUrl), indexJson);
+const relatedJson = JSON.stringify(buildRelatedIndex(searchRecords, normalize));
+const relatedHash = createHash("sha256").update(indexHash).update(relatedJson).digest("hex").slice(0, 16);
+const relatedUrl = `/data/related-${relatedHash}.json`;
+write(join(dist, relatedUrl), relatedJson);
 
 function hashedModule(name: string, source: string): string {
   const url = `/static/${name}-${createHash("sha256").update(source).digest("hex").slice(0, 16)}.mjs`;
@@ -380,8 +388,10 @@ function hashedModule(name: string, source: string): string {
 }
 
 const webmcpScriptUrl = hashedModule("webmcp", readFileSync(join(cwd, "../packages/search/assets/webmcp.mjs"), "utf8"));
+const relatedScriptUrl = hashedModule("related-search", readFileSync(join(cwd, "static", "related-search.mjs"), "utf8"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
-  .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl)));
+  .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl))
+  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl)));
 const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl)));
 
@@ -413,7 +423,7 @@ html("index.html", site.title, `
 <section class="hero" aria-labelledby="hero-heading">
   <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
   <h1 id="hero-heading">暮らしの手続きを、<br>用件から探す。</h1>
-  <form id="faq-search" data-index="${indexUrl}" hidden>
+  <form id="faq-search" data-index="${indexUrl}" data-related="${relatedUrl}" hidden>
     <label for="query">FAQ・窓口を検索</label>
     <div class="search-row">
       <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off">

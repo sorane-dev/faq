@@ -1,4 +1,5 @@
 import { registerSearchTool } from "../../packages/search/assets/webmcp.mjs";
+import { rankRelated, relatedTerms } from "./related-search.mjs";
 
 const kinds = { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" };
 
@@ -60,13 +61,35 @@ export function searchEntries(index, rawQuery) {
     }
   }
   results.sort((a, b) => b.score - a.score || a.record.order - b.record.order);
+  return distinctRecords(results.map(({ record }) => record));
+}
+
+function distinctRecords(records) {
   const seen = new Set();
-  return results.map(({ record }) => record).filter((record) => {
+  return records.filter((record) => {
     const key = [record.kind, record.question, record.answer].join("\0");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+export async function searchWithRelated(index, text, kind, loadRelated) {
+  const acceptsKind = (result) =>
+    !kind || result.kind === kind || (kind === "contact" && result.kind === "directory");
+  const matches = searchEntries(index, text).filter(acceptsKind);
+  const query = normalize(text);
+  if (matches.length >= 5 || matches.some(({ normalizedId, questionKey }) =>
+    normalizedId === query || questionKey === query)) return matches;
+
+  const words = relatedTerms(text, normalize);
+  if (words.terms.size < 2 && !words.expansion.size) return matches;
+  const postings = await loadRelated();
+  if (!postings) return matches;
+  const related = rankRelated(postings, index.length, words)
+    .map((order) => index[order]).filter(acceptsKind)
+    .map((record) => ({ ...record, related: true }));
+  return distinctRecords([...matches, ...related]).slice(0, 50);
 }
 
 function mountSearch(form) {
@@ -78,6 +101,7 @@ function mountSearch(form) {
   const help = document.querySelector("#search-help");
   const pageSize = 12;
   let index;
+  let relatedIndex;
   let request = 0;
   let toolRequest = 0;
   let matches = [];
@@ -94,6 +118,7 @@ function mountSearch(form) {
       kind.className = "result-kind";
       kind.textContent = kinds[record.kind];
       label.append(kind);
+      if (record.related) label.append(" · 関連候補");
       if (record.detail) label.append(" · " + record.detail);
       const link = document.createElement("a");
       link.href = record.url;
@@ -110,16 +135,27 @@ function mountSearch(form) {
       rendered.toLocaleString("ja-JP") + "件表示）";
   }
 
-  async function findMatches(text, kind) {
-    index ??= fetch(form.dataset.index).then((response) => {
+  function loadIndex(url) {
+    return fetch(url).then((response) => {
       if (!response.ok) throw new Error("Search index unavailable");
       return response.json();
-    }).then(prepareIndex).catch((error) => {
+    });
+  }
+
+  function loadRelated() {
+    relatedIndex ??= loadIndex(form.dataset.related).catch(() => {
+      relatedIndex = undefined;
+      return null;
+    });
+    return relatedIndex;
+  }
+
+  async function findMatches(text, kind) {
+    index ??= loadIndex(form.dataset.index).then(prepareIndex).catch((error) => {
       index = undefined;
       throw error;
     });
-    const matches = searchEntries(await index, text).filter((result) =>
-      !kind || result.kind === kind || (kind === "contact" && result.kind === "directory"));
+    const matches = await searchWithRelated(await index, text, kind, loadRelated);
     // Keep FAQ and contact visible together even when one type has many close matches.
     if (!kind && matches.length) {
       const other = matches[0].kind === "faq" ? ["contact", "directory"] : ["faq"];
@@ -194,7 +230,7 @@ function mountSearch(form) {
     hits.children[firstNewIndex]?.querySelector("a").focus();
   });
   registerSearchTool({
-    description: "Search Japanese government FAQs, contact offices and official guides. Returns the same results shown on this page, including the official source URL. Answers are provided for republished FAQs; other matches link to the original.",
+    description: "Search Japanese government FAQs, contact offices and official guides. Returns the page's results with official source URLs and excerpts. A related match is a suggestion. Verify that it covers the question before using it to answer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -236,6 +272,7 @@ function mountSearch(form) {
         results: found.slice(0, limit).map((result) => ({
           kind: result.kind, title: result.question, detail: result.detail,
           text: result.answer.slice(0, 1800), url: new URL(result.url, document.baseURI).href,
+          ...(result.related ? { match: "related" } : {}),
           ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
         })),
       };
