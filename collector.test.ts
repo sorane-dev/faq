@@ -1,5 +1,9 @@
 import { extractContact } from "./contacts.ts";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import rehypeParse from "rehype-parse";
 import { unified } from "unified";
@@ -104,6 +108,38 @@ test("candidate answers require a matching reuse policy and retain unique offici
   assert.deepEqual(merged.references[1].questions, [{ title: q.question, url: court.url }]);
   assert.doesNotMatch(JSON.stringify(merged), /This body is not published/);
   assert.throws(() => parseCandidateManifest(JSON.stringify({ ...official, url: "https://example.org/" })));
+});
+
+test("MHLW benefit pages keep mixed-text answers, guidance links, and real question anchors", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "sorane-mhlw-test-"));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const file = join(directory, "benefits.html");
+  await writeFile(file, `<main>
+    <div class="m-hdgLv4"><h4><a name="Q1"></a>Ｑ１ 申請には何が必要ですか。</h4></div>申請書を用意してください。<br>
+    書式は<a href="/files/form.pdf">申請書の様式</a>を参照してください。
+    <p><a href="#質問一覧">質問一覧に戻る&nbsp;</a></p>
+    <div class="m-hdgLv3"><h3>次の手続き</h3></div>ここは別の説明です。
+    <section><div class="heading-lv3"><div class="inner">
+      <div class="m-hdgLv5"><h5>Q2 どこに提出しますか。</h5></div>
+    </div></div><div class="clearfix"><p>管轄の窓口に提出してください。</p></div></section>
+  </main>`);
+  const url = "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000139508.html";
+  const { questions } = JSON.parse(execFileSync("python3", [join(import.meta.dirname, "extract-candidates.py")], {
+    input: JSON.stringify({ url, file, title: "給付Q&A", kind: "faq", layout: "mhlw-benefits" }),
+    encoding: "utf8",
+  }));
+  assert.deepEqual(questions.map(({ question, answer, anchor }: { question: string; answer: string; anchor: string | null }) =>
+    ({ question, answer, anchor })), [
+    {
+      question: "申請には何が必要ですか。",
+      answer: "申請書を用意してください。\n書式は<申請書の様式, https://www.mhlw.go.jp/files/form.pdf>を参照してください。",
+      anchor: "Q1",
+    },
+    { question: "どこに提出しますか。", answer: "管轄の窓口に提出してください。", anchor: null },
+  ]);
+  const { reusablePolicy } = await import("./candidates.ts");
+  assert.equal(reusablePolicy(url)?.terms, "https://www.mhlw.go.jp/chosakuken/index.html");
+  assert.equal(reusablePolicy("https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000072466.html"), undefined);
 });
 
 test("weekly discovery only takes in-scope questions and keeps the canonical Myna URL", async () => {

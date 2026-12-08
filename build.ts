@@ -346,11 +346,20 @@ const contactIndex = contacts.map((contact) => ({
   detail: contact.operator?.split("\n")[0],
   sourceUrl: snapshot.source,
 }));
+const employmentBenefitsUrl = "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000139508.html";
+const questionKey = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
+const employmentBenefitQuestions = new Set(faqIndex
+  .filter(({ sourceUrl }) => sourceUrl.split("#", 1)[0] === employmentBenefitsUrl)
+  .map(({ question }) => questionKey(question)));
 const referenceIndex = references.flatMap((source) => {
   if (source.status === "collected" || source.status === "unavailable" ||
       source.kind === "index" || source.kind === "review") return [];
   const questions = source.questions?.length ? source.questions : [{ title: source.title, url: source.url }];
-  return questions.map(({ title, url }) => ({
+  // Both agencies list some of the same employment benefit questions.
+  const uniqueQuestions = source.url === "https://www.hellowork.mhlw.go.jp/help/question05.html"
+    ? questions.filter(({ title }) => !employmentBenefitQuestions.has(questionKey(title)))
+    : questions;
+  return uniqueQuestions.map(({ title, url }) => ({
     id: "source-" + createHash("sha256").update(url + "\0" + title).digest("hex").slice(0, 20),
     kind: source.kind === "contact" ? "directory" : "source",
     question: title, url, sourceUrl: url,

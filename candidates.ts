@@ -25,7 +25,18 @@ interface CrawlInput {
   title: string;
   file: string;
   kind: CandidateSource["kind"];
+  layout?: "mhlw-benefits";
 }
+
+const mhlwBenefits = new Map([
+  ["0000139508", "雇用保険"],
+  ["0000158500", "育児休業等給付"],
+  ["0000158665", "介護休業給付"],
+  ["0000197028", "教育訓練給付"],
+].map(([page, topic]) => [
+  `https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/${page}.html`,
+  { topic, terms: "https://www.mhlw.go.jp/chosakuken/index.html" },
+]));
 
 const policies = [
   { scope: "https://shinsei.e-gov.go.jp/contents/", terms: "https://www.e-gov.go.jp/terms/", topic: "電子申請" },
@@ -40,7 +51,7 @@ const policies = [
 ] as const;
 
 export function reusablePolicy(url: string) {
-  return policies.find(({ scope }) => url.startsWith(scope) &&
+  return mhlwBenefits.get(url) ?? policies.find(({ scope }) => url.startsWith(scope) &&
     (scope.endsWith("/") || url.length === scope.length || url[scope.length] === "/"));
 }
 
@@ -158,7 +169,10 @@ async function crawlPages(seeds: CandidateSource[], directory: string) {
           const file = join(directory, hash(page.url) + ".html");
           await writeFile(file, page.text);
           parents.set(page.url, [seed.url]);
-          inputs.push({ url: page.url, title: seed.title, file, kind: seed.kind });
+          inputs.push({
+            url: page.url, title: seed.title, file, kind: seed.kind,
+            layout: mhlwBenefits.has(page.url) ? "mhlw-benefits" : undefined,
+          });
         } catch (error) {
           failures.add(seed.url);
           console.warn(`Candidate FAQ: ${seed.url}: ${error instanceof Error ? error.message : error}`);
@@ -248,6 +262,10 @@ export async function collectCandidateSources(priorEntries: Entry[], existingSou
     }
     const checkedAt = new Date().toISOString();
     const added = mergeCandidateFaq([...seeds, ...discovered], priorEntries, existingSources, results, failures, checkedAt);
+    const missingBenefits = [...mhlwBenefits.keys()].filter((url) => !results.get(url)?.questions.length);
+    if (missingBenefits.length) {
+      throw new Error(`MHLW benefit FAQ extraction incomplete: ${missingBenefits.join(", ")}`);
+    }
     const previouslyConfirmed = targets.filter(({ kind }) => kind === "faq").length;
     const stillConfirmed = targets.filter(({ kind, url }) => kind === "faq" && results.get(url)?.questions.length).length;
     // A systemic access or layout regression should leave the last successful release in place.

@@ -2,7 +2,7 @@ import html as entities
 import json
 import re
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 import unicodedata
 
 from lxml import etree, html
@@ -47,24 +47,35 @@ def class_test(name):
 def with_class(node, name):
     return node.xpath(f'.//*[{class_test(name)}]')
 
-def node_text(node):
-    if node is None:
+def render_text(element, base=None):
+    if element is None or not isinstance(element.tag, str) or element.tag in SKIP_TEXT:
         return ""
-    def render(element):
-        if not isinstance(element.tag, str) or element.tag in SKIP_TEXT:
-            return ""
-        if element.tag == "br":
-            return "\n"
-        if element.tag == "img":
-            return " " + (element.get("alt") or "") + " "
-        parts = [element.text or ""]
-        for child in element:
-            parts.extend((render(child), child.tail or ""))
-        content = "".join(parts)
-        if element.tag in ("th", "td"):
-            return " " + content + " "
-        return "\n" + content + "\n" if element.tag in BLOCK else content
-    return "\n".join(line for raw in render(node).splitlines() if (line := clean(raw)))
+    if element.tag == "br":
+        return "\n"
+    if element.tag == "img":
+        return " " + (element.get("alt") or "") + " "
+    parts = [element.text or ""]
+    for child in element:
+        parts.extend((render_text(child, base), child.tail or ""))
+    content = "".join(parts)
+    if element.tag == "a" and base and (href := element.get("href")) and (title := clean(content)):
+        try:
+            url = urljoin(base, href)
+            target = urlsplit(url)
+        except ValueError:
+            return content
+        if (target.scheme in {"https", "http"} and target.netloc == target.hostname
+            and target.hostname.endswith(".go.jp") and not re.search(r'[\s<>]', url)):
+            return f"<{title.replace('<', '').replace('>', '')}, {url}>"
+    if element.tag in ("th", "td"):
+        return " " + content + " "
+    return "\n" + content + "\n" if element.tag in BLOCK else content
+
+def clean_lines(value):
+    return "\n".join(line for raw in value.splitlines() if (line := clean(raw)))
+
+def node_text(node):
+    return clean_lines(render_text(node))
 
 def group_text(nodes):
     return "\n".join(text for node in nodes if (text := node_text(node)))
@@ -129,6 +140,31 @@ def schema(doc):
             yield from walk(json.loads(script))
         except (ValueError, RecursionError):
             continue
+
+def mhlw_benefits(area, url):
+    wrapper_classes = {"m-hdgLv4", "m-hdgLv5"}
+    section_classes = {"m-hdgLv2", "m-hdgLv3", "heading-lv3"} | wrapper_classes
+    for backlink in area.xpath('.//a[@href="#質問一覧"]'):
+        if label(backlink) == "質問一覧に戻る":
+            backlink.drop_tree()
+    for heading in area.xpath('.//h4 | .//h5'):
+        question = label(heading)
+        wrapper = heading.getparent()
+        if not (wrapper_classes.intersection((wrapper.get("class") or "").split())
+                and re.match(r"^Q\s*\d", normalized(question))):
+            continue
+        legacy = wrapper.xpath(f'ancestor::div[{class_test("heading-lv3")}][1]')
+        wrapper = legacy[0] if legacy else wrapper
+        # Some pages put the answer between heading wrappers as text and <br> elements.
+        parts = [wrapper.tail or ""]
+        for sibling in wrapper.itersiblings():
+            if isinstance(sibling.tag, str):
+                if (section_classes.intersection((sibling.get("class") or "").split())
+                    or re.fullmatch(r"h[1-6]|nav|footer", sibling.tag) or END.match(label(sibling))):
+                    break
+                parts.append(render_text(sibling, url))
+            parts.append(sibling.tail or "")
+        yield item(question, clean_lines("".join(parts)), "厚生労働省の給付Q&A", anchor(heading))
 
 def special(doc, url):
     host = urlsplit(url).hostname
@@ -270,7 +306,9 @@ def extract(page):
                 links.append({"href": href, "title": text[:300]})
         return {"url": url, "title": title, "questions": [], "links": links}
     per_question = {}
-    for record in [*special(doc, url), *generic(area, url, title), *schema(doc)]:
+    records = (mhlw_benefits(area, url) if page.get("layout") == "mhlw-benefits"
+               else [*special(doc, url), *generic(area, url, title), *schema(doc)])
+    for record in records:
         if not record:
             continue
         anchor = record["anchor"]
