@@ -187,6 +187,18 @@ try {
   const index = await indexResponse.json();
   assert.deepEqual(index.filter(({ kind }) => kind === "contact").map(({ id }) => id).sort(), [...contactIds].sort());
   assert.deepEqual(index.filter(({ kind }) => kind === "faq").map(({ id }) => id).sort(), entries.map(({ id }) => id).sort());
+  assert.ok(!entries.some(({ id, topic }) => /^MF-[BC]-/i.test(id) && topic === "植物品種の権利と制度（種苗法）"));
+  const foodLossUrl = "https://www.maff.go.jp/j/shokusan/recycle/syoku_loss/keihatsu.html";
+  if (!entries.some(({ id }) => id === "MF-B-a-1")) {
+    const moved = await page.request.get(new URL("/mf-b-a-1.html", origin).href, { maxRedirects: 0 });
+    assert.equal(moved.status(), 302);
+    assert.equal(moved.headers().location, foodLossUrl);
+  }
+  const plant = entries.find(({ id }) => id === "MF-D-A-a-1");
+  assert.equal(plant.agency, "農林水産省");
+  assert.equal(plant.sourcePublisher, "総務省");
+  assert.equal(plant.sourceRole, "distribution");
+  assert.equal(plant.agencyUrl, "https://www.maff.go.jp/j/shokusan/hinshu/");
 
   await query.fill("年金");
   await query.press("Enter");
@@ -270,6 +282,14 @@ try {
     }
     assert.deepEqual(await invoke({ query: "えふぃいがかがけぜ", limit: 2 }), { count: 0, results: [] });
     await assert.rejects(invoke({ query: "年金", limit: 21 }));
+    const foodLoss = await invoke({ query: "ろすのん", limit: 5 });
+    assert.ok(foodLoss.results.some(({ kind, sourcePublisher, url }) =>
+      kind === "source" && sourcePublisher === "農林水産省" && url === foodLossUrl));
+    assert.ok(foodLoss.results.every(({ detail }) => !detail.includes("種苗法")));
+    const [plantResult] = (await invoke({ query: "MF-D-A-a-1", limit: 1 })).results;
+    assert.equal(plantResult.agency, plant.agency);
+    assert.equal(plantResult.agencyUrl, plant.agencyUrl);
+    assert.equal(plantResult.sourceRole, "distribution");
   }
 
   const failedRelated = await browser.newPage();
@@ -314,11 +334,14 @@ try {
   const qa = await browser.newPage();
   await qa.addInitScript(() => { delete globalThis.LanguageModel; });
   await qa.goto(qaUrl, { waitUntil: "domcontentloaded" });
-  await expect(qa.locator("#qa-model-status")).toContainText("関連FAQを表示します");
+  await expect(qa.locator("#qa-model-status")).toContainText("関連FAQや公式案内を表示します");
   await qa.getByLabel("質問", { exact: true }).fill("引っ越すけど子ども手当はどうなる？");
   await qa.getByRole("button", { name: "質問する" }).click();
   await expect(qa.locator("#qa-sources a").first()).toHaveAttribute("href", "/a-b-26.html#answer");
   await expect(qa).toHaveURL(qaUrl);
+  await qa.getByLabel("質問", { exact: true }).fill("ろすのんとは何ですか？");
+  await qa.getByRole("button", { name: "質問する" }).click();
+  await expect(qa.locator("#qa-sources a").first()).toHaveAttribute("href", foodLossUrl);
   await qa.close();
 
   const withAi = await browser.newPage();

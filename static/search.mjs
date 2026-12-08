@@ -230,7 +230,7 @@ function mountSearch(form) {
     hits.children[firstNewIndex]?.querySelector("a").focus();
   });
   registerSearchTool({
-    description: "Search Japanese government FAQs, contact offices and official guides. Returns the page's results with official source URLs and excerpts. A related match is a suggestion. Verify that it covers the question before using it to answer.",
+    description: "Search Japanese government FAQs, contact offices and official guides. Returns the page's results with source URLs and excerpts. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. Verify that related matches cover the question before using them to answer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -274,6 +274,8 @@ function mountSearch(form) {
           text: result.answer.slice(0, 1800), url: new URL(result.url, document.baseURI).href,
           ...(result.related ? { match: "related" } : {}),
           ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
+          ...(result.sourceRole ? { sourceRole: result.sourceRole, sourcePublisher: result.sourcePublisher } : {}),
+          ...(result.agency ? { agency: result.agency, agencyUrl: result.agencyUrl } : {}),
         })),
       };
     },

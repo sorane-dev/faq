@@ -39,6 +39,10 @@ WebMCPを有効にしたブラウザーでは、トップページを開くと `
 
 現在のFAQ配布データは `/data/faq-current.json` と対応するCSVです。従来の `/data/faq-YYYY-MM-DD.*` は Govbot の版別配布として扱います。移動した回答ページは元のIDのURLから窓口詳細に移動できます。
 
+Govbotは総務省が配布するデータです。現行JSONとWebMCPの `sourcePublisher`、`sourceRole`、`sourceUrl` で回答本文の出典を示し、`sourceRole: "distribution"` はデータの配布元を表します。農水省の公式案内と照合したGovbotの有機JAS、種苗法、令和8年熊本地震のFAQには、制度の案内機関とURLを `agency`、`agencyUrl` で追加します。
+
+Govbotの原本で「種苗法」に誤分類された食品ロス・食品廃棄物の定期報告と容器包装の識別表示は、整形済みデータと検索のFAQ本文から除外し、元のIDのURLからそれぞれ農林水産省・経済産業省の公式ページへ案内します。原本のExcelは配布元から取得できます。
+
 ## ChromeのAIでFAQを探す実験
 
 [`/labs/qa.html`](https://faq.sorane.dev/labs/qa.html) は「FAQデータ」の下部から開けます。既存の静的検索インデックスから関連FAQを最大4件取得し、質問中の用語と対応する候補をChromeの [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) に渡します。モデルは質問に直接答えるFAQを最大1件選びます。回答欄には選ばれたFAQの掲載本文とリンクを表示します。質問や回答の送信・保存は行いません。日本語のモデルを利用できないブラウザーでは関連FAQを表示します。

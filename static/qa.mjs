@@ -99,11 +99,18 @@ async function selectAnswer(model, question, candidates, signal) {
   }
 }
 
-function faqLink(record) {
+function resultLink(record) {
   const link = document.createElement("a");
-  link.href = record.url + "#answer";
+  link.href = record.kind === "faq" ? record.url + "#answer" : record.url;
   link.textContent = record.question;
   return link;
+}
+
+function officialGuides(index, question) {
+  const subject = normalize(question).replace(/[。!?]+$/, "")
+    .replace(/(?:とは|って)(?:何|なん|なに)(?:ですか)?$|について(?:教えて(?:ください)?|知りたい)?$/, "").trim();
+  if (!subject) return [];
+  return index.filter(({ questionKey }) => questionKey.includes(subject)).slice(0, 4);
 }
 
 async function mountQa(form) {
@@ -123,7 +130,7 @@ async function mountQa(form) {
     available = state === "available";
     setup.hidden = state !== "downloadable" && state !== "downloading";
     modelStatus.textContent = available ? "ChromeのAIで回答できます。"
-      : setup.hidden ? "このブラウザーでは日本語のAI回答を利用できません。関連FAQを表示します。"
+      : setup.hidden ? "このブラウザーでは日本語のAI回答を利用できません。関連FAQや公式案内を表示します。"
         : "AI回答には、Chromeのモデルのダウンロードが必要な場合があります（数GB）。";
   }
 
@@ -163,30 +170,40 @@ async function mountQa(form) {
       index ??= fetch(form.dataset.index).then((response) => {
         if (!response.ok) throw new Error("FAQ index unavailable");
         return response.json();
-      }).then(prepareFaqs).catch((error) => {
+      }).then((records) => ({
+        faqs: prepareFaqs(records),
+        official: prepareIndex(records.filter(({ kind }) => kind === "source")),
+      })).catch((error) => {
         index = undefined;
         throw error;
       });
-      const candidates = retrieveFaqs(await index, question);
-      if (!candidates.length) {
-        status.textContent = "関連するFAQを見つけられませんでした。制度名などでお試しください。";
+      const { faqs, official } = await index;
+      const candidates = retrieveFaqs(faqs, question);
+      const evidence = candidates.filter(({ canAnswer }) => canAnswer);
+      const guides = evidence.length ? [] : officialGuides(official, question);
+      const results = [...guides, ...candidates];
+      if (!results.length) {
+        status.textContent = "関連するFAQや公式案内を見つけられませんでした。制度名などでお試しください。";
         return;
       }
 
-      sources.querySelector("ol").replaceChildren(...candidates.map((record) => {
+      sources.querySelector("ol").replaceChildren(...results.map((record) => {
         const item = document.createElement("li");
-        item.append(faqLink(record));
+        const label = document.createElement("span");
+        label.className = "result-topic";
+        label.textContent = record.detail;
+        item.append(label, resultLink(record));
         return item;
       }));
       sources.hidden = false;
       if (!available) {
-        status.textContent = "関連FAQを絞り込みました。";
+        status.textContent = "関連する情報を絞り込みました。";
         return;
       }
 
-      const evidence = candidates.filter(({ canAnswer }) => canAnswer);
       if (!evidence.length) {
-        status.textContent = "回答を裏付ける根拠を確認できませんでした。";
+        status.textContent = guides.length ? "公式案内をご確認ください。"
+          : "回答を裏付ける根拠を確認できませんでした。";
         return;
       }
       status.textContent = "ChromeのAIが回答に使うFAQを確認しています。";
@@ -198,7 +215,7 @@ async function mountQa(form) {
           return;
         }
         answerPanel.querySelector("blockquote").textContent = answer.answer;
-        answerPanel.querySelector("#qa-citation").replaceChildren(faqLink(answer));
+        answerPanel.querySelector("#qa-citation").replaceChildren(resultLink(answer));
         answerPanel.hidden = false;
         status.textContent = "AIが選んだFAQの回答を表示しました。";
       } catch {

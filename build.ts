@@ -7,6 +7,7 @@ import { parseYaml } from "@sorane/okf";
 import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
+import { govbotAgency, govbotReplacement, govbotReplacementSources } from "./govbot.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { normalize } from "./static/search.mjs";
@@ -31,12 +32,18 @@ const snapshot: Snapshot = collection?.govbot ?? JSON.parse(execFileSync(
   [join(cwd, "import-govbot.py"), ...args],
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 ));
-const contacts = snapshot.entries.flatMap((entry) => {
+const replacements = new Map<string, NonNullable<ReturnType<typeof govbotReplacement>>>();
+const govbotEntries = snapshot.entries.filter((entry) => {
+  const destination = govbotReplacement(entry);
+  if (destination) replacements.set(entry.id, destination);
+  return !destination;
+});
+const contacts = govbotEntries.flatMap((entry) => {
   const contact = extractContact(entry);
   return contact ? [contact] : [];
 });
 const contactIds = new Set(contacts.map(({ id }) => id));
-const entries = [...snapshot.entries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []];
+const entries = [...govbotEntries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []];
 const sourcesById = new Map([govbotSource, ...collection?.sources ?? []].map((source) => [source.id, source]));
 const countsBySource = new Map<string, number>();
 const ids = new Set<string>();
@@ -47,9 +54,24 @@ for (const entry of [...snapshot.entries, ...collection?.entries ?? []]) {
     throw new Error(`Invalid, duplicate or unattributed FAQ: ${entry.id}`);
   }
   ids.add(id);
-  if (!contactIds.has(entry.id)) countsBySource.set(sourceId, (countsBySource.get(sourceId) ?? 0) + 1);
+  if (!contactIds.has(entry.id) && !replacements.has(entry.id)) {
+    countsBySource.set(sourceId, (countsBySource.get(sourceId) ?? 0) + 1);
+  }
 }
 const sources = [...sourcesById.values()].filter(({ id }) => countsBySource.has(id));
+
+function provenance(entry: Entry) {
+  const sourceId = entry.sourceId ?? govbotSource.id;
+  const isGovbot = sourceId === govbotSource.id;
+  return {
+    sourceId,
+    originalId: entry.originalId ?? entry.id,
+    sourceUrl: entry.sourceUrl ?? snapshot.source,
+    sourcePublisher: sourcesById.get(sourceId)!.publisher,
+    sourceRole: isGovbot ? "distribution" : "original",
+    ...(isGovbot ? govbotAgency(entry) : undefined),
+  };
+}
 const content = join(cwd, ".sorane", "content");
 const dist = join(cwd, "dist");
 const themeVersion = createHash("sha256").update(readFileSync(
@@ -155,7 +177,9 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
   write(join(dist, path), page.replace('href="/assets/main.css"', `href="/assets/main.css?v=${themeVersion}"`));
 }
 
-const references = collection?.references ?? [];
+const collectedReferences = collection?.references ?? [];
+const referenceUrls = new Set(collectedReferences.map(({ url }) => url));
+const references = [...collectedReferences, ...govbotReplacementSources.filter(({ url }) => !referenceUrls.has(url))];
 const referenceLabels = {
   faq: "FAQの原典", article: "解説", contact: "窓口一覧", index: "公式の案内",
   pdf: "PDF", review: "確認中", unavailable: "取得できなかった出典",
@@ -204,7 +228,7 @@ const sourceSummary = collection
   : `総務省 Govbot の${dateLabel}版を収録しています。`;
 const originalLinks = sources.map((source) =>
   `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
-    <p>${escapeHtml(source.publisher)} · ${countFormat.format(countsBySource.get(source.id) ?? 0)}件
+    <p>${source.id === govbotSource.id ? "配布元 " : ""}${escapeHtml(source.publisher)} · ${countFormat.format(countsBySource.get(source.id) ?? 0)}件
     · <a href="${escapeHtml(source.license)}">利用条件</a>${source.catalogUrl
       ? ` · <a href="${escapeHtml(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</p></li>`).join("\n");
 const generatorRepository = "https://github.com/sorane-dev/sites";
@@ -218,12 +242,12 @@ const distributions = [
 for (const entry of entries) {
   const topic = topics.get(entry.topic)!;
   const question = entry.question.replace(/\s+/g, " ");
-  const source = sourcesById.get(entry.sourceId ?? govbotSource.id)!;
-  const originUrl = entry.sourceUrl ?? snapshot.source;
-  const originLabel = entry.sourceId ? `${source.publisher}「${source.title}」` : sourceLabel;
-  const originalId = entry.originalId ?? entry.id;
-  const next = entry.sourceId ? ["公式の回答を確認する", originUrl]
-    : nextActions[entry.topic] ?? ["総務省の案内を確認する", snapshot.source];
+  const { sourceId, sourceRole, sourceUrl: originUrl, originalId, agency, agencyUrl } = provenance(entry);
+  const source = sourcesById.get(sourceId)!;
+  const originLabel = sourceRole === "distribution" ? sourceLabel : `${source.publisher}「${source.title}」`;
+  const next = agency && agencyUrl ? [`${agency}の公式案内を確認する`, agencyUrl]
+    : sourceRole === "original" ? ["公式の回答を確認する", originUrl]
+      : nextActions[entry.topic] ?? ["Govbotの配布ページを確認する", snapshot.source];
   const contact = contactsById.get(relatedContactIds[entry.id]);
   const body = [
     `## ${markdownText(question)} {#answer}`,
@@ -235,7 +259,8 @@ for (const entry of entries) {
       : `- [窓口一覧](${contactsHome})`] : []),
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
     "- [すべてのFAQを探す](/)",
-    `**出典** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : ""}
+    ...(agency ? [`**制度の案内機関** ${agency}`] : []),
+    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : ""}
 
 掲載内容は閲覧用に整形しています。図表や最新の情報は公式ページをご確認ください。`,
   ].join("\n\n").replace(/\n\n- \[/g, "\n- [");
@@ -307,34 +332,36 @@ function publishRows(path: string, records: Entry[], combined: boolean) {
   const publicEntries = records.map((entry) => ({
     ...entry,
     url: site.base_url + entryUrl(entry),
-    ...(combined ? {
-      sourceId: entry.sourceId ?? govbotSource.id,
-      originalId: entry.originalId ?? entry.id,
-      sourceUrl: entry.sourceUrl ?? snapshot.source,
-    } : {}),
+    ...(combined ? provenance(entry) : {}),
   }));
   const metadata = combined
     ? { checkedAt: collection?.checkedAt, sources, govbot: { workbook: snapshot.workbook, date: snapshot.date, sha256: snapshot.sha256 } }
     : { source: snapshot.source, workbook: snapshot.workbook, date: snapshot.date, sha256: snapshot.sha256 };
   write(join(dist, `${path}.json`), JSON.stringify({ ...metadata, entries: publicEntries }, null, 2) + "\n");
   write(join(dist, `${path}.csv`), [
-    "ID,第一階層,問い,回答,回答ページ" + (combined ? ",原典ID,出典URL" : ""),
-    ...publicEntries.map(({ id, topic, question, answer, url, originalId, sourceUrl }) =>
-      [id, topic, question, answer, url, ...(combined ? [originalId!, sourceUrl!] : [])].map(csvCell).join(",")),
+    "ID,第一階層,問い,回答,回答ページ" + (combined ? ",原典ID,出典URL,出典機関,出典の役割,制度の案内機関,公式案内URL" : ""),
+    ...publicEntries.map(({ id, topic, question, answer, url, originalId, sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl }) =>
+      [id, topic, question, answer, url, ...(combined
+        ? [originalId!, sourceUrl!, sourcePublisher!, sourceRole === "distribution" ? "配布元" : "原典", agency ?? "", agencyUrl ?? ""]
+        : [])].map(csvCell).join(",")),
   ].join("\r\n") + "\r\n");
 }
-publishRows(govbotRoot, snapshot.entries, false);
+publishRows(govbotRoot, govbotEntries, false);
 publishRows(dataRoot, entries, true);
 
-const faqIndex = entries.map((entry) => ({
-  id: entry.id,
-  kind: "faq",
-  url: entryUrl(entry),
-  question: entry.question.replace(/\s+/g, " "),
-  answer: answerText(entry.answer),
-  detail: [entry.topic, sourcesById.get(entry.sourceId ?? govbotSource.id)!.publisher].join(" · "),
-  sourceUrl: entry.sourceUrl ?? snapshot.source,
-}));
+const faqIndex = entries.map((entry) => {
+  const { sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl } = provenance(entry);
+  const attribution = sourceRole === "distribution" ? `${sourcePublisher} Govbot（配布元）` : sourcePublisher;
+  return {
+    id: entry.id,
+    kind: "faq",
+    url: entryUrl(entry),
+    question: entry.question.replace(/\s+/g, " "),
+    answer: answerText(entry.answer),
+    detail: [entry.topic, agency, attribution].filter(Boolean).join(" · "),
+    sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl,
+  };
+});
 const contactIndex = contacts.map((contact) => ({
   id: contact.id,
   kind: "contact",
@@ -347,6 +374,8 @@ const contactIndex = contacts.map((contact) => ({
   ].filter(Boolean).join(" ")),
   detail: contact.operator?.split("\n")[0],
   sourceUrl: snapshot.source,
+  sourcePublisher: govbotSource.publisher,
+  sourceRole: "distribution",
 }));
 const employmentBenefitsUrl = "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000139508.html";
 const questionKey = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
@@ -366,7 +395,7 @@ const referenceIndex = references.flatMap((source) => {
     kind: source.kind === "contact" ? "directory" : "source",
     question: title, url, sourceUrl: url,
     answer: source.kind === "contact" ? "相談先と連絡方法は公式の窓口一覧でご確認ください。" : "詳しくは公式ページをご確認ください。",
-    detail: source.publisher, keywords: source.title,
+    detail: source.publisher, keywords: source.title, sourcePublisher: source.publisher, sourceRole: "original",
   }));
 });
 if (references.length) write(join(dist, "data/faq-sources-current.json"),
@@ -488,7 +517,7 @@ html(qaPath, "AIでFAQを探す（実験）", `
     <blockquote></blockquote>
   </section>
   <section id="qa-sources" aria-labelledby="qa-sources-heading" hidden>
-    <h2 id="qa-sources-heading">関連FAQ</h2>
+    <h2 id="qa-sources-heading">関連FAQ・公式案内</h2>
     <ol class="items"></ol>
   </section>
 </article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`]);
@@ -530,6 +559,8 @@ html("data.html", "FAQデータ", `
   </table>
   <h2 id="sources">FAQ本文の出典と利用条件</h2>
   <p>出典の内容を閲覧用に整形しました。総務省 Govbot は${dateLabel}版を収録しています。</p>
+  <p>Govbotの配布元は総務省です。制度の案内機関を確認できたFAQには、公式案内へのリンクも掲載しています。${replacements.size
+    ? ` Govbotで分野の誤りを確認した${countFormat.format(replacements.size)}件は公式案内に誘導します。` : ""}</p>
   <ul class="items" id="faq-sources">${originalLinks}</ul>
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   ${candidateCatalogue}
@@ -554,6 +585,7 @@ write(join(dist, "_redirects"), [
   "/ /index.html 200",
   "/sources/index.html /data.html#sources 301",
   "/sources/faq.html /data.html#sources 301",
+  ...Array.from(replacements, ([id, guide]) => `/${id.toLowerCase()}.html ${guide.url} 302`),
   ...(contacts.length ? [
     `/contacts ${contactsHome} 301`,
     `/contacts/ ${contactsHome} 301`,
