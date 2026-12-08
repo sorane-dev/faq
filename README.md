@@ -32,9 +32,9 @@ node faq/check.mjs http://localhost:4187 --multi-source
 
 ## ChromeのAIでFAQを探す実験
 
-[`/labs/qa.html`](https://faq.sorane.dev/labs/qa.html) は「FAQデータ」の下部から開けます。既存の静的検索インデックスから関連FAQを最大4件取得し、質問中の用語と対応する候補をChromeの [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) に渡して日本語の回答を生成します。選ばれたFAQの本文に引用が実在するときだけ回答を表示します。質問や回答の送信・保存は行いません。日本語のモデルを利用できないブラウザーでは関連FAQを表示します。
+[`/labs/qa.html`](https://faq.sorane.dev/labs/qa.html) は「FAQデータ」の下部から開けます。既存の静的検索インデックスから関連FAQを最大4件取得し、質問中の用語と対応する候補をChromeの [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) に渡します。モデルは質問に直接答えるFAQを最大1件選びます。回答欄には選ばれたFAQの掲載本文とリンクを表示します。質問や回答の送信・保存は行いません。日本語のモデルを利用できないブラウザーでは関連FAQを表示します。
 
-`node faq/eval-qa.mjs http://localhost:4187` で、例題14件について通常検索と実験ページの上位4件を比較できます。AIの回答も記録する場合は、モデルの準備が済んだ検証用ChromeのCDP URLを `FAQ_CHROME_CDP` に指定します。引用先が期待したIDに一致したかと、実際の回答が質問に答え、引用の条件を保っているかを確認します。
+`node faq/eval-qa.mjs http://localhost:4187` で、例題14件について通常検索と実験ページの上位4件を比較できます。AIが選んだFAQも記録する場合は、モデルの準備が済んだ検証用ChromeのCDP URLを `FAQ_CHROME_CDP` に指定します。
 
 ## 定期更新
 

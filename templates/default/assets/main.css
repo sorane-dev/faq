@@ -280,7 +280,6 @@ td, th { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left;
   background: #fffefa;
 }
 #qa-answer h2 { margin-top: 0; }
-#qa-summary { white-space: pre-line; }
 #qa-answer blockquote { margin: .75rem 0 0; padding-inline-start: .9rem; border-inline-start: .2rem solid var(--line); }
 .breakdown-table thead th:not(:first-child) { text-align: right; }
 

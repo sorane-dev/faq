@@ -412,8 +412,8 @@ html(qaPath, "AIでFAQを探す（実験）", `
 <p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / AIでFAQを探す（実験）</p>
 <article class="qa-page">
   <h1>AIでFAQを探す（実験）</h1>
-  <p>質問を入力すると、公開FAQから関連する資料を探します。対応するデスクトップ版Chromeでは、ブラウザー内のAIが引用付きで回答します。</p>
-  <p class="qa-note">質問はこの端末内で処理します。AIの回答には誤りがあり得るため、手続きの前にFAQの原文と公式情報をご確認ください。</p>
+  <p>質問を入力すると、公開FAQから関連する資料を探します。対応するデスクトップ版Chromeでは、ブラウザー内のAIが質問に答えるFAQを選び、掲載されている回答を表示します。</p>
+  <p class="qa-note">質問はこの端末内で処理します。AIが質問と異なるFAQを選ぶことがあります。手続きの前に公式情報をご確認ください。</p>
   <form id="qa-form" data-index="${indexUrl}" hidden>
     <label for="qa-query">質問</label>
     <div class="search-row">
@@ -426,9 +426,7 @@ html(qaPath, "AIでFAQを探す（実験）", `
   <noscript><p>このページで質問するにはJavaScriptが必要です。<a href="/#topics">分野別のFAQ</a>も閲覧できます。</p></noscript>
   <p id="qa-status" role="status"></p>
   <section id="qa-answer" aria-labelledby="qa-answer-heading" hidden>
-    <h2 id="qa-answer-heading">AIによる回答</h2>
-    <p id="qa-summary"></p>
-    <h3>根拠として使ったFAQ</h3>
+    <h2 id="qa-answer-heading">AIが選んだFAQの回答</h2>
     <p id="qa-citation"></p>
     <blockquote></blockquote>
   </section>

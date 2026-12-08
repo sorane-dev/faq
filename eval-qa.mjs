@@ -53,8 +53,7 @@ try {
       baseline: searchEntries(index, question).slice(0, 4).map(({ id }) => id.toLowerCase()),
       candidates: candidates.map(idFromLink),
       citation: showedAnswer ? idFromLink(await page.locator("#qa-citation a").getAttribute("href")) : null,
-      answer: showedAnswer ? await page.locator("#qa-summary").textContent() : null,
-      quote: showedAnswer ? await page.locator("#qa-answer blockquote").textContent() : null,
+      answer: showedAnswer ? await page.locator("#qa-answer blockquote").textContent() : null,
       status: await page.locator("#qa-status").textContent(),
       elapsedMs: Math.round(performance.now() - start),
     }));

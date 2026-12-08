@@ -257,15 +257,10 @@ try {
           destroy() {},
           async prompt(input, { responseConstraint }) {
             const { passages } = JSON.parse(input);
-            if (options.expectedOutputs[0].languages[0] !== "ja" || responseConstraint.type !== "object") {
+            if (!passages.length || options.expectedOutputs[0].languages[0] !== "ja" || responseConstraint.type !== "object") {
               throw new Error("Japanese structured output expected");
             }
-            return JSON.stringify({
-              source: 1,
-              quote: ++globalThis.qaPromptCount === 1
-                ? passages[0].text.split("。")[0] + "。" : "この文章はFAQ原文にありません。",
-              answer: "転入先の市区町村で申請します。",
-            });
+            return JSON.stringify({ source: ++globalThis.qaPromptCount === 1 ? 1 : 99 });
           },
         };
       },
@@ -278,7 +273,7 @@ try {
   await expect(withAi.locator("#qa-model-status")).toContainText("AIで回答できます");
   await withAi.getByLabel("質問", { exact: true }).fill("引っ越すけど子ども手当はどうなる？");
   await withAi.getByRole("button", { name: "質問する" }).click();
-  await expect(withAi.locator("#qa-summary")).toHaveText("転入先の市区町村で申請します。");
+  await expect(withAi.locator("#qa-answer blockquote")).toHaveText(index.find(({ id }) => id === "A-b-26").answer);
   const citation = withAi.locator("#qa-citation a");
   await expect(citation).toHaveAttribute("href", "/a-b-26.html#answer");
   const citationPage = await withAi.request.get(new URL(await citation.getAttribute("href"), origin).href);
