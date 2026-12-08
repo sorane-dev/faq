@@ -1,3 +1,4 @@
+import { extractContact } from "./contacts.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import rehypeParse from "rehype-parse";
@@ -51,4 +52,36 @@ test("official FAQ definition lists select the matching answer body", () => {
   assert.deepEqual(definitionQuestions(page, base), [{
     id: "1-1", question: "何を提出しますか。", answer: "書類を提出します。", anchor: "q1-1",
   }]);
+});
+
+test("Govbot contacts separate phone, fax, Web guidance and the original data fields", () => {
+  const answer = [
+    "対象業務等：相談の受付",
+    "電話番号：03-1234-5678（代表）",
+    "FAX：03-1234-5679",
+    "受付時間：平日9時から17時",
+    "担当：案内係",
+    "公式情報：<担当窓口一覧,https://www.digital.go.jp/contact>",
+  ].join("\n");
+  const contact = extractContact({ id: "C-1", topic: "国等の相談窓口はこちら", question: "相談ダイヤル", answer });
+  assert.ok(contact);
+  assert.equal(contact.hours, "平日9時から17時");
+  assert.equal(contact.originalText, answer);
+  assert.equal(contact.fax, "03-1234-5679");
+  assert.deepEqual(contact.channels, [
+    { kind: "phone", number: "0312345678", label: "03-1234-5678（代表）" },
+    { kind: "web", url: "https://www.digital.go.jp/contact", label: "担当窓口一覧" },
+  ]);
+});
+
+test("a referral in the phone field stays a Web channel and general FAQ stays a question", () => {
+  const index = extractContact({
+    id: "C-2", topic: "個人情報流出", question: "相談したい方",
+    answer: "相談窓口\n対象業務等：案内\n電話番号：最寄りの<公式一覧,https://www.digital.go.jp/area/0570-08-4914>を参照",
+  });
+  assert.equal(index?.name, "相談窓口");
+  assert.deepEqual(index?.channels, [{ kind: "web", url: "https://www.digital.go.jp/area/0570-08-4914", label: "公式一覧" }]);
+  assert.equal(extractContact({
+    id: "C-3", topic: "年金", question: "窓口はどこですか", answer: "市役所に相談してください。\n電話番号：03-1234-5678",
+  }), undefined);
 });
