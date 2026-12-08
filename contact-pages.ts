@@ -2,17 +2,30 @@ import { escapeHtml } from "@sorane/core";
 import { contactsData, contactsHome, contactUrl, type Contact, type ContactChannel } from "./contacts.ts";
 
 const count = new Intl.NumberFormat("ja-JP");
-const kindLabel = { phone: "電話", web: "Web案内", chat: "チャット" } as const;
-const pageSize = 30;
+const featuredContactIds = ["U-15", "S-2", "P-20", "K-J-a-1", "R-2-10", "A-1"];
 
-function card(contact: Contact): string {
-  const types = [...new Set(contact.channels.map((channel) => kindLabel[channel.kind]))];
-  const details = [contact.operator?.split("\n")[0], ...types].filter(Boolean);
-  return `<li>
-    <h3><a href="${contactUrl(contact.id)}">${escapeHtml(contact.name)}</a></h3>
-    <p>${escapeHtml(contact.service.replace(/\s+/g, " "))}</p>
-    ${details.length ? `<p class="contact-kinds">${escapeHtml(details.join(" · "))}</p>` : ""}
-  </li>`;
+function contactList(contacts: Contact[]) {
+  return `<ul class="items contact-list">${contacts.map((contact) =>
+    `<li><a href="${contactUrl(contact.id)}">${escapeHtml(contact.name)}</a></li>`).join("")}</ul>`;
+}
+
+export function contactBrowse(contacts: Contact[]): string {
+  const sorted = [...contacts].sort((a, b) => a.name.localeCompare(b.name, "ja") || a.id.localeCompare(b.id));
+  const byId = new Map(sorted.map((contact) => [contact.id, contact]));
+  const featured = featuredContactIds.flatMap((id) => byId.get(id) ?? []);
+  const preview = featured.length ? featured : sorted.slice(0, 6);
+  const firstIds = new Set(preview.map(({ id }) => id));
+  const remaining = sorted.filter(({ id }) => !firstIds.has(id));
+  return `
+    <section id="contacts" class="contact-browse" aria-labelledby="contacts-heading">
+      <h2 id="contacts-heading">窓口一覧</h2>
+      ${contactList(preview)}
+      ${remaining.length ? `<details>
+        <summary>ほかの窓口を見る（${count.format(remaining.length)}件）</summary>
+        ${contactList(remaining)}
+      </details>` : ""}
+      <p><a href="/contact-data.html">窓口データと出典</a></p>
+    </section>`;
 }
 
 function channelLink(channel: ContactChannel) {
@@ -36,17 +49,15 @@ export function renderContacts(options: {
   source: { url: string; workbook: string; license: string; date: string };
   checkedAt?: string;
   baseUrl: string;
-  html: (path: string, title: string, body: string, scripts?: string[]) => void;
+  html: (path: string, title: string, body: string) => void;
   write: (path: string, body: string) => void;
 }) {
   const { contacts, source, checkedAt, baseUrl, html, write } = options;
   const sorted = [...contacts].sort((a, b) => a.name.localeCompare(b.name, "ja") || a.id.localeCompare(b.id));
-  const pages = Math.ceil(sorted.length / pageSize);
-  const listUrl = (page: number) => page === 1 ? contactsHome : `/contacts/page-${page}.html`;
   const checkedText = checkedAt
     ? new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" }).format(new Date(checkedAt))
     : undefined;
-  const breadcrumb = `<p class="breadcrumb"><a href="/">FAQを探す</a> / <a href="${contactsHome}">窓口を探す</a></p>`;
+  const breadcrumb = `<p class="breadcrumb"><a href="/">検索</a> / <a href="${contactsHome}">窓口一覧</a></p>`;
 
   write(contactsData.slice(1), JSON.stringify({
     schemaVersion: 1,
@@ -54,51 +65,6 @@ export function renderContacts(options: {
     source,
     entries: sorted.map((entry) => ({ ...entry, url: baseUrl + contactUrl(entry.id) })),
   }, null, 2) + "\n");
-
-  for (let page = 1; page <= pages; page++) {
-    const title = page === 1 ? "窓口を探す" : `窓口を探す（${page}ページ）`;
-    const search = page === 1 ? `
-      <form id="contact-search" data-directory="${contactsData}" hidden>
-        <label for="contact-query">窓口名や相談内容</label>
-        <div class="search-row">
-          <input type="search" id="contact-query" maxlength="120" placeholder="例：年金、税関、子育て">
-          <button type="submit">検索</button>
-        </div>
-        <label class="topic-select" for="contact-kind">連絡手段
-          <select id="contact-kind">
-            <option value="">すべて</option>
-            <option value="phone">電話</option>
-            <option value="web">Web案内</option>
-            <option value="chat">チャット</option>
-          </select>
-        </label>
-      </form>
-      <section id="contact-results" aria-labelledby="contact-results-heading" hidden>
-        <h2 id="contact-results-heading">検索結果</h2>
-        <p id="contact-status" role="status"></p>
-        <ul id="contact-hits" class="items contact-cards"></ul>
-        <button id="contact-more" class="secondary" type="button" hidden>次の結果を表示</button>
-      </section>` : "";
-    html(listUrl(page).slice(1), title, `
-      ${breadcrumb}
-      <article class="contact-page">
-        <h1>${title}</h1>
-        <p class="summary-count"${checkedAt ? ` data-checked-at="${escapeHtml(checkedAt)}"` : ""}>${count.format(contacts.length)}件の窓口</p>
-        ${page === 1 ? `
-          <p>国の相談窓口や電話・Web案内を、窓口名や相談したい内容から探せます。</p>
-          <p><a href="/contact-data.html">窓口データと出典</a></p>` : ""}
-        ${search}
-        <section id="contact-browse" aria-labelledby="contact-browse-heading">
-          <h2 id="contact-browse-heading">窓口一覧</h2>
-          <ul class="items contact-cards">${sorted.slice((page - 1) * pageSize, page * pageSize).map(card).join("")}</ul>
-          <nav class="pager" aria-label="窓口一覧のページ">
-            ${page > 1 ? `<a class="secondary" href="${listUrl(page - 1)}">前のページ</a>` : ""}
-            <span>${page} / ${pages}</span>
-            ${page < pages ? `<a class="secondary" href="${listUrl(page + 1)}">次のページ</a>` : ""}
-          </nav>
-        </section>
-      </article>`, page === 1 ? ["/static/contacts.mjs"] : []);
-  }
 
   for (const contact of sorted) {
     const phone = contact.channels.filter(({ kind }) => kind === "phone");

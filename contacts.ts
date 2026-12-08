@@ -1,7 +1,7 @@
 import type { Entry } from "./model.ts";
 
 export const contactTopic = "国等の相談窓口はこちら";
-export const contactsHome = "/contacts/index.html";
+export const contactsHome = "/#contacts";
 export const contactsData = "/data/contacts-current.json";
 
 const fieldLabels = {

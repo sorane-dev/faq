@@ -8,7 +8,7 @@ import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
-import { renderContacts } from "./contact-pages.ts";
+import { contactBrowse, renderContacts } from "./contact-pages.ts";
 
 interface Topic {
   key: string;
@@ -57,7 +57,7 @@ const pageSize = 40;
 
 const exampleQueries = [
   ["児童手当・引っ越し", "児童手当 引っ越し"],
-  ["マイナンバーカード・暗証番号", "マイナンバーカード 暗証番号"],
+  ["ねんきんダイヤル", "ねんきんダイヤル"],
   ["パスポートの更新", "パスポート 更新"],
 ];
 const topicOrder = ["子育て", "マイナンバー", "医療保険", "税", "年金", "戸籍", "防災・災害対応"];
@@ -144,7 +144,7 @@ function html(path: string, title: string, bodyHtml: string, scripts: string[] =
     rootPrefix: "/",
     lang: "ja",
     pageKind: "website",
-    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a>${contacts.length ? `<a href="${contactsHome}">窓口を探す</a>` : ""}<a href="/data.html">FAQデータ</a>${
+    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a>${contacts.length ? `<a href="${contactsHome}">窓口一覧</a>` : ""}<a href="/data.html">FAQデータ</a>${
       collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
     extraHead: scripts.map((url) => `<script type="module" src="${escapeHtml(url)}"></script>`),
@@ -209,7 +209,7 @@ for (const entry of entries) {
     `- [${next[0]}](<${next[1]}>)`,
     ...(contacts.length ? [contact
       ? `- [窓口情報を見る — ${markdownText(contact.name)}](${contactUrl(contact.id)})`
-      : `- [窓口を探す](${contactsHome})`] : []),
+      : `- [窓口一覧](${contactsHome})`] : []),
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
     "- [すべてのFAQを探す](/)",
     `**出典** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : ""}
@@ -251,7 +251,7 @@ if (contacts.length) {
     distributions: [{ title: "窓口データ", format: "JSON", accessURL: contactsData }],
   }, `[${govbotSource.title}](${snapshot.source})の窓口案内を閲覧用に整形しています。
 
-- [窓口を探す](${contactsHome})
+- [窓口一覧](${contactsHome})
 - [窓口データ（JSON）](${contactsData})`));
 }
 
@@ -303,16 +303,32 @@ function publishRows(path: string, records: Entry[], combined: boolean) {
 publishRows(govbotRoot, snapshot.entries, false);
 publishRows(dataRoot, entries, true);
 
-const index = entries.map((entry) => ({
+const faqIndex = entries.map((entry) => ({
   id: entry.id,
-  topic: topics.get(entry.topic)!.key,
+  kind: "faq",
+  url: entryUrl(entry),
   question: entry.question.replace(/\s+/g, " "),
   answer: answerText(entry.answer),
-  publisher: sourcesById.get(entry.sourceId ?? govbotSource.id)!.publisher,
+  detail: [entry.topic, sourcesById.get(entry.sourceId ?? govbotSource.id)!.publisher].join(" · "),
 }));
-const indexJson = JSON.stringify(index);
+const contactIndex = contacts.map((contact) => ({
+  id: contact.id,
+  kind: "contact",
+  url: contactUrl(contact.id),
+  question: contact.name,
+  answer: answerText(contact.service),
+  keywords: answerText([
+    contact.originalLabel, contact.operator, contact.phone, contact.hours, contact.address,
+    ...contact.channels.flatMap((channel) => channel.kind === "phone" ? [channel.number] : []),
+  ].filter(Boolean).join(" ")),
+  detail: contact.operator?.split("\n")[0],
+}));
+const indexJson = JSON.stringify([...faqIndex, ...contactIndex]);
 const indexUrl = `/data/search-${createHash("sha256").update(indexJson).digest("hex").slice(0, 16)}.json`;
 write(join(dist, indexUrl), indexJson);
+const searchScript = readFileSync(join(cwd, "static", "search.mjs"), "utf8");
+const searchScriptUrl = `/static/search-${createHash("sha256").update(searchScript).digest("hex").slice(0, 16)}.mjs`;
+write(join(dist, searchScriptUrl), searchScript);
 
 const searchExamples = exampleQueries.map(([label, query]) =>
   `<a href="/#q=${encodeURIComponent(query)}">${escapeHtml(label)}</a>`).join("\n");
@@ -340,21 +356,16 @@ const sampleCards = sampleQuestionIds.map((id) => entriesById.get(id)).filter((e
   </a></li>`).join("\n");
 html("index.html", site.title, `
 <section class="hero" aria-labelledby="hero-heading">
-  <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${topics.size}分野 <span>／</span> ${entryCount}件の公開FAQ</p>
+  <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
   <h1 id="hero-heading">暮らしの手続きを、<br>用件から探す。</h1>
-  <p class="summary">子育て、マイナンバー、医療保険など、府省庁が公開している質問と回答を探せます。</p>
   <form id="faq-search" data-index="${indexUrl}" hidden>
-    <label for="query">公開FAQを検索</label>
+    <label for="query">FAQ・窓口を検索</label>
     <div class="search-row">
-      <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off" required>
+      <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off">
       <button type="submit">検索</button>
     </div>
-    <label class="topic-select" for="search-topic">分野で絞り込む
-      <select id="search-topic"><option value="">すべての分野</option>${orderedTopics.map((topic) =>
-        `<option value="${topic.key}">${escapeHtml(topic.label)}</option>`).join("")}</select>
-    </label>
   </form>
-  <noscript><p>分野別の一覧から、すべてのFAQを閲覧できます。</p></noscript>
+  <noscript><p>分野別のFAQと窓口一覧を閲覧できます。</p></noscript>
   <nav class="search-examples" aria-label="検索例" hidden><span>検索例</span>${searchExamples}</nav>
 </section>
 <section id="search-results" aria-labelledby="results-heading" hidden>
@@ -362,8 +373,9 @@ html("index.html", site.title, `
   <p id="search-status" role="status"></p>
   <ol id="hits" class="items"></ol>
   <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
-  <div id="search-help" hidden><a href="#topics">分野から探す</a>${contacts.length ? ` · <a href="${contactsHome}">窓口を探す</a>` : ""} · <a href="/data.html#sources">公式の出典を探す</a></div>
+  <div id="search-help" hidden><a href="#topics">分野から探す</a>${contacts.length ? ` · <a href="${contactsHome}">窓口一覧</a>` : ""} · <a href="/data.html#sources">公式の出典を探す</a></div>
 </section>
+${contacts.length ? contactBrowse(contacts) : ""}
 <section id="topics" aria-labelledby="topics-heading" class="topics">
   <div class="explore-heading">
     <h2 id="topics-heading">分野から探す</h2>
@@ -386,7 +398,7 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
 <aside class="data-callout" aria-labelledby="data-heading">
   <div><h2 id="data-heading">FAQデータを使う</h2><p>${escapeHtml(sourceSummary)}</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
-</aside>`, ["/static/search.mjs"]);
+</aside>`, [searchScriptUrl]);
 
 for (const topic of orderedTopics) {
   const pages = Math.ceil(topic.entries.length / pageSize);
@@ -447,10 +459,13 @@ write(join(dist, "_redirects"), [
   "/sources/index.html /data.html#sources 301",
   "/sources/faq.html /data.html#sources 301",
   ...(contacts.length ? [
-    "/contacts/ /contacts/index.html 301",
+    `/contacts ${contactsHome} 301`,
+    `/contacts/ ${contactsHome} 301`,
+    `/contacts/index.html ${contactsHome} 301`,
     `/topics/${topicKey(contactTopic)}.html ${contactsHome} 301`,
     ...contacts.map(({ id }) => `/${id.toLowerCase()}.html ${contactUrl(id)} 301`),
     `/topics/${topicKey(contactTopic)}-page-* ${contactsHome} 301`,
+    `/contacts/page-*.html ${contactsHome} 301`,
   ] : []),
   "",
 ].join("\n"));

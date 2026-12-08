@@ -36,8 +36,8 @@ try {
   await page.getByRole("link", { name: /高額療養費制度とは何ですか。/ }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("高額療養費制度とは何ですか。");
   await page.goto(origin);
-  await expect(page.getByLabel("公開FAQを検索")).toBeVisible();
-  const query = page.getByLabel("公開FAQを検索");
+  await expect(page.getByLabel("FAQ・窓口を検索")).toBeVisible();
+  const query = page.getByLabel("FAQ・窓口を検索");
   for (const term of ["児童手当 引っ越し", "児童手当 引越し", "児童手当 転居", "A-b-26"]) {
     await query.fill(term);
     await query.press("Enter");
@@ -58,10 +58,6 @@ try {
   await query.fill("マイナンバーカード 暗証番号");
   await query.press("Enter");
   await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/b-b-48.html");
-  await page.getByLabel("分野で絞り込む").selectOption("childcare");
-  await expect(page.getByRole("status")).toContainText("この分野に一致するFAQはありません");
-  await expect(page.locator("#search-help")).toBeVisible();
-  await page.getByLabel("分野で絞り込む").selectOption("");
   await expect(page.locator("#hits a")).toHaveCount(12);
   await page.getByRole("button", { name: "次の結果を表示" }).click();
   await expect(page.locator("#hits a")).toHaveCount(24);
@@ -158,35 +154,50 @@ try {
   assert.ok(dcatResponse.ok());
   assert.match(await dcatResponse.text(), /sorane-government-contacts/);
 
-  await page.getByRole("link", { name: "窓口を探す", exact: true }).last().click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("窓口を探す");
-  if (expectedSnapshot) await expect(page.locator(".contact-page .summary-count")).toHaveAttribute("data-checked-at", expectedSnapshot);
-  const contactQuery = page.getByLabel("窓口名や相談内容");
-  await contactQuery.fill("法務省 代表電話");
-  await contactQuery.press("Enter");
-  await expect(page.locator("#contact-hits a").first()).toHaveAttribute("href", "/contacts/p-20.html");
-  await page.locator("#contact-hits a").first().click();
+  await page.getByRole("link", { name: "窓口一覧", exact: true }).first().click();
+  await expect(page).toHaveURL(new URL("/#contacts", origin).href);
+  await expect(page.getByRole("heading", { name: "窓口一覧" })).toBeVisible();
+  await expect(page.locator("#contacts .contact-list li:visible").first()).toBeVisible();
+  assert.equal(await page.locator("input[type=search]").count(), 1);
+  await expect(page.locator(".hero .summary-count")).toContainText(`${contactIds.size.toLocaleString("ja-JP")}件の窓口`);
+  const indexPath = await page.locator("#faq-search").getAttribute("data-index");
+  const indexResponse = await page.request.get(new URL(indexPath, origin).href);
+  assert.ok(indexResponse.ok());
+  const index = await indexResponse.json();
+  assert.deepEqual(index.filter(({ kind }) => kind === "contact").map(({ id }) => id).sort(), [...contactIds].sort());
+  assert.deepEqual(index.filter(({ kind }) => kind === "faq").map(({ id }) => id).sort(), entries.map(({ id }) => id).sort());
+
+  await query.fill("年金");
+  await query.press("Enter");
+  await expect(page.locator('#hits li[data-kind="contact"]').first()).toBeVisible();
+  await expect(page.locator('#hits li[data-kind="faq"]').first()).toBeVisible();
+  await query.fill("ねんきんダイヤル");
+  await query.press("Enter");
+  await expect(page.locator('#hits li[data-kind="faq"] a[href="/d-e-03.html"]')).toBeVisible();
+  await expect(page.locator('#hits li[data-kind="contact"] a[href="/contacts/u-15.html"]')).toBeVisible();
+  await query.fill("法務省 代表電話");
+  await query.press("Enter");
+  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/contacts/p-20.html");
+  await page.locator("#hits a").first().click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("法務省代表電話番号");
   await expect(page.locator('a[href="tel:0335804111"]')).toBeVisible();
   await expect(page.getByText("受付時間", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(query).toHaveValue("法務省 代表電話");
+  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/contacts/p-20.html");
+  await query.fill("");
+  await query.press("Enter");
+  await expect(page.locator("#search-results")).toBeHidden();
   await page.goto(new URL("/p-20.html#answer", origin).href);
   await expect(page).toHaveURL(new URL("/contacts/p-20.html#answer", origin).href);
-  await page.goto(new URL("/topics/group-44c7d971e9e9-page-2.html", origin).href);
-  await expect(page).toHaveURL(new URL("/contacts/index.html", origin).href);
-
-  await contactQuery.fill("日本企業支援窓口");
-  await contactQuery.press("Enter");
-  await expect(page.locator("#contact-hits a").first()).toHaveAttribute("href", "/contacts/q-2.html");
-  await page.getByLabel("連絡手段").selectOption("phone");
-  await expect(page.locator("#contact-results")).not.toHaveAttribute("aria-busy");
-  const phoneResults = await page.locator("#contact-hits a").evaluateAll((links) =>
-    links.map((link) => new URL(link.href).pathname));
-  assert.ok(!phoneResults.includes("/contacts/q-2.html"));
-  const phoneUrls = new Set(directory.entries.filter(({ channels }) => channels.some(({ kind }) => kind === "phone"))
-    .map(({ url }) => new URL(url).pathname));
-  assert.ok(phoneResults.every((url) => phoneUrls.has(url)));
-  await page.getByLabel("連絡手段").selectOption("web");
-  await page.locator("#contact-hits a").first().click();
+  for (const legacyList of ["/topics/group-44c7d971e9e9-page-2.html", "/contacts/index.html", "/contacts/page-2.html"]) {
+    await page.goto(new URL(legacyList, origin).href);
+    await expect(page).toHaveURL(new URL("/#contacts", origin).href);
+  }
+  await query.fill("日本企業支援窓口");
+  await query.press("Enter");
+  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/contacts/q-2.html");
+  await page.locator("#hits a").first().click();
   await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
   await expect(page.locator("main").getByRole("link", { name: "外務省ウェブサイト" })).toBeVisible();
 
@@ -207,10 +218,13 @@ try {
   await noScript.goto(origin);
   await noScript.getByRole("link", { name: /子育て/ }).first().click();
   await expect(noScript.getByRole("heading", { level: 1 })).toHaveText("子育て");
-  await noScript.goto(new URL("/contacts/index.html", origin).href);
-  await expect(noScript.locator("#contact-browse .contact-cards li").first()).toBeVisible();
-  await noScript.getByRole("link", { name: "次のページ" }).click();
-  await expect(noScript.getByRole("heading", { level: 1 })).toHaveText("窓口を探す（2ページ）");
+  await noScript.getByRole("link", { name: "窓口一覧", exact: true }).click();
+  await expect(noScript).toHaveURL(new URL("/#contacts", origin).href);
+  const browse = noScript.locator("#contacts");
+  await expect(browse.getByRole("link", { name: "ねんきんダイヤル", exact: true })).toBeVisible();
+  await browse.getByText(/ほかの窓口を見る/).click();
+  await expect(browse.getByRole("link", { name: "日本企業支援窓口", exact: true })).toBeVisible();
+  await expect(browse.locator(".contact-list li")).toHaveCount(contactIds.size);
   console.log("FAQ smoke checks passed for " + origin);
 } finally {
   await browser.close();
