@@ -32,6 +32,8 @@ node faq/check-pwa.mjs http://localhost:4187
 
 府省庁・独立行政法人・裁判所や個別の行政サービスの収集候補は `candidate-sources.jsonl` に管理します。各回、HTMLのFAQ本文と確認待ちのページを取得し、年金・マイナポータル・e-Taxの目次から新しい個別ページも探索します。本文の整形・公開に使う利用条件は `candidates.ts` のURL範囲に対応しています。範囲外の候補や解説記事、PDFには原典へのリンクを掲載します。全候補URLと本文の収録状況は [収集対象一覧（JSON）](https://faq.sorane.dev/data/faq-sources-current.json) から取得できます。
 
+公正取引委員会の3資料は、`robots.txt` がHTTP 403で取得できない回に `source-snapshots/jftc.json` の取得済み本文を収録します。検索結果と回答ページに保存版の取得日を表示し、配布JSONの出典には `snapshotAt` を付けます。保存版は公正取引委員会の公式FAQから抽出・整形したものです。 [公正取引委員会の利用条件](https://www.jftc.go.jp/kiyaku/index.html)
+
 ## FAQデータの点検
 
 `node faq/audit-data.mjs faq/dist/data` は、生成済みの公開FAQと窓口データをWorkers AIで点検します。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を使い、候補と今回のAPI使用量を `faq/.sorane/data-audit/` に書きます。参照したIDと原文の引用を記録し、同じ入力の完了済みバッチは再利用します。

@@ -181,6 +181,31 @@ test("collection detects large losses in active published sources", async () => 
   ]);
 });
 
+test("archived official answers retain their IDs and dates when robots.txt cannot be fetched", async () => {
+  const { mergeCandidateFaq, useSavedCandidatePages } = await import("./candidates.ts");
+  const url = "https://www.jftc.go.jp/dk/dk_qa.html";
+  const publisher = "公正取引委員会";
+  const title = "独占禁止法FAQ";
+  const seeds = [{ url, title, publisher, kind: "faq" as const }];
+  const page = { url, title, questions: [{ question: "制度の目的は。", answer: "競争を促進します。", anchor: "q1" }] };
+  const snapshotAt = "2026-12-08T23:22:23.734Z";
+  const saved = { publisher, license: "https://www.jftc.go.jp/kiyaku/index.html", snapshotAt, pages: [page] };
+  const checkedAt = "2026-12-09T23:00:00.000Z";
+  const blocked = new Set([url]);
+  const live = new Map([[url, page]]);
+  useSavedCandidatePages(seeds, live, blocked, saved);
+  const fresh = mergeCandidateFaq(seeds, [], [], live, new Set(), checkedAt);
+  assert.equal(fresh.sources[0].snapshotAt, undefined);
+  const fallback = new Map<string, typeof page>();
+  useSavedCandidatePages(seeds, fallback, new Set(), saved);
+  assert.equal(fallback.size, 0);
+  useSavedCandidatePages(seeds, fallback, blocked, saved);
+  const retained = mergeCandidateFaq(seeds, [], [], fallback, blocked, checkedAt);
+  assert.deepEqual(retained.entries, fresh.entries);
+  assert.equal(retained.sources[0].snapshotAt, snapshotAt);
+  assert.equal(retained.references[0].checkedAt, snapshotAt);
+});
+
 test("search prefers an identical agency answer and keeps exact distribution ID lookup", async () => {
   const { prepareIndex, searchEntries } = await import("./static/search.mjs");
   const shared = { kind: "faq", question: "届出が必要ですか。", answer: "手続き窓口に届け出てください。" };

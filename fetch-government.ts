@@ -7,11 +7,13 @@ const requestHeaders = { "User-Agent": "SoraneFAQ/1.0 (+https://faq.sorane.dev/d
 const robots = new Map<string, Promise<ReturnType<typeof robotsParser>>>();
 const lastRequest = new Map<string, number>();
 
-class RequestError extends Error {
+export class RequestError extends Error {
   status: number;
+  url: URL;
   constructor(url: URL, status: number) {
     super(`${url.href} returned HTTP ${status}`);
     this.status = status;
+    this.url = url;
   }
 }
 

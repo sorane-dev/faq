@@ -193,7 +193,7 @@ const candidateCatalogue = references.length ? `
   ${[...linkedSources].sort(([a], [b]) => a.localeCompare(b, "ja")).map(([publisher, list]) => `<details>
     <summary>${escapeHtml(publisher)}（${countFormat.format(list.length)}件）</summary>
     <ul class="items">${list.map((source) => `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
-      <small>${referenceLabels[source.kind]} · ${source.status === "collected" ? "回答本文を収録"
+      <small>${referenceLabels[source.kind]} · ${source.snapshotAt ? "前回取得時の回答を収録" : source.status === "collected" ? "回答本文を収録"
         : source.status === "unavailable" ? "取得を確認できず" : "公式サイトへ案内"}</small></li>`).join("")}</ul>
   </details>`).join("")}
 </section>` : "";
@@ -217,9 +217,10 @@ const govbotRoot = `/data/faq-${snapshot.date}`;
 const dataRoot = "/data/faq-current";
 const dateLabel = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "UTC" }).format(new Date(snapshot.date));
 const entryCount = countFormat.format(entries.length);
-const checkedLabel = collection && new Intl.DateTimeFormat("ja-JP", {
+const checkedDate = new Intl.DateTimeFormat("ja-JP", {
   dateStyle: "long", timeZone: "Asia/Tokyo",
-}).format(new Date(collection.checkedAt));
+});
+const checkedLabel = collection && checkedDate.format(new Date(collection.checkedAt));
 const sourceLabel = `総務省 Govbot FAQ（${dateLabel}時点）`;
 const sourceTerms = govbotSource.license;
 const sourceSummary = collection
@@ -239,6 +240,8 @@ for (const entry of entries) {
   const question = entry.question.replace(/\s+/g, " ");
   const { sourceId, sourceRole, sourceUrl: originUrl, originalId, agency, agencyUrl } = provenance(entry);
   const source = sourcesById.get(sourceId)!;
+  const sourceDate = source.snapshotAt ? ` · ${checkedDate.format(new Date(source.snapshotAt))}取得の保存版` :
+    entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : "";
   const originLabel = sourceRole === "distribution" ? sourceLabel : `${source.publisher}「${source.title}」`;
   const next = agency && agencyUrl ? [`${agency}の公式案内を確認する`, agencyUrl]
     : sourceRole === "original" ? ["公式の回答を確認する", originUrl]
@@ -255,7 +258,7 @@ for (const entry of entries) {
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
     "- [すべてのFAQを探す](/)",
     ...(agency ? [`**制度の案内機関** ${agency}`] : []),
-    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : ""}
+    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${sourceDate}
 
 掲載内容は閲覧用に整形しています。図表や最新の情報は公式ページをご確認ください。`,
   ].join("\n\n").replace(/\n\n- \[/g, "\n- [");
@@ -345,15 +348,16 @@ publishRows(govbotRoot, govbotEntries, false);
 publishRows(dataRoot, entries, true);
 
 const faqIndex = entries.map((entry) => {
-  const { sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl } = provenance(entry);
+  const { sourceId, sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl } = provenance(entry);
   const attribution = sourceRole === "distribution" ? `${sourcePublisher} Govbot（配布元）` : sourcePublisher;
+  const snapshotAt = sourcesById.get(sourceId)?.snapshotAt;
   return {
     id: entry.id,
     kind: "faq",
     url: entryUrl(entry),
     question: entry.question.replace(/\s+/g, " "),
     answer: answerText(entry.answer),
-    detail: [entry.topic, agency, attribution].filter(Boolean).join(" · "),
+    detail: [entry.topic, agency, attribution, snapshotAt && `${checkedDate.format(new Date(snapshotAt))}取得の保存版`].filter(Boolean).join(" · "),
     sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl,
     answerStatus: entry.answerStatus, answerReferralUrl: entry.answerReferralUrl,
   };

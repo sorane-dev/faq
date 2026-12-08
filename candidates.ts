@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { getHtml } from "./fetch-government.ts";
+import { getHtml, RequestError } from "./fetch-government.ts";
 import { governmentUrl, type CandidateSource, type Entry, type FaqSource, type SourceReference } from "./model.ts";
 
 interface Question {
@@ -18,6 +18,7 @@ interface Extracted {
   title?: string;
   questions: Question[];
   links?: { href: string; title: string }[];
+  snapshotAt?: string;
 }
 
 interface CrawlInput {
@@ -116,7 +117,7 @@ export function mergeCandidateFaq(
     references.push(item);
     if (!page) continue;
     item.status = "linked";
-    item.checkedAt = checkedAt;
+    item.checkedAt = page.snapshotAt ?? checkedAt;
     item.title = page.title || seed.title;
     if (!page.questions.length || existingUrls.has(page.url)) continue;
     item.kind = "faq";
@@ -145,7 +146,9 @@ export function mergeCandidateFaq(
     item.license = policy.terms;
     existingUrls.add(page.url);
     entries.push(...fresh);
-    sources.push({ id, title: item.title, publisher: seed.publisher, url: page.url, license: policy.terms });
+    if (page.snapshotAt) item.snapshotAt = page.snapshotAt;
+    sources.push({ id, title: item.title, publisher: seed.publisher, url: page.url, license: policy.terms,
+      ...(page.snapshotAt ? { snapshotAt: page.snapshotAt } : {}) });
   }
   return { references, sources, entries };
 }
@@ -156,6 +159,7 @@ async function crawlPages(seeds: CandidateSource[], directory: string) {
   const inputs: CrawlInput[] = [];
   const parents = new Map<string, string[]>();
   const failures = new Set<string>();
+  const robotsForbidden = new Set<string>();
 
   async function consumeOrigin() {
     for (const group of groups) {
@@ -176,6 +180,9 @@ async function crawlPages(seeds: CandidateSource[], directory: string) {
           });
         } catch (error) {
           failures.add(seed.url);
+          if (error instanceof RequestError && error.status === 403 && error.url.pathname === "/robots.txt") {
+            robotsForbidden.add(seed.url);
+          }
           console.warn(`Candidate FAQ: ${seed.url}: ${error instanceof Error ? error.message : error}`);
         }
       }
@@ -192,7 +199,18 @@ async function crawlPages(seeds: CandidateSource[], directory: string) {
     const page = JSON.parse(line) as Extracted;
     for (const url of parents.get(page.url) ?? []) results.set(url, page);
   }
-  return { results, failures };
+  return { results, failures, robotsForbidden };
+}
+
+export function useSavedCandidatePages(seeds: CandidateSource[], results: Map<string, Extracted>,
+  robotsForbidden: Set<string>, saved: { publisher: string; license: string; snapshotAt: string; pages: Extracted[] }) {
+  for (const page of saved.pages) {
+    if (results.has(page.url) || !robotsForbidden.has(page.url)) continue;
+    const seed = seeds.find(({ kind, url }) => kind === "faq" && url === page.url);
+    if (seed?.publisher !== saved.publisher || reusablePolicy(page.url)?.terms !== saved.license) continue;
+    results.set(page.url, { ...page, snapshotAt: saved.snapshotAt });
+    console.log(`Candidate FAQ: retained ${page.questions.length} answers collected on ${saved.snapshotAt}: ${page.url}`);
+  }
 }
 
 const linkScopes = [
@@ -258,6 +276,8 @@ export async function collectCandidateSources(priorEntries: Entry[], existingSou
     const next = await crawlPages(discovered, directory);
     const results = new Map([...first.results, ...next.results]);
     const failures = new Set([...first.failures, ...next.failures]);
+    const saved = JSON.parse(await readFile(new URL("./source-snapshots/jftc.json", import.meta.url), "utf8"));
+    useSavedCandidatePages(seeds, results, first.robotsForbidden, saved);
     for (const item of discovered) {
       if (results.get(item.url)?.questions.length) item.kind = "faq";
     }

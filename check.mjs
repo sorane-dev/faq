@@ -180,6 +180,14 @@ try {
     assert.ok(entries.some(({ sourceId }) => pensionSourceIds.has(sourceId)) ||
       registry.sources.some((source) => source.publisher === "日本年金機構" && source.questions?.length));
     assert.ok(registry.sources.some((source) => source.publisher === "裁判所" && source.status === "linked" && source.questions?.length));
+    const saved = sources.find(({ snapshotAt }) => snapshotAt);
+    if (saved) {
+      const { url } = entries.find(({ sourceId }) => sourceId === saved.id);
+      const stored = await browser.newPage();
+      await stored.goto(new URL(new URL(url).pathname, origin).href);
+      await expect(stored.getByText(/取得の保存版/)).toBeVisible();
+      await stored.close();
+    }
     assert.ok(sources.some((source) => source.url.startsWith("https://shinsei.e-gov.go.jp/")));
     assert.ok(entries.some((entry) => entry.topic === "電子申請" && entry.answer.length > 12));
     assert.ok(directory.directories.some(({ url }) => url === "https://houmukyoku.moj.go.jp/homu/static/kankatsu.html"));
