@@ -85,3 +85,38 @@ test("a referral in the phone field stays a Web channel and general FAQ stays a 
     id: "C-3", topic: "年金", question: "窓口はどこですか", answer: "市役所に相談してください。\n電話番号：03-1234-5678",
   }), undefined);
 });
+
+test("candidate answers require a matching reuse policy and retain unique official source URLs", async () => {
+  const { mergeCandidateFaq, parseCandidateManifest } = await import("./candidates.ts");
+  const official = { url: "https://shinsei.e-gov.go.jp/contents/help/faq/one.html", publisher: "e-Gov", title: "電子申請", kind: "faq" } as const;
+  const court = { url: "https://www.courts.go.jp/saiban/qa/", publisher: "裁判所", title: "裁判手続", kind: "faq" } as const;
+  const seeds = parseCandidateManifest([official, court].map((seed) => JSON.stringify(seed)).join("\n"));
+  const q = { question: "電子で申請するにはどうしますか。", answer: "電子申請ページから対象の手続きを選びます。", anchor: "申請" };
+  const results = new Map([
+    [official.url, { url: official.url, questions: [q, q] }],
+    [court.url, { url: court.url, questions: [{ ...q, answer: "This body is not published", anchor: null }] }],
+  ]);
+  const merged = mergeCandidateFaq(seeds, [], [], results, new Set(), "2026-12-08");
+  assert.equal(merged.entries.length, 1);
+  assert.equal(merged.sources[0].license, "https://www.e-gov.go.jp/terms/");
+  assert.equal(decodeURIComponent(new URL(merged.entries[0].sourceUrl!).hash), "#申請");
+  assert.equal(merged.references[0].status, "collected");
+  assert.deepEqual(merged.references[1].questions, [{ title: q.question, url: court.url }]);
+  assert.doesNotMatch(JSON.stringify(merged), /This body is not published/);
+  assert.throws(() => parseCandidateManifest(JSON.stringify({ ...official, url: "https://example.org/" })));
+});
+
+test("weekly discovery only takes in-scope questions and keeps the canonical Myna URL", async () => {
+  const { discoverCandidatePages } = await import("./candidates.ts");
+  const seed = { url: "https://faq.myna.go.jp/category/show/4?site_domain=default", publisher: "マイナポータル", title: "カテゴリ", kind: "index" } as const;
+  const results = new Map([[seed.url, { url: seed.url, questions: [], links: [
+    { href: "/faq/show/321?page=2&category_id=3#anchor", title: "利用者登録の質問" },
+    { href: "/faq/show/321?site_domain=default", title: "同じ質問" },
+    { href: "https://www.moj.go.jp/faq/show/322", title: "別の機関" },
+    { href: "/account/login", title: "ログイン" },
+  ] }]]);
+  assert.deepEqual(discoverCandidatePages([seed], results), [{
+    url: "https://faq.myna.go.jp/faq/show/321?site_domain=default",
+    title: "利用者登録の質問", publisher: seed.publisher, kind: "review",
+  }]);
+});
