@@ -17,18 +17,18 @@ export function contactBrowse(contacts: Contact[], officialDirectories: SourceRe
   const preview = featured.length ? featured : sorted.slice(0, 6);
   const firstIds = new Set(preview.map(({ id }) => id));
   const remaining = sorted.filter(({ id }) => !firstIds.has(id));
+  const directories = officialDirectories.length ? `
+      <h3>機関別の公式窓口一覧</h3>
+      <ul class="items official-contact-list">${officialDirectories.map((source) =>
+        `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a></li>`).join("")}</ul>` : "";
   return `
     <section id="contacts" class="contact-browse" aria-labelledby="contacts-heading">
       <h2 id="contacts-heading">窓口一覧</h2>
       ${contactList(preview)}
-      ${remaining.length ? `<details>
-        <summary>ほかの窓口を見る（${count.format(remaining.length)}件）</summary>
-        ${contactList(remaining)}
-      </details>` : ""}
-      ${officialDirectories.length ? `<details>
-        <summary>機関別の公式窓口一覧（${count.format(officialDirectories.length)}件）</summary>
-        <ul class="items">${officialDirectories.map((source) =>
-          `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a></li>`).join("")}</ul>
+      ${remaining.length || directories ? `<details>
+        <summary>すべての窓口を見る</summary>
+        ${directories}
+        ${remaining.length ? `${directories ? "<h3>個別の窓口</h3>" : ""}${contactList(remaining)}` : ""}
       </details>` : ""}
       <p><a href="/contact-data.html">窓口データと出典</a></p>
     </section>`;

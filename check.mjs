@@ -379,9 +379,19 @@ try {
   await expect(noScript).toHaveURL(new URL("/#contacts", origin).href);
   const browse = noScript.locator("#contacts");
   await expect(browse.getByRole("link", { name: "ねんきんダイヤル", exact: true })).toBeVisible();
-  await browse.getByText(/ほかの窓口を見る/).click();
+  const disclosure = browse.locator("details");
+  await expect(disclosure).toHaveCount(1);
+  const officialLinks = disclosure.locator(".official-contact-list a");
+  await expect(officialLinks).toHaveCount(directory.directories?.length ?? 0);
+  await expect(browse.getByRole("link", { name: "日本企業支援窓口", exact: true })).toBeHidden();
+  await browse.getByText("すべての窓口を見る", { exact: true }).click();
   await expect(browse.getByRole("link", { name: "日本企業支援窓口", exact: true })).toBeVisible();
   await expect(browse.locator(".contact-list li")).toHaveCount(contactIds.size);
+  if (directory.directories?.length) {
+    await expect(officialLinks.first()).toBeVisible();
+    assert.deepEqual(await officialLinks.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      directory.directories.map(({ url }) => url));
+  }
 
   const qaUrl = new URL("/labs/qa.html", origin).href;
   await page.goto(new URL("/data.html", origin).href, { waitUntil: "domcontentloaded" });
