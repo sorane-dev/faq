@@ -1,6 +1,12 @@
 import type { SourceReference } from "./model.ts";
-import { escapeHtml } from "@sorane/core";
+import { escapeHtml, isSafeUrl } from "@sorane/core";
 import { contactsData, contactsHome, contactUrl, type Contact, type ContactChannel } from "./contacts.ts";
+
+function safeHrefAttr(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || !isSafeUrl(trimmed)) return "#";
+  return escapeHtml(trimmed);
+}
 
 const count = new Intl.NumberFormat("ja-JP");
 
@@ -14,7 +20,7 @@ export function contactBrowse(contacts: Contact[], officialDirectories: SourceRe
   const directories = officialDirectories.length ? `
       <p><strong>機関別の公式窓口一覧</strong></p>
       <ul class="items official-contact-list" aria-label="機関別の公式窓口一覧">${officialDirectories.map((source) =>
-        `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a></li>`).join("")}</ul>` : "";
+        `<li><a href="${safeHrefAttr(source.url)}">${escapeHtml(source.title)}</a></li>`).join("")}</ul>` : "";
   return `
     <details id="contacts" class="contact-browse">
       <summary>窓口一覧</summary>
@@ -29,7 +35,7 @@ function channelLink(channel: ContactChannel) {
   if (channel.kind === "phone") {
     return `<li><a href="tel:${escapeHtml(channel.number.replace("#", "%23"))}">${escapeHtml(channel.label)}</a></li>`;
   }
-  return `<li><a href="${escapeHtml(channel.url)}">${escapeHtml(channel.label)}</a></li>`;
+  return `<li><a href="${safeHrefAttr(channel.url)}">${escapeHtml(channel.label)}</a></li>`;
 }
 
 function readableField(value: string): string {
@@ -95,8 +101,8 @@ export function renderContacts(options: {
             <p>${escapeHtml(contact.originalLabel).replace(/\n/g, "<br>")}</p>
             <p>${escapeHtml(contact.originalText).replace(/\n/g, "<br>")}</p>
           </details>
-          <p><a href="${escapeHtml(source.url)}">出典　総務省 Govbot</a> · ${escapeHtml(contact.id)}
-            · <a href="${escapeHtml(source.license)}">利用条件</a></p>
+          <p><a href="${safeHrefAttr(source.url)}">出典　総務省 Govbot</a> · ${escapeHtml(contact.id)}
+            · <a href="${safeHrefAttr(source.license)}">利用条件</a></p>
         </section>
       </article>`);
   }
@@ -109,8 +115,8 @@ export function renderContacts(options: {
       <p>総務省 Govbot の${escapeHtml(source.date)}版から、窓口名、対象業務、受付時間、担当と連絡手段を整形しました。各レコードに原典のIDと本文を収録しています。</p>
       <ul class="items">
         <li><a href="${contactsData}">窓口データ（JSON）</a></li>
-        <li><a href="${escapeHtml(source.workbook)}">総務省の原本（Excel）</a></li>
-        <li><a href="${escapeHtml(source.url)}">総務省の配布ページ</a> · <a href="${escapeHtml(source.license)}">利用条件</a></li>
+        <li><a href="${safeHrefAttr(source.workbook)}">総務省の原本（Excel）</a></li>
+        <li><a href="${safeHrefAttr(source.url)}">総務省の配布ページ</a> · <a href="${safeHrefAttr(source.license)}">利用条件</a></li>
         <li><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></li>
       </ul>
     </article>`);

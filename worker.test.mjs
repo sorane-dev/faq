@@ -102,9 +102,62 @@ test("invalid, overlong, cross-origin, and rate-limited requests stay outside in
   assert.equal((await request({ query: "あ".repeat(1000) })).status, 400);
   assert.equal((await request({ query: "" })).status, 400);
   assert.equal((await request({ query, kind: "wrong" })).status, 400);
-  assert.equal((await request({ query }, {
+  const badOrigin = await request({ query }, {
     headers: { Origin: "https://other.example", "Content-Type": "application/json" },
+  });
+  assert.equal(badOrigin.status, 403);
+  assert.equal(badOrigin.headers.get("Strict-Transport-Security"), "max-age=63072000; includeSubDomains");
+  assert.equal(badOrigin.headers.get("Content-Security-Policy"), "default-src 'none'; frame-ancestors 'none'");
+  assert.equal(badOrigin.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin");
+  assert.equal((await request({ query }, {
+    headers: { "Sec-Fetch-Site": "cross-site", "Content-Type": "application/json" },
   })).status, 403);
   assert.equal((await request({ query })).status, 429);
   assert.deepEqual(calls, []);
+});
+
+test("rate limiter normalizes IPv6 /64 before parsing body and search results cap at 50", async () => {
+  const keys = [];
+  const manyRecords = Array.from({ length: 75 }, (_, i) => ({
+    id: `faq-${i}`,
+    url: `/faq-${i}.html`,
+    kind: "faq",
+    question: `児童手当の手続き ${i}`,
+    answer: "申請の手順を案内します。",
+  }));
+  const manyAssets = {
+    "/offline.json": { index: "/index.json", related: "/related.json" },
+    "/index.json": manyRecords,
+    "/related.json": buildRelatedIndex(manyRecords, normalize),
+  };
+  const worker = createWorker();
+  const env = {
+    ASSETS: {
+      async fetch(url) {
+        if (Object.hasOwn(manyAssets, url.pathname)) return Response.json(manyAssets[url.pathname]);
+        return new Response(null, { status: 404 });
+      },
+    },
+    SEARCH_LIMIT: {
+      async limit({ key }) {
+        keys.push(key);
+        return { success: true };
+      },
+    },
+  };
+  const send = (ip, body = JSON.stringify({ query: "児童手当" })) =>
+    worker.fetch(new Request("https://faq.sorane.dev/api/search", {
+      method: "POST",
+      body,
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+    }), env);
+
+  const r1 = await send("2001:db8:1:2::1");
+  assert.equal(r1.status, 200);
+  const data = await r1.json();
+  assert.equal(data.results.length, 50);
+
+  const r2 = await send("2001:0db8:0001:0002:ffff::9999");
+  assert.equal(r2.status, 200);
+  assert.deepEqual(keys, ["2001:db8:1:2::/64", "2001:db8:1:2::/64"]);
 });
