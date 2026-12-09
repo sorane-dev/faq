@@ -180,6 +180,16 @@ try {
     assert.ok(entries.some(({ sourceId }) => pensionSourceIds.has(sourceId)) ||
       registry.sources.some((source) => source.publisher === "日本年金機構" && source.questions?.length));
     assert.ok(registry.sources.some((source) => source.publisher === "裁判所" && source.status === "linked" && source.questions?.length));
+    const originalPledge = "jp-60b693984049f27dadaa-da97ee90f89c1a583895";
+    const labeledPledge = "jp-60b693984049f27dadaa-238ff6ed829832434085";
+    const pledges = entries.filter(({ id }) => id === originalPledge || id === labeledPledge);
+    if (pledges.length === 1) {
+      const [pledge] = pledges;
+      const alias = pledge.id === originalPledge ? labeledPledge : originalPledge;
+      const response = await page.request.get(new URL(`/${alias}.html`, origin).href, { maxRedirects: 0 });
+      assert.equal(response.status(), 301);
+      assert.equal(new URL(response.headers().location, origin).pathname, `/${pledge.id}.html`);
+    }
     const saved = sources.find(({ snapshotAt }) => snapshotAt);
     if (saved) {
       const { url } = entries.find(({ sourceId }) => sourceId === saved.id);
