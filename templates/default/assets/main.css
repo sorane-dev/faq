@@ -246,6 +246,16 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .faq-source-category .items { margin-block: .4rem; }
 .result-topic { display: block; color: var(--subtle); font-size: .85rem; }
 .result-kind { color: var(--ink); font-weight: 750; }
+.result-contact-links { display: flex; flex-wrap: wrap; gap: .15rem .85rem; }
+.items .result-contact-links a { font-size: inherit; overflow-wrap: anywhere; }
+.result-contact-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .1rem .6rem;
+  margin: .3rem 0 0;
+}
+.result-contact-details dt { font-weight: 650; }
+.result-contact-details dd { margin: 0; overflow-wrap: anywhere; }
 .contact-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -253,6 +263,7 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 }
 .contact-browse summary { cursor: pointer; color: var(--accent); font-weight: 700; }
 .contact-browse summary:focus-visible { outline: 3px solid #a35612; outline-offset: 3px; }
+.contact-browse { margin-top: 1.25rem; }
 .breadcrumb { margin-block: 1.5rem .65rem; color: var(--subtle); font-size: .94rem; }
 .topic-page h1, .faq-header h1, .dataset-header h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
 .faq-page, .dataset-page, .topic-page { margin-block: 2.5rem; }

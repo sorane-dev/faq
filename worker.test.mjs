@@ -12,15 +12,19 @@ const faq = {
   sourceUrl: "https://www.soumu.go.jp/", sourceRole: "distribution", sourcePublisher: "総務省",
   agency: "こども家庭庁", agencyUrl: "https://www.cfa.go.jp/",
 };
-const contact = {
+const directory = {
   id: "directory-1", url: "https://example.go.jp/contact", kind: "directory",
   question: "児童手当の窓口一覧", answer: "申請の連絡先を掲載しています。",
 };
-const records = [faq, contact];
+const office = {
+  id: "contact-1", url: "/contacts/contact-1.html", kind: "contact",
+  question: "児童手当の相談窓口", answer: "申請についてのお問い合わせ。",
+  contact: { hours: "平日9:00～17:00", channels: [{ kind: "phone", number: "0312345678", label: "03-1234-5678" }] },
+};
+const records = [faq, directory, office];
 const axis = Float32Array.from({ length: dimensions }, (_, i) => Number(i === 0));
 const vectors = new Float32Array(records.length * dimensions);
-vectors.set(axis, 0);
-vectors.set(axis, dimensions);
+for (const [order] of records.entries()) vectors.set(axis, order * dimensions);
 const assets = {
   "/offline.json": { index: "/index.json", related: "/related.json", vectors: "/index.f32" },
   "/index.json": records,
@@ -70,13 +74,15 @@ test("exact IDs retain record provenance and avoid inference", async () => {
   assert.deepEqual(calls, []);
 });
 
-test("semantic search reranks only official records and honours the window filter", async () => {
+test("semantic search includes contact details and official directories in the contact filter", async () => {
   const { request, calls } = fixture();
   const response = await request({ query, kind: "contact" });
   const result = await response.json();
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal(result.retrieval, "semantic");
-  assert.deepEqual(result.results.map(({ url, related }) => [url, related]), [[contact.url, true]]);
+  assert.deepEqual(new Set(result.results.map(({ url }) => url)), new Set([office.url, directory.url]));
+  assert.ok(result.results.every(({ related }) => related));
+  assert.deepEqual(result.results.find(({ url }) => url === office.url).contact, office.contact);
   assert.deepEqual(calls, [embeddingModel, rerankerModel]);
 });
 

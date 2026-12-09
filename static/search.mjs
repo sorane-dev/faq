@@ -107,6 +107,40 @@ export async function searchWithRelated(index, text, kind, loadRelated) {
   return distinctRecords([...matches, ...related]).slice(0, 50);
 }
 
+function contactDetails(contact) {
+  const content = document.createDocumentFragment();
+  const channels = document.createElement("p");
+  channels.className = "result-contact-links";
+  for (const channel of contact.channels ?? []) {
+    const phone = channel.kind === "phone";
+    const url = phone
+      ? URL.parse(`tel:${channel.number.replace("#", "%23")}`)
+      : URL.parse(channel.url);
+    if (!url || url.username || url.password || (!phone && !["http:", "https:"].includes(url.protocol))) continue;
+    const link = document.createElement("a");
+    link.href = url.href;
+    link.textContent = channel.label;
+    channels.append(link);
+  }
+  if (channels.childElementCount) content.append(channels);
+
+  const fields = document.createElement("dl");
+  fields.className = "result-contact-details";
+  for (const [label, value] of [
+    ["電話・連絡方法", contact.phone], ["受付時間", contact.hours], ["所在地", contact.address],
+    ["メール", contact.email], ["FAX", contact.fax],
+  ]) {
+    if (!value) continue;
+    const name = document.createElement("dt");
+    name.textContent = label;
+    const text = document.createElement("dd");
+    text.textContent = value;
+    fields.append(name, text);
+  }
+  if (fields.childElementCount) content.append(fields);
+  return content;
+}
+
 function mountSearch(form) {
   const query = form.querySelector("#query");
   const results = document.querySelector("#search-results");
@@ -144,6 +178,7 @@ function mountSearch(form) {
       const snippet = document.createElement("p");
       snippet.textContent = record.answer.length > 150 ? record.answer.slice(0, 150) + "…" : record.answer;
       item.append(label, link, snippet);
+      if (record.contact) item.append(contactDetails(record.contact));
       fragment.append(item);
     }
     hits.append(fragment);
@@ -290,7 +325,7 @@ function mountSearch(form) {
     hits.children[firstNewIndex]?.querySelector("a").focus();
   });
   registerSearchTool({
-    description: "Search Japanese government FAQs, contact offices and official guides. Returns the page's results with source URLs and excerpts. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. An official-referral answerStatus directs you to answerReferralUrl for the authoritative guidance. Verify that related matches cover the question before using them to answer.",
+    description: "Search Japanese government FAQs, contact offices and official guides. Returns results with source URLs and excerpts, plus published contact channels and hours when available. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. An official-referral answerStatus directs you to answerReferralUrl for the authoritative guidance. Verify that related matches cover the question before using them to answer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -333,6 +368,7 @@ function mountSearch(form) {
         results: found.matches.slice(0, limit).map((result) => ({
           kind: result.kind, title: result.question, detail: result.detail,
           text: result.answer.slice(0, 1800), url: new URL(result.url, document.baseURI).href,
+          ...(result.contact ? { contact: result.contact } : {}),
           ...(result.related ? { match: "related" } : {}),
           ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
           ...(result.sourceRole ? { sourceRole: result.sourceRole, sourcePublisher: result.sourcePublisher } : {}),
