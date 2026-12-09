@@ -646,10 +646,18 @@ write(join(dist, "offline.json"), JSON.stringify({
 }));
 
 html("404.html", "ページが見つかりません", '<h1>ページが見つかりません</h1><p><a href="/">公開FAQを探す</a></p>');
+// The immigration FAQ adds a Word file label to the same question on some source snapshots.
+const sswPledgeIds = [
+  "jp-60b693984049f27dadaa-da97ee90f89c1a583895",
+  "jp-60b693984049f27dadaa-238ff6ed829832434085",
+];
+const sswPledgeTarget = sswPledgeIds.find((id) => ids.has(id));
+const sswPledgeAlias = sswPledgeIds.find((id) => !ids.has(id));
 write(join(dist, "_redirects"), [
   "/ /index.html 200",
   "/sources/index.html /data.html#sources 301",
   "/sources/faq.html /data.html#sources 301",
+  ...(sswPledgeTarget && sswPledgeAlias ? [`/${sswPledgeAlias}.html /${sswPledgeTarget}.html 301`] : []),
   ...(contacts.length ? [
     `/contacts ${contactsHome} 301`,
     `/contacts/ ${contactsHome} 301`,
