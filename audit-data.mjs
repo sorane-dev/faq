@@ -12,7 +12,9 @@ if (!data.checkedAt || data.checkedAt !== contacts.checkedAt || !data.entries.le
 }
 const account = process.env.CLOUDFLARE_ACCOUNT_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN;
-if (!account || !token) throw new Error("Cloudflare Workers AI credentials are required");
+if (!account || !/^[0-9a-f]{32}$/.test(account) || !token) {
+  throw new Error("Valid Cloudflare Workers AI credentials are required");
+}
 const model = "@cf/google/gemma-4-26b-a4b-it";
 const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`;
 const today = new Intl.DateTimeFormat("sv-SE", {
@@ -62,6 +64,7 @@ async function scan(batch) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(endpoint, {
       method: "POST",
+      redirect: "error",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         messages, temperature: 0, max_tokens: 2400,

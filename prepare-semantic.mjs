@@ -7,7 +7,9 @@ const { index, vectors } = JSON.parse(await readFile(new URL("offline.json", roo
 const records = JSON.parse(await readFile(new URL(index.slice(1), root), "utf8"));
 const account = process.env.CLOUDFLARE_ACCOUNT_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN;
-if (!account || !token) throw new Error("Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN for embedding");
+if (!account || !/^[0-9a-f]{32}$/.test(account) || !token) {
+  throw new Error("Set valid CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN for embedding");
+}
 const modelUrl = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${embeddingModel}`;
 const output = new Float32Array(records.length * dimensions);
 const batchSize = 64;
@@ -18,6 +20,7 @@ async function embed(input) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(modelUrl, {
       method: "POST",
+      redirect: "error",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ input, dimensions, encoding_format: "base64" }),
       signal: AbortSignal.timeout(45_000),

@@ -109,9 +109,25 @@ async function selectAnswer(model, question, candidates, signal) {
   }
 }
 
+function safeHref(raw) {
+  if (typeof raw !== "string") return "#";
+  const trimmed = raw.trim();
+  if (/[\x00-\x1f\x7f]/.test(trimmed) || trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.startsWith("\\")) {
+    return "#";
+  }
+  if (trimmed.startsWith("/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
+  } catch {
+    return "#";
+  }
+}
+
 function resultLink(record) {
   const link = document.createElement("a");
-  link.href = record.kind === "faq" ? record.url + "#answer" : record.url;
+  const base = safeHref(record.url);
+  link.href = record.kind === "faq" && base !== "#" ? base + "#answer" : base;
   link.textContent = record.question;
   return link;
 }

@@ -1,5 +1,11 @@
-import { escapeHtml } from "@sorane/core";
+import { escapeHtml, isSafeUrl } from "@sorane/core";
 import { govbotSource, type FaqSource } from "./model.ts";
+
+function safeHrefAttr(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || !isSafeUrl(trimmed)) return "#";
+  return escapeHtml(trimmed);
+}
 
 const count = new Intl.NumberFormat("ja-JP");
 const etaxBase = "https://www.e-tax.nta.go.jp/toiawase/";
@@ -19,7 +25,7 @@ const etaxCategories = [
 const otherEtax = { title: "その他のe-Tax FAQ", index: "yokuaru.htm", folders: [] };
 
 function sourceLink(source: FaqSource) {
-  return `<a class="faq-source-link" href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>`;
+  return `<a class="faq-source-link" href="${safeHrefAttr(source.url)}">${escapeHtml(source.title)}</a>`;
 }
 
 export function renderSourceList(sources: FaqSource[], counts: ReadonlyMap<string, number>) {
@@ -35,7 +41,7 @@ export function renderSourceList(sources: FaqSource[], counts: ReadonlyMap<strin
     return `<li><details id="faq-sources-etax">
       <summary>国税庁 › e-Taxのよくある質問（${total(etax)}問）</summary>
       <p><a href="${etaxBase}yokuaru.htm">e-Tax公式のFAQ目次</a>${[...licenses].map((license) =>
-        ` · <a href="${escapeHtml(license)}">利用条件</a>`).join("")}</p>
+        ` · <a href="${safeHrefAttr(license)}">利用条件</a>`).join("")}</p>
       ${[...etaxCategories, otherEtax].map((category) => {
         const list = categories.get(category);
         if (!list) return "";
@@ -43,7 +49,7 @@ export function renderSourceList(sources: FaqSource[], counts: ReadonlyMap<strin
           <summary>${category.title}（${total(list)}問）</summary>
           <p><a href="${etaxBase}${category.index}">公式目次</a></p>
           <ul class="items">${list.map((source) => `<li>${sourceLink(source)}${source.catalogUrl
-            ? ` · <a href="${escapeHtml(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</li>`).join("")}</ul>
+            ? ` · <a href="${safeHrefAttr(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</li>`).join("")}</ul>
         </details>`;
       }).join("")}
     </details></li>`;
@@ -54,7 +60,7 @@ export function renderSourceList(sources: FaqSource[], counts: ReadonlyMap<strin
     if (source.url.startsWith(etaxBase)) return "";
     return `<li>${sourceLink(source)}
       <p>${source.id === govbotSource.id ? "配布元 " : ""}${escapeHtml(source.publisher)} · ${count.format(counts.get(source.id) ?? 0)}件
-      · <a href="${escapeHtml(source.license)}">利用条件</a>${source.catalogUrl
-        ? ` · <a href="${escapeHtml(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</p></li>`;
+      · <a href="${safeHrefAttr(source.license)}">利用条件</a>${source.catalogUrl
+        ? ` · <a href="${safeHrefAttr(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</p></li>`;
   }).join("\n");
 }

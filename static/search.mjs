@@ -95,12 +95,12 @@ export async function searchWithRelated(index, text, kind, loadRelated) {
   const matches = searchEntries(index, text).filter(acceptsKind);
   const query = normalize(text);
   if (matches.length >= 5 || matches.some(({ normalizedId, questionKey }) =>
-    normalizedId === query || questionKey === query)) return matches;
+    normalizedId === query || questionKey === query)) return matches.slice(0, 50);
 
   const words = relatedTerms(text, normalize);
-  if (words.terms.size < 2 && !words.expansion.size) return matches;
+  if (words.terms.size < 2 && !words.expansion.size) return matches.slice(0, 50);
   const postings = await loadRelated();
-  if (!postings) return matches;
+  if (!postings) return matches.slice(0, 50);
   const related = rankRelated(postings, index.length, words)
     .map((order) => index[order]).filter(acceptsKind)
     .map((record) => ({ ...record, related: true }));
@@ -141,6 +141,21 @@ function contactDetails(contact) {
   return content;
 }
 
+function safeHref(raw) {
+  if (typeof raw !== "string") return "#";
+  const trimmed = raw.trim();
+  if (/[\x00-\x1f\x7f]/.test(trimmed) || trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.startsWith("\\")) {
+    return "#";
+  }
+  if (trimmed.startsWith("/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
+  } catch {
+    return "#";
+  }
+}
+
 function mountSearch(form) {
   const query = form.querySelector("#query");
   const results = document.querySelector("#search-results");
@@ -173,7 +188,7 @@ function mountSearch(form) {
       if (record.related) label.append(" · 関連候補");
       if (record.detail) label.append(" · " + record.detail);
       const link = document.createElement("a");
-      link.href = record.url;
+      link.href = safeHref(record.url);
       link.textContent = record.question;
       const snippet = document.createElement("p");
       snippet.textContent = record.answer.length > 150 ? record.answer.slice(0, 150) + "…" : record.answer;

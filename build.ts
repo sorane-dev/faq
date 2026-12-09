@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { buildPage, escapeHtml, mergeConfig, runBuild } from "@sorane/core";
+import { buildPage, escapeHtml, isSafeUrl, mergeConfig, runBuild } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
 import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
@@ -176,6 +176,12 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
   write(join(dist, path), page.replace('href="/assets/main.css"', `href="/assets/main.css?v=${themeVersion}"`));
 }
 
+function safeHrefAttr(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || !isSafeUrl(trimmed)) return "#";
+  return escapeHtml(trimmed);
+}
+
 const collectedReferences = collection?.references ?? [];
 const referenceUrls = new Set(collectedReferences.map(({ url }) => url));
 const references = [...collectedReferences, ...govbotAdditionalGuides.filter(({ url }) => !referenceUrls.has(url))];
@@ -192,7 +198,7 @@ const candidateCatalogue = references.length ? `
   <p><a href="/data/faq-sources-current.json">収集対象一覧（JSON）</a></p>
   ${[...linkedSources].sort(([a], [b]) => a.localeCompare(b, "ja")).map(([publisher, list]) => `<details>
     <summary>${escapeHtml(publisher)}（${countFormat.format(list.length)}件）</summary>
-    <ul class="items">${list.map((source) => `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
+    <ul class="items">${list.map((source) => `<li><a href="${safeHrefAttr(source.url)}">${escapeHtml(source.title)}</a>
       <small>${referenceLabels[source.kind]} · ${source.snapshotAt ? "前回取得時の回答を収録" : source.status === "collected" ? "回答本文を収録"
         : source.status === "unavailable" ? "取得を確認できず" : "公式サイトへ案内"}</small></li>`).join("")}</ul>
   </details>`).join("")}
@@ -595,7 +601,7 @@ html("data.html", "FAQデータ", `
   <p class="summary-count">${topics.size}分野・${entryCount}件${checkedLabel ? ` <span>／</span> ${checkedLabel}確認` : ""}</p>
   <p>${escapeHtml(sourceSummary)}</p>
   <h2>ダウンロード</h2>
-  <ul class="items">${distributions.map((dist) => `<li><a href="${escapeHtml(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
+  <ul class="items">${distributions.map((dist) => `<li><a href="${safeHrefAttr(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
   <p>CSV・JSONには分野、問い、回答、回答ページURLと原典のURLを収録しています。OKFC（SQLite）は分野別です。</p>
   ${contacts.length ? '<p>窓口の名称、連絡手段、受付時間などは<a href="/contact-data.html">窓口データ</a>で配布しています。</p>' : ""}
   <h2 id="breakdown">分野別の内訳</h2>
