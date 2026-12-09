@@ -18,6 +18,9 @@ try {
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
   assert.deepEqual(manifest.icons.map(({ sizes }) => sizes), ["192x192", "512x512"]);
+  const iconLink = page.locator('link[rel="icon"]');
+  assert.equal((await page.request.get(new URL(await iconLink.getAttribute("href"), origin).href)).status(), 200);
+  assert.equal((await page.request.get(new URL("/favicon.ico", origin).href)).status(), 200);
   await expect(page.locator("#offline-settings [role=status]")).toContainText("端末に保存できます");
   assert.equal(await page.evaluate(() => caches.match("/data/offline-active").then(Boolean)), false);
 
