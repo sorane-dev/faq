@@ -168,6 +168,7 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     rootPrefix: "/",
     lang: "ja",
     pageKind: "website",
+    faviconUrl: site.favicon,
     headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a>${
       collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
@@ -534,6 +535,7 @@ const icons = [192, 512].map((size) => {
   copyFileSync(join(cwd, src), join(dist, src));
   return { src, sizes: `${size}x${size}`, type: "image/png" };
 });
+copyFileSync(join(cwd, "static", "favicon.ico"), join(dist, "favicon.ico"));
 write(join(dist, "manifest.webmanifest"), JSON.stringify({
   id: "/", start_url: "/", scope: "/", display: "standalone", lang: "ja",
   name: site.title, short_name: "行政FAQ", background_color: "#ffffff", theme_color: "#174755", icons,
@@ -652,7 +654,7 @@ const pack = {
   vectors: `/data/vectors-${indexHash}-${modelKey}.f32`,
   assets: [
     searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
-    `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", ...icons.map(({ src }) => src),
+    `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };
 write(join(dist, "offline.json"), JSON.stringify({

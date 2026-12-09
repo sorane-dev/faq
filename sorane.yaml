@@ -3,6 +3,7 @@ site:
   description: 公開されている行政のよくある質問を、用件と分野から探せます。
   base_url: https://faq.sorane.dev
   lang: ja
+  favicon: /static/faq-icon-192.png
   open_data:
     dcat_catalog: true
 
