@@ -32,6 +32,14 @@ node faq/check-pwa.mjs http://localhost:4187
 
 府省庁・独立行政法人・裁判所や個別の行政サービスの収集候補は `candidate-sources.jsonl` に管理します。各回、HTMLのFAQ本文と確認待ちのページを取得し、年金・マイナポータル・e-Taxの目次から新しい個別ページも探索します。本文の整形・公開に使う利用条件は `candidates.ts` のURL範囲に対応しています。範囲外の候補や解説記事、PDFには原典へのリンクを掲載します。全候補URLと本文の収録状況は [収集対象一覧（JSON）](https://faq.sorane.dev/data/faq-sources-current.json) から取得できます。
 
+公正取引委員会の3資料は、`robots.txt` がHTTP 403で取得できない回に `source-snapshots/jftc.json` の取得済み本文を収録します。検索結果と回答ページに保存版の取得日を表示し、配布JSONの出典には `snapshotAt` を付けます。保存版は公正取引委員会の公式FAQから抽出・整形したものです。 [公正取引委員会の利用条件](https://www.jftc.go.jp/kiyaku/index.html)
+
+## FAQデータの点検
+
+`node faq/audit-data.mjs faq/dist/data` は、生成済みの公開FAQと窓口データをWorkers AIで点検します。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を使い、候補と今回のAPI使用量を `faq/.sorane/data-audit/` に書きます。参照したIDと原文の引用を記録し、同じ入力の完了済みバッチは再利用します。
+
+質問と無関係な回答や数値の不整合を原典で確認した場合は、掲載ページに注記と所管機関の案内を出します。該当レコードは現行JSON・検索API・WebMCPで `answerStatus: "official-referral"` と、案内先の `answerReferralUrl` を持ちます。配布元や出典URLと元の質問IDも収録します。Govbotの元の回答は版別データで確認できます。
+
 ## ブラウザーのAIアシスタント
 
 WebMCPを有効にしたブラウザーでは、トップページを開くと `search_site` が利用できます。FAQ、窓口、公式案内を検索し、画面にも同じ検索結果を表示します。結果には原典URLが含まれ、関連候補には `match: "related"` が付きます。公式リンク型の項目は原典へ遷移します。実装は空音の検索ツール登録と共通です。プレビュー版のChromeで試す場合は [ChromeのWebMCP案内](https://developer.chrome.com/docs/ai/webmcp) を参照してください。
@@ -54,7 +62,7 @@ Govbotの原本で「種苗法」に誤分類された質問は、公式案内�
 
 ## 定期更新
 
-GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node faq/prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
+GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node faq/prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。公開前に、前回20件以上収録し、引き続き対象となる資料で収録件数が半数未満に落ちていないか、原典URLごとと掲載機関ごとに確認します。該当する場合は公開を保留し、原典の移転・掲載終了・取得失敗を確認します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
 
 ## 国税庁FAQのSQLiteデータベース
 

@@ -8,6 +8,7 @@ import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
 import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govbot.ts";
+import { reviewAnswer } from "./reviewed-answers.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { renderSourceList } from "./source-list.ts";
@@ -40,7 +41,7 @@ const contacts = govbotEntries.flatMap((entry) => {
   return contact ? [contact] : [];
 });
 const contactIds = new Set(contacts.map(({ id }) => id));
-const entries = [...govbotEntries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []];
+const entries = [...govbotEntries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []].map(reviewAnswer);
 const sourcesById = new Map([govbotSource, ...collection?.sources ?? []].map((source) => [source.id, source]));
 const countsBySource = new Map<string, number>();
 const ids = new Set<string>();
@@ -113,17 +114,18 @@ function markdownText(text: string): string {
   return text.replace(/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/g, "\\$&");
 }
 
+const answerLink = /<([^<>]+?),\s*(https?:\/\/[^<>\s]+)>/gi;
+
 function answerMarkdown(answer: string): string {
-  const links = /<([^<>\n]+),\s*(https?:\/\/[^<>\s]+)>/gi;
   let text = "";
   let offset = 0;
-  for (const match of answer.matchAll(links)) {
+  for (const match of answer.matchAll(answerLink)) {
     const url = URL.parse(match[2]);
     text += markdownText(answer.slice(offset, match.index));
     if (!url || url.username || url.password) {
       text += markdownText(match[1]);
     } else {
-      text += `[${markdownText(match[1].trim())}](<${url.href}>)`;
+      text += `[${markdownText(match[1].replace(/\s+/g, " ").trim())}](<${url.href}>)`;
     }
     offset = match.index + match[0].length;
   }
@@ -135,7 +137,7 @@ function answerMarkdown(answer: string): string {
 }
 
 function answerText(answer: string): string {
-  return answer.replace(/<([^<>\n]+),\s*https?:\/\/[^<>\s]+>/gi, "$1").replace(/\s+/g, " ").trim();
+  return answer.replace(answerLink, "$1").replace(/\s+/g, " ").trim();
 }
 
 function doc(metadata: Record<string, unknown>, body: string): string {
@@ -191,7 +193,7 @@ const candidateCatalogue = references.length ? `
   ${[...linkedSources].sort(([a], [b]) => a.localeCompare(b, "ja")).map(([publisher, list]) => `<details>
     <summary>${escapeHtml(publisher)}（${countFormat.format(list.length)}件）</summary>
     <ul class="items">${list.map((source) => `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
-      <small>${referenceLabels[source.kind]} · ${source.status === "collected" ? "回答本文を収録"
+      <small>${referenceLabels[source.kind]} · ${source.snapshotAt ? "前回取得時の回答を収録" : source.status === "collected" ? "回答本文を収録"
         : source.status === "unavailable" ? "取得を確認できず" : "公式サイトへ案内"}</small></li>`).join("")}</ul>
   </details>`).join("")}
 </section>` : "";
@@ -215,9 +217,10 @@ const govbotRoot = `/data/faq-${snapshot.date}`;
 const dataRoot = "/data/faq-current";
 const dateLabel = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "UTC" }).format(new Date(snapshot.date));
 const entryCount = countFormat.format(entries.length);
-const checkedLabel = collection && new Intl.DateTimeFormat("ja-JP", {
+const checkedDate = new Intl.DateTimeFormat("ja-JP", {
   dateStyle: "long", timeZone: "Asia/Tokyo",
-}).format(new Date(collection.checkedAt));
+});
+const checkedLabel = collection && checkedDate.format(new Date(collection.checkedAt));
 const sourceLabel = `総務省 Govbot FAQ（${dateLabel}時点）`;
 const sourceTerms = govbotSource.license;
 const sourceSummary = collection
@@ -237,6 +240,8 @@ for (const entry of entries) {
   const question = entry.question.replace(/\s+/g, " ");
   const { sourceId, sourceRole, sourceUrl: originUrl, originalId, agency, agencyUrl } = provenance(entry);
   const source = sourcesById.get(sourceId)!;
+  const sourceDate = source.snapshotAt ? ` · ${checkedDate.format(new Date(source.snapshotAt))}取得の保存版` :
+    entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : "";
   const originLabel = sourceRole === "distribution" ? sourceLabel : `${source.publisher}「${source.title}」`;
   const next = agency && agencyUrl ? [`${agency}の公式案内を確認する`, agencyUrl]
     : sourceRole === "original" ? ["公式の回答を確認する", originUrl]
@@ -253,7 +258,7 @@ for (const entry of entries) {
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
     "- [すべてのFAQを探す](/)",
     ...(agency ? [`**制度の案内機関** ${agency}`] : []),
-    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : ""}
+    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${sourceDate}
 
 掲載内容は閲覧用に整形しています。図表や最新の情報は公式ページをご確認ください。`,
   ].join("\n\n").replace(/\n\n- \[/g, "\n- [");
@@ -343,16 +348,18 @@ publishRows(govbotRoot, govbotEntries, false);
 publishRows(dataRoot, entries, true);
 
 const faqIndex = entries.map((entry) => {
-  const { sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl } = provenance(entry);
+  const { sourceId, sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl } = provenance(entry);
   const attribution = sourceRole === "distribution" ? `${sourcePublisher} Govbot（配布元）` : sourcePublisher;
+  const snapshotAt = sourcesById.get(sourceId)?.snapshotAt;
   return {
     id: entry.id,
     kind: "faq",
     url: entryUrl(entry),
     question: entry.question.replace(/\s+/g, " "),
     answer: answerText(entry.answer),
-    detail: [entry.topic, agency, attribution].filter(Boolean).join(" · "),
+    detail: [entry.topic, agency, attribution, snapshotAt && `${checkedDate.format(new Date(snapshotAt))}取得の保存版`].filter(Boolean).join(" · "),
     sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl,
+    answerStatus: entry.answerStatus, answerReferralUrl: entry.answerReferralUrl,
   };
 });
 const contactIndex = contacts.map((contact) => ({

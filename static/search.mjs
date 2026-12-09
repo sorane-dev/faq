@@ -62,17 +62,28 @@ export function searchEntries(index, rawQuery) {
     }
   }
   results.sort((a, b) => b.score - a.score || a.record.order - b.record.order);
-  return distinctRecords(results.map(({ record }) => record));
+  return distinctRecords(results.map(({ record }) => record), query);
 }
 
-export function distinctRecords(records) {
-  const seen = new Set();
-  return records.filter((record) => {
-    const key = [record.kind, record.question, record.answer].join("\0");
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+export function distinctRecords(records, exactId) {
+  const positions = new Map();
+  const distinct = [];
+  for (const record of records) {
+    const key = [record.kind, record.question, record.answer]
+      .map((value) => value.normalize("NFKC").replace(/\s+/g, " ").trim()).join("\0");
+    const position = positions.get(key);
+    if (position === undefined) {
+      positions.set(key, distinct.length);
+      distinct.push(record);
+      continue;
+    }
+    const earlier = distinct[position];
+    if (record.kind === "faq" && record.sourceRole === "original" && earlier.sourceRole === "distribution" &&
+        (!exactId || earlier.normalizedId !== exactId) && (!record.related || earlier.related)) {
+      distinct[position] = record;
+    }
+  }
+  return distinct;
 }
 
 export function matchesKind(record, kind) {
@@ -279,7 +290,7 @@ function mountSearch(form) {
     hits.children[firstNewIndex]?.querySelector("a").focus();
   });
   registerSearchTool({
-    description: "Search Japanese government FAQs, contact offices and official guides. Returns the page's results with source URLs and excerpts. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. Verify that related matches cover the question before using them to answer.",
+    description: "Search Japanese government FAQs, contact offices and official guides. Returns the page's results with source URLs and excerpts. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. An official-referral answerStatus directs you to answerReferralUrl for the authoritative guidance. Verify that related matches cover the question before using them to answer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -326,6 +337,7 @@ function mountSearch(form) {
           ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
           ...(result.sourceRole ? { sourceRole: result.sourceRole, sourcePublisher: result.sourcePublisher } : {}),
           ...(result.agency ? { agency: result.agency, agencyUrl: result.agencyUrl } : {}),
+          ...(result.answerStatus ? { answerStatus: result.answerStatus, answerReferralUrl: result.answerReferralUrl } : {}),
         })),
       };
     },

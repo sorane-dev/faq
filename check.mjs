@@ -176,8 +176,18 @@ try {
     await catalogue.goto(new URL("/data.html", origin).href);
     assert.equal(await catalogue.locator("#source-candidates ul > li > a").count(), registry.sources.length);
     await catalogue.close();
-    assert.ok(registry.sources.some((source) => source.publisher === "日本年金機構" && source.questions?.length));
+    const pensionSourceIds = new Set(sources.filter(({ publisher }) => publisher === "日本年金機構").map(({ id }) => id));
+    assert.ok(entries.some(({ sourceId }) => pensionSourceIds.has(sourceId)) ||
+      registry.sources.some((source) => source.publisher === "日本年金機構" && source.questions?.length));
     assert.ok(registry.sources.some((source) => source.publisher === "裁判所" && source.status === "linked" && source.questions?.length));
+    const saved = sources.find(({ snapshotAt }) => snapshotAt);
+    if (saved) {
+      const { url } = entries.find(({ sourceId }) => sourceId === saved.id);
+      const stored = await browser.newPage();
+      await stored.goto(new URL(new URL(url).pathname, origin).href);
+      await expect(stored.getByText(/取得の保存版/)).toBeVisible();
+      await stored.close();
+    }
     assert.ok(sources.some((source) => source.url.startsWith("https://shinsei.e-gov.go.jp/")));
     assert.ok(entries.some((entry) => entry.topic === "電子申請" && entry.answer.length > 12));
     assert.ok(directory.directories.some(({ url }) => url === "https://houmukyoku.moj.go.jp/homu/static/kankatsu.html"));
@@ -282,6 +292,13 @@ try {
     const humanUrls = await page.locator("#hits a").evaluateAll((links) => links.map(({ href }) => href));
     const result = await invoke({ query: "ねんきんダイヤル", limit: 8 });
     assert.deepEqual(result.results.map(({ url }) => url), humanUrls.slice(0, 8));
+    const reviewed = entries.find(({ answerStatus }) => answerStatus === "official-referral");
+    if (reviewed) {
+      const { results: [answer] } = await invoke({ query: reviewed.id });
+      assert.equal(answer.answerStatus, reviewed.answerStatus);
+      assert.equal(answer.answerReferralUrl, reviewed.answerReferralUrl);
+      assert.equal(answer.sourceUrl, reviewed.sourceUrl);
+    }
     assert.ok(result.results.some(({ kind }) => kind === "faq"));
     assert.ok(result.results.some(({ kind }) => kind === "contact"));
     assert.ok(result.results.every(({ sourceUrl }) => new URL(sourceUrl).hostname.endsWith(".go.jp")));

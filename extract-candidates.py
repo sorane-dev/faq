@@ -74,11 +74,11 @@ def render_text(element, base=None):
 def clean_lines(value):
     return "\n".join(line for raw in value.splitlines() if (line := clean(raw)))
 
-def node_text(node):
-    return clean_lines(render_text(node))
+def node_text(node, base=None):
+    return clean_lines(render_text(node, base))
 
-def group_text(nodes):
-    return "\n".join(text for node in nodes if (text := node_text(node)))
+def group_text(nodes, base=None):
+    return "\n".join(text for node in nodes if (text := node_text(node, base)))
 
 def anchor(node):
     if node is None:
@@ -98,9 +98,10 @@ def item(q, a, kind, fragment=None):
         return None
     lines[0] = A.sub("", normalized(lines[0])).strip()
     answer = "\n".join(lines).strip()
+    plain_answer = re.sub(r"<([^<>]+?),\s*https?://[^<>\s]+>", r"\1", answer)
     if (len(question) < 5 or len(question) > 320 or len(answer) < 12 or len(answer) > 18000
         or "�" in question or answer.count("�") > 1 or END.match(question) or question == answer
-        or (len(answer) < 100 and JUST_LINK.match(normalized(answer)))):
+        or (len(plain_answer) < 100 and JUST_LINK.match(normalized(plain_answer)))):
         return None
     return {"question": question, "answer": answer, "method": kind, "anchor": fragment}
 
@@ -114,7 +115,7 @@ def siblings(node, level):
             break
         yield sibling
 
-def schema(doc):
+def schema(doc, url):
     def walk(value):
         if isinstance(value, dict):
             if value.get("@type") == "FAQPage":
@@ -127,7 +128,7 @@ def schema(doc):
                     a = a.get("text") if isinstance(a, dict) else None
                     if isinstance(q, str) and isinstance(a, str):
                         try:
-                            yield item(entities.unescape(q), node_text(html.fromstring(a)), "schema.org FAQPage")
+                            yield item(entities.unescape(q), node_text(html.fromstring(a), url), "schema.org FAQPage")
                         except (ValueError, TypeError, etree.ParserError):
                             pass
             elif "@graph" in value:
@@ -180,33 +181,33 @@ def special(doc, url):
                     content.append(sibling)
                 elif content:
                     break
-            yield item(label(titles[0]), group_text(content), "年金機構の質問ページ")
+            yield item(label(titles[0]), group_text(content, url), "年金機構の質問ページ")
     if host == "faq.myna.go.jp" and "/faq/show/" in url:
         titles = with_class(doc, "faq_qstCont_ttl")
         answers = with_class(doc, "faq_ans_col")
         if titles and answers:
-            yield item(label(titles[0]), node_text(answers[0]), "マイナポータルの質問ページ")
+            yield item(label(titles[0]), node_text(answers[0], url), "マイナポータルの質問ページ")
     if host == "shinsei.e-gov.go.jp":
         for answer in with_class(doc, "egovui-sg-mod-accordion-answer"):
             block = answer.getparent().getparent()
             question = with_class(block, "egovui-sg-mod-accordion-ttl-text")
             if len(question) == 1:
-                yield item(label(question[0]), node_text(answer), "e-GovのQ&Aアコーディオン", anchor(block))
+                yield item(label(question[0]), node_text(answer, url), "e-GovのQ&Aアコーディオン", anchor(block))
     if host == "www.hellowork.mhlw.go.jp":
         for table in with_class(doc, "faq"):
             rows = table.xpath("./tbody/tr|./tr")
             if len(rows) == 2 and Q.match(normalized(label(rows[0]))) and A.match(normalized(label(rows[1]))):
-                yield item(label(rows[0]), node_text(rows[1]), "ハローワークのQ&A表", anchor(table.getparent()))
+                yield item(label(rows[0]), node_text(rows[1], url), "ハローワークのQ&A表", anchor(table.getparent()))
     if host == "www.e-tax.nta.go.jp":
         for question in with_class(doc, "m_bg_gry_cnts"):
             answer = question.getnext()
             if answer is not None and "m_bdr_blk" in (answer.get("class") or "").split():
-                yield item(label(question), node_text(answer), "e-Taxの質問ページ")
+                yield item(label(question), node_text(answer, url), "e-Taxの質問ページ")
     if host == "www.moj.go.jp":
         for box in with_class(doc, "qa_box"):
             terms = box.xpath('./dl[dt]/dd')
             if len(terms) >= 2:
-                yield item(label(terms[0]), group_text(terms[1:]), "入管庁のQ&Aブロック", anchor(box))
+                yield item(label(terms[0]), group_text(terms[1:], url), "入管庁のQ&Aブロック", anchor(box))
         for link in doc.xpath('//dl[dt and dd/a[@href]]'):
             term = link.find("dt")
             if not MARK_Q.match(normalized(label(term))):
@@ -228,13 +229,13 @@ def special(doc, url):
                 possible = pairs[-1]
                 answer_term = possible.getprevious()
                 if answer_term is not None and MARK_A.match(normalized(label(answer_term))):
-                    yield item(label(asked), node_text(possible), "入管庁の質問リンクと回答", fragment)
+                    yield item(label(asked), node_text(possible, url), "入管庁の質問リンクと回答", fragment)
                     break
     if host == "www.data.jma.go.jp" and "/risk/obsdl/top/faq.html" in url:
         for question in doc.xpath('.//h3'):
             answer = question.getnext()
             if answer is not None and answer.get("class") == "l3":
-                yield item(label(question), node_text(answer), "気象データの質問見出し", anchor(question))
+                yield item(label(question), node_text(answer, url), "気象データの質問見出し", anchor(question))
 
 def generic(doc, url, title):
     faq_page = bool(FAQ.search(title) or FAQ_PATH.search(urlsplit(url).path))
@@ -243,9 +244,9 @@ def generic(doc, url, title):
         question = label(summary)
         if Q.match(normalized(question)) or (faq_page and INTERROGATIVE.search(question)):
             body = [n for n in details if n != summary]
-            answer = group_text(body)
+            answer = group_text(body, url)
             links = [a for n in body for a in n.xpath('self::a[@href]|.//a[@href]')]
-            unlinked = normalized(answer)
+            unlinked = normalized(group_text(body))
             for link in links:
                 unlinked = unlinked.replace(normalized(label(link)), "", 1)
             unlinked = re.sub(r"\bA\d*\b|関連リンク|詳しくは|をご覧ください|を参照してください|を紹介しております|について紹介しております|[・•、。:：『』「」\s]", "", unlinked)
@@ -259,7 +260,7 @@ def generic(doc, url, title):
         q = normalized(label(dt))
         court = urlsplit(url).hostname == "www.courts.go.jp" and "basic-parts-item-title" in (dt.get("class") or "")
         if court or Q.match(q) or (faq_page and INTERROGATIVE.search(q)):
-            yield item(q, node_text(dd), "Q&A定義リスト", anchor(dt) or anchor(dd))
+            yield item(q, node_text(dd, url), "Q&A定義リスト", anchor(dt) or anchor(dd))
         if MARK_Q.match(q):
             for next_node in dd.itersiblings():
                 if not isinstance(next_node.tag, str):
@@ -267,14 +268,14 @@ def generic(doc, url, title):
                 if next_node.tag == "dt":
                     answer = next_node.getnext()
                     if MARK_A.match(normalized(label(next_node))) and answer is not None and answer.tag == "dd":
-                        yield item(label(dd), node_text(answer), "Q/Aラベル付き定義リスト", anchor(dt))
+                        yield item(label(dd), node_text(answer, url), "Q/Aラベル付き定義リスト", anchor(dt))
                     break
             neighbor = dt.getparent().getnext()
             if neighbor is not None and neighbor.tag == "dl":
                 term = neighbor.find("dt")
                 answer = neighbor.find("dd")
                 if term is not None and answer is not None and MARK_A.match(normalized(label(term))):
-                    yield item(label(dd), node_text(answer), "Q/Aラベル付き定義リスト", anchor(dt) or anchor(neighbor))
+                    yield item(label(dd), node_text(answer, url), "Q/Aラベル付き定義リスト", anchor(dt) or anchor(neighbor))
     for heading in doc.xpath('.//h2|.//h3|.//h4|.//h5|.//h6'):
         question = label(heading)
         q = normalized(question)
@@ -287,7 +288,7 @@ def generic(doc, url, title):
             continue
         first = nodes[0]
         if jma or A.match(normalized(label(first))) or MARK_A.match(normalized(label(first))) or (urlsplit(url).hostname == "wwwtb.mlit.go.jp" and faq_page):
-            yield item(question, group_text(nodes), "質問見出しと回答", anchor(heading) or (heading.getprevious().get("id") if heading.getprevious() is not None and heading.getprevious().tag == "a" else None))
+            yield item(question, group_text(nodes, url), "質問見出しと回答", anchor(heading) or (heading.getprevious().get("id") if heading.getprevious() is not None and heading.getprevious().tag == "a" else None))
 
 
 RIGHTS_NOTICE = re.compile(r"無断転載(?:を禁|禁止)|転載(?:を禁|禁止)|第三者が(?:著作権を有|権利を有)|(?:©|All Rights Reserved)[^\n]{0,60}", re.I)
@@ -307,7 +308,7 @@ def extract(page):
         return {"url": url, "title": title, "questions": [], "links": links}
     per_question = {}
     records = (mhlw_benefits(area, url) if page.get("layout") == "mhlw-benefits"
-               else [*special(doc, url), *generic(area, url, title), *schema(doc)])
+               else [*special(doc, url), *generic(area, url, title), *schema(doc, url)])
     for record in records:
         if not record:
             continue

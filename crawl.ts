@@ -63,26 +63,36 @@ export function headingQuestions(document: Root, url: string, answerFollowsQuest
   const results: Question[] = [];
   for (const parent of elements(document)) {
     const children = parent.children.filter((node): node is Element => node.type === "element");
-    let pending: { id: string; question: string; anchor?: string; answer?: string[] } | undefined;
+    let pending: { id: string; question: string; anchor?: string; answer?: string[]; answerLevel?: number } | undefined;
     function finish() {
       if (!pending) return;
       const answer = clean(pending.answer?.join("") ?? "");
-      if (answer) results.push({ ...pending, answer });
+      if (answer) {
+        const { id, question, anchor } = pending;
+        results.push({ id, question, anchor, answer });
+      }
       pending = undefined;
     }
     for (const child of children) {
       if (headings.has(child.tagName)) {
         const label = clean(content(child)).replace(/[ＱＡ０-９－：]/g, (char) => char.normalize("NFKC"));
+        const level = Number(child.tagName[1]);
         const question = questionHeading.exec(label);
         const answer = answerHeading.exec(label);
         if (answer && pending?.id === answer[1]) {
           pending.answer = [];
+          pending.answerLevel = level;
+          continue;
+        }
+        if (!question && !answer && pending?.answer && level > (pending.answerLevel ?? 6)) {
+          pending.answer.push("\n" + content(child, url) + "\n");
           continue;
         }
         finish();
         if (question) pending = {
           id: question[1], question: question[2], anchor: idOf(child),
           answer: answerFollowsQuestion ? [] : undefined,
+          answerLevel: answerFollowsQuestion ? level : undefined,
         };
       } else {
         pending?.answer?.push(content(child, url));
@@ -243,6 +253,8 @@ async function collectPages(): Promise<{ sources: FaqSource[]; entries: Entry[] 
       ? (page: Root, source: string) => headingQuestions(page, source, true) : headingQuestions;
     await collect(url, "デジタル庁", digitalTerms, "公金受取口座", parse);
   }
+  await collect(digital + "/policies/moving_onestop_service/faq-01",
+    "デジタル庁", digitalTerms, "引越し手続き", headingQuestions, 10);
   await collect(mhlw + "/stf/newpage_40406.html", "厚生労働省", mhlw + "/chosakuken/index.html", "医療保険", tableQuestions, 30);
 
   const ppc = "https://www.ppc.go.jp";

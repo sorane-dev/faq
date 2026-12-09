@@ -592,7 +592,6 @@
 {"url":"https://shinsei.e-gov.go.jp/contents/help/faq/scope.html","title":"e-Gov電子申請サービスのご利用にあたって | e-Gov電子申請","publisher":"e-Gov電子申請・納付","kind":"faq"}
 {"url":"https://shinsei.e-gov.go.jp/contents/help/faq/search.html","title":"手続検索 | e-Gov電子申請","publisher":"e-Gov電子申請・納付","kind":"faq"}
 {"url":"https://shinsei.e-gov.go.jp/contents/help/faq/trial.html","title":"トライアル | e-Gov電子申請","publisher":"e-Gov電子申請・納付","kind":"faq"}
-{"url":"https://shinsei.e-gov.go.jp/contents/help/faq/void(0)","title":"Q. e-Gov電子申請の利用可能時間を教えてください。","publisher":"e-Gov電子申請・納付","kind":"unavailable"}
 {"url":"https://shinsei.e-gov.go.jp/contents/payment/help/faq","title":"よくあるご質問（FAQ） | e-Gov電子納付","publisher":"e-Gov電子申請・納付","kind":"faq"}
 {"url":"https://shinsei.e-gov.go.jp/sites/default/files/filebrowser/e-gov/images/faq/2020_logteikyou_denshishinsei.pdf","title":"e-Gov電子申請アプリケーションに関するログ提供のお願いについて","publisher":"e-Gov電子申請・納付","kind":"pdf"}
 {"url":"https://shinsei.e-gov.go.jp/sites/default/files/filebrowser/e-gov/images/faq/mac_logteikyou_denshishinsei.pdf","title":"e-Gov電子申請アプリケーションに関するログ提供のお願いについて（MacOS）","publisher":"e-Gov電子申請・納付","kind":"pdf"}
@@ -1038,7 +1037,6 @@
 {"url":"https://www.e-gov.go.jp/help/faq/logout.html","title":"ログアウト | e-Govポータル","publisher":"デジタル庁","kind":"review"}
 {"url":"https://www.e-gov.go.jp/help/faq/parsonal_auth.html","title":"個人認証 | e-Govポータル","publisher":"デジタル庁","kind":"review"}
 {"url":"https://www.e-gov.go.jp/help/faq/usage-environment.html","title":"利用環境 | e-Govポータル","publisher":"デジタル庁","kind":"review"}
-{"url":"https://www.e-gov.go.jp/help/faq/void(0)","title":"Q. アカウントを作成したい場合は、どうすればいいですか？","publisher":"デジタル庁","kind":"unavailable"}
 {"url":"https://www.e-tax.nta.go.jp/toiawase/faq/error/01.htm","title":"【パソコン】e-Taxソフト（WEB版）の「動作環境チェック」画面に「×」が表示されるため対応方法を知りたい（Windows） | 【e-Tax】国税電子申告・納税システム(イータックス)","publisher":"国税庁","kind":"faq"}
 {"url":"https://www.e-tax.nta.go.jp/toiawase/faq/error/02.htm","title":"e-Taxの受信通知に「公金受取口座の登録ができなかった」旨のエラーが表示された場合の対応を知りたい | 【e-Tax】国税電子申告・納税システム(イータックス)","publisher":"国税庁","kind":"faq"}
 {"url":"https://www.e-tax.nta.go.jp/toiawase/faq/error/03.htm","title":"作成コーナーの操作中にトラブルが発生したので対応方法を知りたい | 【e-Tax】国税電子申告・納税システム(イータックス)","publisher":"国税庁","kind":"faq"}
@@ -3471,3 +3469,16 @@
 {"url":"https://www3.jitec.ipa.go.jp/JitesCbt/html/reference/faq.html","title":"【ITパスポート試験】FAQ","publisher":"情報処理推進機構","kind":"index"}
 {"url":"https://www3.mint.go.jp/front/app/info/faq/","title":"FAQ","publisher":"造幣局","kind":"review"}
 {"url":"https://wwwtb.mlit.go.jp/kanto/faq/jidousha/answer.html","title":"自動車関係の質問・回答一覧 - 関東運輸局","publisher":"関東運輸局","kind":"faq"}
+{"url":"https://www.nenkin.go.jp/service/kokunen/menjo/20150428.html","title":"失業したときの国民年金保険料の免除・納付猶予","publisher":"日本年金機構","kind":"article"}
+{"url":"https://www.nenkin.go.jp/service/yougo/sagyo/syosinbi.html","title":"障害年金の初診日とは","publisher":"日本年金機構","kind":"article"}
+{"url":"https://www.nenkin.go.jp/service/mokutekibetsu/kojin/seikyu/index.html","title":"遺族年金などの請求手続き・相談窓口","publisher":"日本年金機構","kind":"article"}
+{"url":"https://www.nenkin.go.jp/service/nenkinkiroku/torikumi/tetsuduki/20150303.html","title":"年金記録の訂正請求の手続き","publisher":"日本年金機構","kind":"article"}
+{"url":"https://www.nenkin.go.jp/service/jukyu/tetsuduki/kyotsu/seikyu/20161109.html","title":"国外・海外に住む方の日本の年金受給と請求手続き","publisher":"日本年金機構","kind":"article"}
+{"url":"https://www.mhlw.go.jp/seisakunitsuite/bunya/koyou_roudou/koyoukintou/ryouritsu/ikuji/nursing/","title":"子の看護等休暇の対象（小学校の学年）・取得できる日数","publisher":"厚生労働省","kind":"article"}
+{"url":"https://www.daretsu.cfa.go.jp/","title":"こども誰でも通園制度の利用申請と事業所の探し方","publisher":"こども家庭庁","kind":"article"}
+{"url":"https://www.mext.go.jp/a_menu/shotou/career/05010502/017.htm","title":"就学援助制度（学用品費などの対象費目と申込みの案内）","publisher":"文部科学省","kind":"article"}
+{"url":"https://www.digital.go.jp/policies/moving_onestop_service","title":"引越し手続オンラインサービス（マイナポータルでの転出届・転入予約）","publisher":"デジタル庁","kind":"article"}
+{"url":"https://mina.ndl.go.jp/about/mina_reading","title":"読書バリアフリー（障害などで印刷物を読むことが難しい方向けの国立国会図書館サービス）","publisher":"国立国会図書館","kind":"article"}
+{"url":"https://www.mlit.go.jp/jutakukentiku/house/jutakukentiku_house_tk3_000096.html","title":"公営住宅の申し込みを検討する方へ（優先入居と自治体への問い合わせ）","publisher":"国土交通省","kind":"article"}
+{"url":"https://www.bousai.go.jp/about/shien/shien.html","title":"罹災証明書の申請と住家被害の証明","publisher":"防災庁","kind":"article"}
+{"url":"https://www.mhlw.go.jp/kinkyu/0713-1.html","title":"給付金・還付金をかたる詐欺に関する相談と注意喚起","publisher":"厚生労働省","kind":"article"}
