@@ -29,7 +29,7 @@ try {
   const cloud = await (await response).json();
   assert.ok(cloud.results.length);
   if (semantic) assert.equal(cloud.retrieval, "semantic");
-  await expect(page.locator("#hits a").first()).toBeVisible();
+  await expect(page.locator("#hits > li > a").first()).toBeVisible();
   assert.ok(requested.every((path) => !/^\/data\/(?:search-|related-|vectors-)/.test(path)));
 
   await page.evaluate(() => {
@@ -67,7 +67,7 @@ try {
   await form.fill("A-b-26");
   await form.press("Enter");
   await expect(page.locator("#search-mode")).toContainText("端末の保存データで検索");
-  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/a-b-26.html");
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/a-b-26.html");
 
   await context.setOffline(true);
   await page.goto(origin);
@@ -75,7 +75,7 @@ try {
   await expect(page.locator("#offline-settings [role=status]")).toContainText("オフラインで利用できます");
   await form.fill("A-b-26");
   await form.press("Enter");
-  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/a-b-26.html");
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/a-b-26.html");
   await expect(page.locator("#search-mode")).toContainText("端末の保存データで検索");
 
   const offlineResult = await page.evaluate(async () => {
@@ -87,12 +87,20 @@ try {
   });
   assert.equal(offlineResult.results[0].url, new URL("/a-b-26.html", origin).href);
   assert.ok(offlineResult.results[0].sourceUrl);
-  await page.locator("#hits a").first().click();
+  await page.locator("#hits > li > a").first().click();
   await expect(page.locator("#offline-title")).toContainText("他の市区町村へ転居");
   await expect(page.locator("#offline-content")).toContainText("転入先の市区町村で申請手続");
   await expect(page.getByRole("link", { name: "出典を開く（オンライン）" })).toHaveAttribute("href", /^https:\/\/.*\.go\.jp\//);
 
-  await page.goto(new URL("/contacts/p-20.html", origin).href);
+  await page.goto(origin);
+  await form.fill("0335804111");
+  await form.press("Enter");
+  const office = page.locator('#hits > li:has(> a[href="/contacts/p-20.html"])');
+  await expect(office.locator('a[href="tel:0335804111"]')).toBeVisible();
+  await expect(office.locator(".result-contact-details")).toContainText("平日9:30～18:15");
+  await page.locator("#contacts > summary").click();
+  await expect(page.locator('#contacts a[href="/contacts/p-20.html"]')).toBeVisible();
+  await office.locator('a[href="/contacts/p-20.html"]').click();
   await expect(page.locator("#offline-title")).toHaveText("法務省代表電話番号");
   await expect(page.locator("#offline-content a[href='tel:0335804111']")).toBeVisible();
   assert.deepEqual(errors, []);

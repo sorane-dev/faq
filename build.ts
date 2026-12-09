@@ -168,7 +168,7 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     rootPrefix: "/",
     lang: "ja",
     pageKind: "website",
-    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a>${contacts.length ? `<a href="${contactsHome}">窓口一覧</a>` : ""}<a href="/data.html">FAQデータ</a>${
+    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a>${
       collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
     extraHead,
@@ -369,9 +369,17 @@ const contactIndex = contacts.map((contact) => ({
   question: contact.name,
   answer: answerText(contact.service),
   keywords: answerText([
-    contact.originalLabel, contact.operator, contact.phone, contact.hours, contact.address,
-    ...contact.channels.flatMap((channel) => channel.kind === "phone" ? [channel.number] : []),
+    contact.originalLabel, contact.operator, contact.phone, contact.hours, contact.address, contact.email, contact.fax,
+    ...contact.channels.flatMap((channel) => channel.kind === "phone" ? [channel.number] : [channel.label, channel.url]),
   ].filter(Boolean).join(" ")),
+  contact: {
+    channels: contact.channels,
+    phone: contact.phone && !contact.channels.some(({ kind }) => kind === "phone") ? answerText(contact.phone) : undefined,
+    hours: contact.hours && answerText(contact.hours),
+    address: contact.address && answerText(contact.address),
+    email: contact.email && answerText(contact.email),
+    fax: contact.fax && answerText(contact.fax),
+  },
   detail: contact.operator?.split("\n")[0],
   sourceUrl: snapshot.source,
   sourcePublisher: govbotSource.publisher,
@@ -476,9 +484,8 @@ html("index.html", site.title, `
   <p id="search-status" role="status"></p>
   <ol id="hits" class="items"></ol>
   <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
-  <div id="search-help" hidden><a href="#topics">分野から探す</a>${contacts.length ? ` · <a href="${contactsHome}">窓口一覧</a>` : ""} · <a href="/data.html#sources">公式の出典を探す</a></div>
+  <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="/data.html#sources">公式の出典を探す</a></div>
 </section>
-${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}
 <section id="topics" aria-labelledby="topics-heading" class="topics">
   <div class="explore-heading">
     <h2 id="topics-heading">分野から探す</h2>
@@ -507,7 +514,8 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
   <p role="status"></p>
   <button id="save-offline" class="secondary" type="button">オフライン用データを保存</button>
   <button id="install-app" class="secondary" type="button" hidden>アプリをインストール</button>
-</section>`, [
+</section>
+${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
   '<meta name="theme-color" content="#174755">',

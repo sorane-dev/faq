@@ -3,7 +3,6 @@ import { escapeHtml } from "@sorane/core";
 import { contactsData, contactsHome, contactUrl, type Contact, type ContactChannel } from "./contacts.ts";
 
 const count = new Intl.NumberFormat("ja-JP");
-const featuredContactIds = ["U-15", "S-2", "P-20", "K-J-a-1", "R-2-10", "A-1"];
 
 function contactList(contacts: Contact[]) {
   return `<ul class="items contact-list">${contacts.map((contact) =>
@@ -12,26 +11,18 @@ function contactList(contacts: Contact[]) {
 
 export function contactBrowse(contacts: Contact[], officialDirectories: SourceReference[] = []): string {
   const sorted = [...contacts].sort((a, b) => a.name.localeCompare(b.name, "ja") || a.id.localeCompare(b.id));
-  const byId = new Map(sorted.map((contact) => [contact.id, contact]));
-  const featured = featuredContactIds.flatMap((id) => byId.get(id) ?? []);
-  const preview = featured.length ? featured : sorted.slice(0, 6);
-  const firstIds = new Set(preview.map(({ id }) => id));
-  const remaining = sorted.filter(({ id }) => !firstIds.has(id));
   const directories = officialDirectories.length ? `
-      <h3>機関別の公式窓口一覧</h3>
-      <ul class="items official-contact-list">${officialDirectories.map((source) =>
+      <p><strong>機関別の公式窓口一覧</strong></p>
+      <ul class="items official-contact-list" aria-label="機関別の公式窓口一覧">${officialDirectories.map((source) =>
         `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a></li>`).join("")}</ul>` : "";
   return `
-    <section id="contacts" class="contact-browse" aria-labelledby="contacts-heading">
-      <h2 id="contacts-heading">窓口一覧</h2>
-      ${contactList(preview)}
-      ${remaining.length || directories ? `<details>
-        <summary>すべての窓口を見る</summary>
-        ${directories}
-        ${remaining.length ? `${directories ? "<h3>個別の窓口</h3>" : ""}${contactList(remaining)}` : ""}
-      </details>` : ""}
+    <details id="contacts" class="contact-browse">
+      <summary>窓口一覧</summary>
+      ${directories}
+      ${directories ? "<p><strong>個別の窓口</strong></p>" : ""}
+      ${contactList(sorted)}
       <p><a href="/contact-data.html">窓口データと出典</a></p>
-    </section>`;
+    </details>`;
 }
 
 function channelLink(channel: ContactChannel) {
