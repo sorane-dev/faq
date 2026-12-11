@@ -1,4 +1,5 @@
 import { exactContacts, needsLocalOffice, rankContacts, selectContact } from "./contact-routing/rank.mjs";
+import { acceptsQuestionScore } from "./question-relevance/policy.mjs";
 import { decodeEmbedding, dimensions, embeddingModel, passage, rerankerModel } from "./semantic.mjs";
 import { distinctRecords, matchesKind, normalize, prepareIndex, prioritizeOtherKind, searchEntries, searchWithRelated } from "./static/search.mjs";
 import { questionEvidence, rankRelated, relatedTerms } from "./static/related-search.mjs";
@@ -116,7 +117,7 @@ function publicRecord({ kind, question, answer, detail, url, contact, sourceUrl,
     answerStatus, answerReferralUrl };
 }
 
-export function createWorker() {
+export function createWorker({ acceptQuestionResult = (_, cosine, score) => acceptsQuestionScore(cosine, score) } = {}) {
   // These are immutable public assets for this deployed Worker version.
   let corpus;
   let vectors;
@@ -213,7 +214,7 @@ export function createWorker() {
           const selected = evidence ? ranked.filter(({ id, score }) => {
             const { order } = pool[id];
             const cosine = similarities[order];
-            return evidence.has(order) && cosine >= 0.72 && (score >= 0.10 || cosine >= 0.79);
+            return evidence.has(order) && acceptQuestionResult(pool[id], cosine, score);
           }).map(({ id }) => pool[id]) : [...ranked.map(({ id }) => pool[id]), ...fused.slice(20)];
           return json({
             retrieval: "semantic",

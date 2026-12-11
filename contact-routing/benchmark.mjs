@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { setTimeout as pause } from "node:timers/promises";
+import { createBenchmarkAI } from "../benchmark-ai.mjs";
 import { decodeEmbedding, dimensions, embeddingModel } from "../semantic.mjs";
 import { matchesKind, prepareIndex, searchWithRelated } from "../static/search.mjs";
 import { createWorker } from "../worker.mjs";
@@ -12,7 +12,6 @@ const [assetDir, reportFile, split = "holdout"] = process.argv.slice(2);
 assert.ok(assetDir && reportFile && ["dev", "holdout"].includes(split),
   "Usage: node faq/contact-routing/benchmark.mjs <asset-dir> <report.json> [dev|holdout]");
 const cache = join(assetDir, "ai-cache");
-await mkdir(cache, { recursive: true });
 const asset = (path) => readFile(join(assetDir, basename(path)));
 const files = JSON.parse(await asset("offline.json"));
 const indexBytes = await asset(files.index);
@@ -32,44 +31,7 @@ for (const { query, expected } of cases) {
   for (const key of expected) assert.ok(contactKeys.has(key), `Unknown contact in case ${query}: ${key}`);
 }
 
-const calls = new Map();
-const usage = { requests: 0, neurons: 0 };
-function runAI(model, input) {
-  const key = createHash("sha256").update(JSON.stringify([model, input])).digest("hex");
-  if (!calls.has(key)) calls.set(key, infer());
-  return calls.get(key);
-
-  async function infer() {
-    const path = join(cache, key + ".json");
-    const cached = await readFile(path, "utf8").catch((error) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-    if (cached) return JSON.parse(cached);
-    const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env;
-    assert.ok(account && /^[0-9a-f]{32}$/.test(account) && token, "Set Workers AI account and token");
-    const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`;
-    for (let attempt = 0; ; attempt++) {
-      const response = await fetch(url, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(45_000),
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      if (response.ok) {
-        const { success, result } = await response.json();
-        assert.ok(success && result, `No inference result for ${model}`);
-        usage.requests++;
-        usage.neurons += result.usage?.neurons ?? 0;
-        await writeFile(path, JSON.stringify(result));
-        return result;
-      }
-      await response.body?.cancel();
-      if (attempt === 3 || (response.status !== 429 && response.status < 500)) {
-        throw new Error(`Inference failed for ${model}: HTTP ${response.status}`);
-      }
-      await pause(1000 * 2 ** attempt);
-    }
-  }
-}
+const { runAI, usage, waitForCalls } = await createBenchmarkAI(cache);
 
 const localAssets = new Map([
   ["/offline.json", JSON.stringify(files)], [files.index, indexBytes],
@@ -118,7 +80,7 @@ for (let offset = 0; offset < selected.length; offset += 4) {
   results.push(...await Promise.all(selected.slice(offset, offset + 4).map(evaluate)));
 }
 // The current Worker falls back on inference errors. Fail the benchmark if a real AI request failed.
-await Promise.all(calls.values());
+await waitForCalls();
 const summarize = (rows, field) => {
   const positives = rows.filter(({ expected }) => expected.length);
   const negatives = rows.filter(({ expected }) => !expected.length);

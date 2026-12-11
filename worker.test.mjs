@@ -52,7 +52,7 @@ function fixture({ limited = false, modelFailure = false, vectorsAvailable = tru
         if (model === embeddingModel) return { data: [{ embedding: Buffer.from(axis.buffer).toString("base64") }] };
         assert.equal(model, rerankerModel);
         assert.equal(input.query, query);
-        return { response: input.contexts.map(({ text }, id) => ({ id, score: text.startsWith(faq.question) ? 0.6 : 0.01 })).reverse() };
+        return { response: input.contexts.map(({ text }, id) => ({ id, score: text.startsWith(faq.question) ? 0.6 : 0.20 })).reverse() };
       },
     },
     SEARCH_LIMIT: { async limit() { return { success: !limited }; } },
