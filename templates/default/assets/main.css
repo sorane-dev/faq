@@ -84,6 +84,7 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .summary { margin: .9rem 0 1.35rem; color: var(--subtle); }
 #faq-search { max-width: 44rem; margin-top: 1.15rem; }
 #faq-search label { font-weight: 700; }
+#contact-routing { margin-top: .55rem; }
 .search-row { display: flex; gap: .45rem; margin-top: .35rem; align-items: stretch; }
 .search-row input {
   padding: .65rem .85rem;

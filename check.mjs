@@ -246,8 +246,23 @@ try {
   assert.equal(plant.sourceRole, "distribution");
   assert.equal(plant.agencyUrl, "https://www.maff.go.jp/j/shokusan/hinshu/");
 
+  await query.fill("03-3580-4111");
+  const contactRouting = page.getByRole("button", { name: "問い合わせ先を探す" });
+  await contactRouting.click();
+  await expect(page.locator("#results-heading")).toHaveText("問い合わせ先の候補");
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/contacts/p-20.html");
+  await expect(page.locator('#hits a[href="tel:0335804111"]')).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#results-heading")).toHaveText("問い合わせ先の候補");
+  await expect(page.locator('#hits a[href="tel:0335804111"]')).toBeVisible();
+  await query.fill("区役所の住民票担当の電話番号を教えて");
+  await contactRouting.click();
+  await expect(page.locator("#search-status")).toContainText("案内できる窓口が見つかりませんでした");
+  await expect(page.getByRole("link", { name: "窓口一覧を見る" })).toBeVisible();
+
   await query.fill("年金");
   await query.press("Enter");
+  await expect(page.locator("#results-heading")).toHaveText("検索結果");
   await expect(page.locator('#hits li[data-kind="contact"]').first()).toBeVisible();
   await expect(page.locator('#hits li[data-kind="faq"]').first()).toBeVisible();
   await query.fill("ねんきんダイヤル");
