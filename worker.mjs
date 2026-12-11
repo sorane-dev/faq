@@ -1,7 +1,8 @@
 import { exactContacts, needsLocalOffice, rankContacts, selectContact } from "./contact-routing/rank.mjs";
+import { acceptsQuestionScore } from "./question-relevance/policy.mjs";
 import { decodeEmbedding, dimensions, embeddingModel, passage, rerankerModel } from "./semantic.mjs";
 import { distinctRecords, matchesKind, normalize, prepareIndex, prioritizeOtherKind, searchEntries, searchWithRelated } from "./static/search.mjs";
-import { rankRelated, relatedTerms } from "./static/related-search.mjs";
+import { questionEvidence, rankRelated, relatedTerms } from "./static/related-search.mjs";
 
 const path = "/api/search";
 const kinds = new Set(["faq", "contact", "source"]);
@@ -73,14 +74,17 @@ async function readAsset(binding, file) {
 
 function semanticOrder(query, vectors, records, kind) {
   const scored = [];
+  const similarities = new Float32Array(records.length);
   for (const [order, record] of records.entries()) {
     if (!matchesKind(record, kind)) continue;
     let similarity = 0;
     const offset = order * dimensions;
     for (let d = 0; d < dimensions; d++) similarity += query[d] * vectors[offset + d];
+    similarities[order] = similarity;
     scored.push([similarity, order]);
   }
-  return scored.sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 50).map((item) => item[1]);
+  const orders = scored.sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 50).map((item) => item[1]);
+  return { orders, similarities };
 }
 
 function fuse(...rankings) {
@@ -113,7 +117,7 @@ function publicRecord({ kind, question, answer, detail, url, contact, sourceUrl,
     answerStatus, answerReferralUrl };
 }
 
-export function createWorker() {
+export function createWorker({ acceptQuestionResult = (_, cosine, score) => acceptsQuestionScore(cosine, score) } = {}) {
   // These are immutable public assets for this deployed Worker version.
   let corpus;
   let vectors;
@@ -185,28 +189,36 @@ export function createWorker() {
         if (![...terms, ...expansion].some((word) => Object.hasOwn(related, word))) {
           return json({ results: results(strict) });
         }
+        const evidence = !kind || kind === "faq" ? questionEvidence(related, index.length, query, normalize) : null;
+        if (evidence && !evidence.size) {
+          return json({ results: results(strict.filter(({ questionKey, answerKey }) =>
+            questionKey.includes(key) || answerKey.includes(key))) });
+        }
         const local = () => searchWithRelated(index, query, kind, () => related);
         const embeddingIndex = env.AI && await loadVectors(env.ASSETS, files, index.length);
         if (!embeddingIndex) return json({ results: results(await local()) });
 
         try {
           const vector = await embedQuery(env.AI, query);
-          const semantic = semanticOrder(vector, embeddingIndex, index, kind);
+          const { orders, similarities } = semanticOrder(vector, embeddingIndex, index, kind);
           const rank = (terms) => rankRelated(related, index.length, { terms, expansion: new Set() })
             .filter((order) => matchesKind(index[order], kind)).slice(0, MAX_RESULTS);
-          const fused = distinctRecords(fuse(rank(terms), semantic, rank(expansion)).map((order) => index[order]));
+          const fused = distinctRecords(fuse(rank(terms), orders, rank(expansion)).map((order) => index[order]));
           const pool = fused.slice(0, 20);
           if (!pool.length) return json({ results: results(await local()) });
           const { response } = await env.AI.run(rerankerModel, {
             query, contexts: pool.map((record) => ({ text: passage(record, 240, "\n") })), top_k: pool.length,
           });
-          const reordered = response
-            .map(({ id }) => (Number.isInteger(id) && id >= 0 && id < pool.length ? pool[id] : undefined))
-            .filter(Boolean);
-          if (new Set(reordered).size !== pool.length) throw new Error("Incomplete reranking response");
+          const ranked = response.filter(({ id }) => Number.isInteger(id) && id >= 0 && id < pool.length);
+          if (new Set(ranked.map(({ id }) => id)).size !== pool.length) throw new Error("Incomplete reranking response");
+          const selected = evidence ? ranked.filter(({ id, score }) => {
+            const { order } = pool[id];
+            const cosine = similarities[order];
+            return evidence.has(order) && acceptQuestionResult(pool[id], cosine, score);
+          }).map(({ id }) => pool[id]) : [...ranked.map(({ id }) => pool[id]), ...fused.slice(20)];
           return json({
             retrieval: "semantic",
-            results: results([...reordered, ...fused.slice(20)].map((record) => ({ ...record, related: true }))),
+            results: results(selected.map((record) => ({ ...record, related: true }))),
           });
         } catch {
           return json({ results: results(await local()) });

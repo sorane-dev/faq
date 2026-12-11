@@ -1,5 +1,5 @@
 import { registerSearchTool } from "../../packages/search/assets/webmcp.mjs";
-import { rankRelated, relatedTerms } from "./related-search.mjs";
+import { questionEvidence, rankRelated, relatedTerms } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
 const kinds = { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" };
@@ -9,7 +9,7 @@ const aliases = new Map([
   ["引っ越す", "転居"], ["引っ越した", "転居した"], ["旅券", "パスポート"],
 ]);
 const aliasPattern = new RegExp([...aliases.keys()].sort((a, b) => b.length - a.length).join("|"), "g");
-const stopWords = new Set(["する", "した", "ある", "たい", "について", "ください", "知り", "どう", "でき", "ます", "です", "教え", "方法"]);
+const stopWords = new Set(["する", "した", "ある", "たい", "について", "ください", "知り", "どう", "でき", "ます", "です", "教え", "方法", "どこ", "でも"]);
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
 
 export function normalize(value, foldKana = true) {
@@ -18,11 +18,12 @@ export function normalize(value, foldKana = true) {
   return foldKana ? text.replace(/[ァ-ヶ]/g, (match) => String.fromCharCode(match.charCodeAt(0) - 0x60)) : text;
 }
 
-function queryTerms(value) {
+function queryTerms(value, rawValue) {
   const pieces = value.split(/[\s、。!?：:,]+/).filter(Boolean);
   if (pieces.length > 1 || !segmenter) return [...new Set(pieces)];
-  const words = [...segmenter.segment(value)].map(({ segment, isWordLike }) =>
-    isWordLike && segment.length > 1 && !stopWords.has(segment) ? segment : null).filter(Boolean);
+  // Keep the original script until after segmentation so that ドア remains one word.
+  const words = [...segmenter.segment(normalize(rawValue, false))].map(({ segment, isWordLike }) =>
+    isWordLike && segment.length > 1 && !stopWords.has(segment) ? normalize(segment) : null).filter(Boolean);
   return [...new Set(words.length > 1 ? words : pieces)];
 }
 
@@ -39,7 +40,7 @@ export function prepareIndex(records) {
 export function searchEntries(index, rawQuery) {
   const query = normalize(rawQuery);
   if (!query) return [];
-  const terms = queryTerms(query);
+  const terms = queryTerms(query, rawQuery);
   const results = [];
   for (const record of index) {
     const { questionKey, answerKey, normalizedId } = record;
@@ -113,7 +114,9 @@ export async function searchWithRelated(index, text, kind, loadRelated) {
   if (words.terms.size < 2 && !words.expansion.size) return limit(matches);
   const postings = await loadRelated();
   if (!postings) return limit(matches);
+  const evidence = !kind || kind === "faq" ? questionEvidence(postings, index.length, text, normalize) : null;
   const related = rankRelated(postings, index.length, words)
+    .filter((order) => !evidence || evidence.has(order))
     .map((order) => index[order]).filter(acceptsKind)
     .map((record) => ({ ...record, related: true }));
   return limit(distinctRecords([...matches, ...related]));
