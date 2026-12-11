@@ -17,6 +17,7 @@ const aliases = new Map([
   ["相談の電話先", "相談窓口"],
 ]);
 const aliasPattern = new RegExp([...aliases.keys()].join("|"), "g");
+const generalQuestionWords = new Set("何 分 確認 方法 手段 必要 可能 手続 手続き 申請 相談 案内 所管 管轄 自分 問い合わせ 問合せ 電話 番号 受付 場所 制度 情報 担当".split(" "));
 const fieldWeights = [3, 1, 1];
 const lengthWeights = [0.45, 0.75, 0.45];
 
@@ -34,6 +35,25 @@ export function relatedTerms(query, normalize) {
     terms: new Set(words(query, normalize)),
     expansion: expanded === original ? new Set() : new Set(words(expanded, normalize)),
   };
+}
+
+export function questionEvidence(postings, count, query, normalize) {
+  const expanded = normalize(query, false).replace(aliasPattern, (word) => ` ${aliases.get(word)} `);
+  const orders = new Set();
+  if (!segmenter) return orders;
+  const terms = new Set();
+  for (const { segment, isWordLike } of segmenter.segment(expanded)) {
+    if (!isWordLike || segment.length < 2 || stop.has(segment) || generalQuestionWords.has(segment)) continue;
+    if (!/^[ぁ-ゖ]+$/u.test(segment)) terms.add(normalize(segment));
+  }
+  // Very common words can rank candidates but are weak evidence that the subject matches.
+  for (const term of terms) {
+    if (!Object.hasOwn(postings, term)) continue;
+    const docs = postings[term];
+    if (docs.length / 2 > Math.max(5, count * 0.09)) continue;
+    for (let i = 0; i < docs.length; i += 2) orders.add(docs[i]);
+  }
+  return orders;
 }
 
 export function buildRelatedIndex(records, normalize) {

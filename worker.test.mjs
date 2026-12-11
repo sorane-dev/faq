@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { embeddingModel, rerankerModel, dimensions } from "./semantic.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
-import { normalize } from "./static/search.mjs";
+import { normalize, prepareIndex, searchWithRelated } from "./static/search.mjs";
 import { createWorker } from "./worker.mjs";
 
 const query = "子どもの手当の申請について教えてください。";
@@ -21,7 +21,12 @@ const office = {
   question: "児童手当の相談窓口", answer: "申請についてのお問い合わせ。",
   contact: { hours: "平日9:00～17:00", channels: [{ kind: "phone", number: "0312345678", label: "03-1234-5678" }] },
 };
-const records = [faq, directory, office];
+const noise = {
+  id: "unrelated", url: "/unrelated.html", kind: "faq",
+  question: "このサービスは誰でも利用できますか。どこで申し込めますか。",
+  answer: "所管の機関は窓口でご案内します。",
+};
+const records = [faq, directory, office, noise];
 const axis = Float32Array.from({ length: dimensions }, (_, i) => Number(i === 0));
 const vectors = new Float32Array(records.length * dimensions);
 for (const [order] of records.entries()) vectors.set(axis, order * dimensions);
@@ -47,7 +52,7 @@ function fixture({ limited = false, modelFailure = false, vectorsAvailable = tru
         if (model === embeddingModel) return { data: [{ embedding: Buffer.from(axis.buffer).toString("base64") }] };
         assert.equal(model, rerankerModel);
         assert.equal(input.query, query);
-        return { response: input.contexts.map((_, id) => ({ id })).reverse() };
+        return { response: input.contexts.map(({ text }, id) => ({ id, score: text.startsWith(faq.question) ? 0.6 : 0.01 })).reverse() };
       },
     },
     SEARCH_LIMIT: { async limit() { return { success: !limited }; } },
@@ -72,6 +77,29 @@ test("exact IDs retain record provenance and avoid inference", async () => {
   assert.equal(result.results[0].sourceRole, faq.sourceRole);
   assert.equal(result.results[0].agencyUrl, faq.agencyUrl);
   assert.deepEqual(calls, []);
+});
+
+test("a fictional term is not replaced by generic query words in online or saved-data search", async () => {
+  const { request, calls } = fixture();
+  for (const query of ["どこでもドア", "どこでもドアの所管はどこですか？", "どこでもドアの所管を教えてください。"]) {
+    assert.deepEqual((await (await request({ query })).json()).results, []);
+    const local = await searchWithRelated(prepareIndex(records), query, undefined, () => assets["/related.json"]);
+    assert.deepEqual(local, []);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("FAQ question search drops weak reranked candidates", async () => {
+  const vectorData = new Float32Array(vectors.length);
+  for (const { order } of prepareIndex(records)) {
+    vectorData[order * dimensions] = 0.76;
+    vectorData[order * dimensions + 1] = Math.sqrt(1 - 0.76 ** 2);
+  }
+  const { request, calls } = fixture({ vectorData });
+  const result = await (await request({ query })).json();
+  assert.equal(result.retrieval, "semantic");
+  assert.deepEqual(result.results.map(({ url }) => url), [faq.url]);
+  assert.deepEqual(calls, [embeddingModel, rerankerModel]);
 });
 
 test("semantic search includes contact details and official directories in the contact filter", async () => {
