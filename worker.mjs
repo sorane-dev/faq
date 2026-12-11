@@ -1,5 +1,6 @@
+import { exactContacts, needsLocalOffice, rankContacts, selectContact } from "./contact-routing/rank.mjs";
 import { decodeEmbedding, dimensions, embeddingModel, passage, rerankerModel } from "./semantic.mjs";
-import { distinctRecords, matchesKind, normalize, prepareIndex, searchEntries, searchWithRelated } from "./static/search.mjs";
+import { distinctRecords, matchesKind, normalize, prepareIndex, prioritizeOtherKind, searchEntries, searchWithRelated } from "./static/search.mjs";
 import { rankRelated, relatedTerms } from "./static/related-search.mjs";
 
 const path = "/api/search";
@@ -52,8 +53,9 @@ async function readQuery(request) {
     }
     const input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, length)));
     if (!input || typeof input.query !== "string" || input.query.length > 120 || !input.query.trim() ||
-        (input.kind !== undefined && !kinds.has(input.kind))) return null;
-    return { query: input.query.trim(), kind: input.kind };
+        (input.kind !== undefined && !kinds.has(input.kind)) ||
+        (input.mode !== undefined && (input.mode !== "contact-routing" || input.kind !== undefined))) return null;
+    return { query: input.query.trim(), kind: input.kind, mode: input.mode };
   } catch {
     return null;
   }
@@ -91,6 +93,20 @@ function fuse(...rankings) {
   return [...scores].sort((a, b) => b[1] - a[1]).map(([order]) => order);
 }
 
+async function embedQuery(ai, query) {
+  const embedding = await ai.run(embeddingModel, {
+    input: ["task: search result | query: " + query], dimensions, encoding_format: "base64",
+  });
+  return decodeEmbedding(embedding.data[0].embedding);
+}
+
+function routingResponse(candidates, related = false) {
+  return json({
+    routing: candidates.length ? "matched" : "no-match",
+    results: candidates.map((record) => publicRecord({ ...record, related })),
+  });
+}
+
 function publicRecord({ kind, question, answer, detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
   answerStatus, answerReferralUrl }) {
   return { kind, question, answer: answer.slice(0, 1800), detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
@@ -109,7 +125,8 @@ export function createWorker() {
       readAsset(binding, files.index),
       readAsset(binding, files.related),
     ]);
-    corpus = { files, index: prepareIndex(records), related };
+    const index = prepareIndex(records);
+    corpus = { files, index, related, contacts: index.filter((record) => matchesKind(record, "contact")) };
     return corpus;
   }
 
@@ -134,39 +151,52 @@ export function createWorker() {
       }
       const input = await readQuery(request);
       if (!input) return json({ error: "Invalid search" }, 400);
-      const { query, kind } = input;
+      const { query, kind, mode } = input;
       const limitKey = normalizeRateLimitKey(request.headers.get("CF-Connecting-IP"));
       if (env.SEARCH_LIMIT && !(await env.SEARCH_LIMIT.limit({ key: limitKey })).success) {
         return json({ error: "Search temporarily limited" }, 429);
       }
       try {
-        const { files, index, related } = await loadCorpus(env.ASSETS);
+        const { files, index, related, contacts } = await loadCorpus(env.ASSETS);
+        if (mode === "contact-routing") {
+          const exact = exactContacts(contacts, query);
+          if (exact.length || needsLocalOffice(query) || !contacts.length) return routingResponse(exact);
+          try {
+            const embeddingIndex = env.AI && await loadVectors(env.ASSETS, files, index.length);
+            if (embeddingIndex) {
+              const vector = await embedQuery(env.AI, query);
+              return routingResponse(selectContact(rankContacts(contacts, vector, embeddingIndex)), true);
+            }
+          } catch {
+            // The contact directory remains available through the regular search.
+          }
+          return json({ routing: "unavailable", results: [] });
+        }
         const strict = searchEntries(index, query).filter((record) => matchesKind(record, kind));
+        const results = (records) => (kind ? records : prioritizeOtherKind(records, MAX_RESULTS))
+          .slice(0, MAX_RESULTS).map(publicRecord);
         const key = normalize(query);
         // Preserve strong short keyword searches and direct access by FAQ ID or exact title.
         if (strict.some(({ normalizedId, questionKey }) => normalizedId === key || questionKey === key) ||
             (strict.length && key.length <= 24 && !/[。?？、]|です|ます/.test(query))) {
-          return json({ results: strict.slice(0, MAX_RESULTS).map(publicRecord) });
+          return json({ results: results(strict) });
         }
         const { terms, expansion } = relatedTerms(query, normalize);
         if (![...terms, ...expansion].some((word) => Object.hasOwn(related, word))) {
-          return json({ results: strict.slice(0, MAX_RESULTS).map(publicRecord) });
+          return json({ results: results(strict) });
         }
         const local = () => searchWithRelated(index, query, kind, () => related);
         const embeddingIndex = env.AI && await loadVectors(env.ASSETS, files, index.length);
-        if (!embeddingIndex) return json({ results: (await local()).slice(0, MAX_RESULTS).map(publicRecord) });
+        if (!embeddingIndex) return json({ results: results(await local()) });
 
         try {
-          const embedding = await env.AI.run(embeddingModel, {
-            input: ["task: search result | query: " + query],
-            dimensions, encoding_format: "base64",
-          });
-          const semantic = semanticOrder(decodeEmbedding(embedding.data[0].embedding), embeddingIndex, index, kind);
+          const vector = await embedQuery(env.AI, query);
+          const semantic = semanticOrder(vector, embeddingIndex, index, kind);
           const rank = (terms) => rankRelated(related, index.length, { terms, expansion: new Set() })
             .filter((order) => matchesKind(index[order], kind)).slice(0, MAX_RESULTS);
           const fused = distinctRecords(fuse(rank(terms), semantic, rank(expansion)).map((order) => index[order]));
           const pool = fused.slice(0, 20);
-          if (!pool.length) return json({ results: (await local()).slice(0, MAX_RESULTS).map(publicRecord) });
+          if (!pool.length) return json({ results: results(await local()) });
           const { response } = await env.AI.run(rerankerModel, {
             query, contexts: pool.map((record) => ({ text: passage(record, 240, "\n") })), top_k: pool.length,
           });
@@ -176,10 +206,10 @@ export function createWorker() {
           if (new Set(reordered).size !== pool.length) throw new Error("Incomplete reranking response");
           return json({
             retrieval: "semantic",
-            results: [...reordered, ...fused.slice(20, MAX_RESULTS)].map((record) => publicRecord({ ...record, related: true })),
+            results: results([...reordered, ...fused.slice(20)].map((record) => ({ ...record, related: true }))),
           });
         } catch {
-          return json({ results: (await local()).slice(0, MAX_RESULTS).map(publicRecord) });
+          return json({ results: results(await local()) });
         }
       } catch {
         return json({ error: "Search temporarily unavailable" }, 503);

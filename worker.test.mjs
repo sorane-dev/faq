@@ -30,12 +30,12 @@ const assets = {
   "/index.json": records,
   "/related.json": buildRelatedIndex(records, normalize),
 };
-function fixture({ limited = false, modelFailure = false, vectorsAvailable = true } = {}) {
+function fixture({ limited = false, modelFailure = false, vectorsAvailable = true, vectorData = vectors } = {}) {
   const calls = [];
   const env = {
     ASSETS: {
       async fetch(url) {
-        if (url.pathname === "/index.f32" && vectorsAvailable) return new Response(vectors.buffer);
+        if (url.pathname === "/index.f32" && vectorsAvailable) return new Response(vectorData.buffer);
         if (Object.hasOwn(assets, url.pathname)) return Response.json(assets[url.pathname]);
         return new Response(null, { status: 404 });
       },
@@ -86,6 +86,43 @@ test("semantic search includes contact details and official directories in the c
   assert.deepEqual(calls, [embeddingModel, rerankerModel]);
 });
 
+test("contact routing looks up exact phone numbers with published details", async () => {
+  const { request, calls } = fixture({ vectorsAvailable: false });
+  const response = await request({ query: "０３-１２３４-５６７８", mode: "contact-routing" });
+  const { routing, results } = await response.json();
+  assert.equal(routing, "matched");
+  assert.deepEqual(results.map(({ url }) => url), [office.url]);
+  assert.deepEqual(results[0].contact, office.contact);
+  assert.deepEqual(calls, []);
+});
+
+test("contact routing can use vectors when no query term appears in the corpus", async () => {
+  const vectorData = new Float32Array(vectors.length);
+  vectorData.set(axis, 0); // The FAQ is an equally close neighbour and outside the routing candidate pool.
+  vectorData.set(axis, 2 * dimensions);
+  vectorData[dimensions + 1] = 1;
+  const { request, calls } = fixture({ vectorData });
+  const { routing, results } = await (await request({ query: "手紙をなくしてしまいました", mode: "contact-routing" })).json();
+  assert.equal(routing, "matched");
+  assert.deepEqual(results.map(({ url, related }) => [url, related]), [[office.url, true]]);
+  assert.deepEqual(calls, [embeddingModel]);
+});
+
+test("contact routing declines uncertain matches and reports unavailable inference separately", async () => {
+  const vectorData = new Float32Array(vectors.length);
+  for (const order of [1, 2]) vectorData[order * dimensions + 1] = 1;
+  for (const options of [{}, { vectorData }, { modelFailure: true }, { vectorsAvailable: false }]) {
+    const { request } = fixture(options);
+    const response = await request({ query: "何をすればよいですか", mode: "contact-routing" });
+    const routing = options.modelFailure || options.vectorsAvailable === false ? "unavailable" : "no-match";
+    assert.deepEqual(await response.json(), { routing, results: [] });
+  }
+  const { request, calls } = fixture();
+  const local = await request({ query: "区役所の住民票担当の電話番号を教えて", mode: "contact-routing" });
+  assert.deepEqual(await local.json(), { routing: "no-match", results: [] });
+  assert.deepEqual(calls, []);
+});
+
 test("the same endpoint returns keyword candidates when vectors or inference are unavailable", async () => {
   for (const options of [{ vectorsAvailable: false }, { modelFailure: true }]) {
     const { request } = fixture(options);
@@ -102,6 +139,8 @@ test("invalid, overlong, cross-origin, and rate-limited requests stay outside in
   assert.equal((await request({ query: "あ".repeat(1000) })).status, 400);
   assert.equal((await request({ query: "" })).status, 400);
   assert.equal((await request({ query, kind: "wrong" })).status, 400);
+  assert.equal((await request({ query, mode: "wrong" })).status, 400);
+  assert.equal((await request({ query, mode: "contact-routing", kind: "faq" })).status, 400);
   const badOrigin = await request({ query }, {
     headers: { Origin: "https://other.example", "Content-Type": "application/json" },
   });
@@ -125,6 +164,7 @@ test("rate limiter normalizes IPv6 /64 before parsing body and search results ca
     question: `児童手当の手続き ${i}`,
     answer: "申請の手順を案内します。",
   }));
+  manyRecords.push({ ...office, question: "担当窓口", answer: "児童手当の申請についての相談。" });
   const manyAssets = {
     "/offline.json": { index: "/index.json", related: "/related.json" },
     "/index.json": manyRecords,
@@ -156,6 +196,7 @@ test("rate limiter normalizes IPv6 /64 before parsing body and search results ca
   assert.equal(r1.status, 200);
   const data = await r1.json();
   assert.equal(data.results.length, 50);
+  assert.equal(data.results.at(-1).url, office.url);
 
   const r2 = await send("2001:0db8:0001:0002:ffff::9999");
   assert.equal(r2.status, 200);

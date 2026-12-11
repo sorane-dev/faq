@@ -48,6 +48,8 @@ WebMCPを有効にしたブラウザーでは、トップページを開くと `
 
 総務省 Govbot の「国等の相談窓口はこちら」と、他の分野で同じ窓口形式（「対象業務等」欄）を採用しているレコードをトップページ下部の窓口一覧（`/#contacts`）と `/data/contacts-current.json` に収録します。検索結果から取扱業務、受付時間、電話やWebなどの公開された連絡先を確認できます。個別窓口は Govbot の窓口案内を出典とし、各機関の管轄・地域別の一覧は公式リンクで案内します。配布JSONには原文と構造化した窓口情報が入り、`directories` に機関別の一覧を収録します。
 
+「問い合わせ先を探す」では、入力に対応する問い合わせ先の候補をオンラインで探します。対象業務と、掲載されている電話・受付時間・公式リンクを確認できます。試作の方式と評価結果は[窓口検索ベンチマーク](contact-routing/README.md)にあります。
+
 現在のFAQ配布データは `/data/faq-current.json` と対応するCSVです。従来の `/data/faq-YYYY-MM-DD.*` は Govbot の版別配布として扱います。移動した回答ページは元のIDのURLから窓口詳細に移動できます。
 
 Govbotは総務省が配布するデータです。現行JSONとWebMCPの `sourcePublisher`、`sourceRole`、`sourceUrl` で回答本文の出典を示し、`sourceRole: "distribution"` はデータの配布元を表します。農水省の公式案内と照合したGovbotの有機JAS、種苗法、令和8年熊本地震のFAQには、制度の案内機関とURLを `agency`、`agencyUrl` で追加します。

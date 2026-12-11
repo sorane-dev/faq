@@ -480,6 +480,7 @@ html("index.html", site.title, `
       <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off">
       <button type="submit">検索</button>
     </div>
+    ${contacts.length ? '<button id="contact-routing" class="secondary" type="submit">問い合わせ先を探す</button>' : ""}
   </form>
   <p class="search-privacy">オンライン検索では検索語を検索サービスに送信します。</p>
   <noscript><p>分野別のFAQと窓口一覧を閲覧できます。</p></noscript>
@@ -492,6 +493,7 @@ html("index.html", site.title, `
   <ol id="hits" class="items"></ol>
   <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
   <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="/data.html#sources">公式の出典を探す</a></div>
+  ${contacts.length ? '<div id="contact-routing-help" hidden><a href="#contacts">窓口一覧を見る</a></div>' : ""}
 </section>
 <section id="topics" aria-labelledby="topics-heading" class="topics">
   <div class="explore-heading">

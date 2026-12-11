@@ -90,21 +90,33 @@ export function matchesKind(record, kind) {
   return !kind || record.kind === kind || (kind === "contact" && record.kind === "directory");
 }
 
+export function prioritizeOtherKind(records, visible) {
+  if (records.length <= visible) return records;
+  const other = records[0].kind === "faq" ? ["contact", "directory"] : ["faq"];
+  const position = records.findIndex((record) => other.includes(record.kind));
+  if (position >= visible) {
+    const [record] = records.splice(position, 1);
+    records.splice(visible - 1, 0, record);
+  }
+  return records;
+}
+
 export async function searchWithRelated(index, text, kind, loadRelated) {
   const acceptsKind = (result) => matchesKind(result, kind);
   const matches = searchEntries(index, text).filter(acceptsKind);
+  const limit = (records) => (kind ? records : prioritizeOtherKind(records, 50)).slice(0, 50);
   const query = normalize(text);
   if (matches.length >= 5 || matches.some(({ normalizedId, questionKey }) =>
-    normalizedId === query || questionKey === query)) return matches.slice(0, 50);
+    normalizedId === query || questionKey === query)) return limit(matches);
 
   const words = relatedTerms(text, normalize);
-  if (words.terms.size < 2 && !words.expansion.size) return matches.slice(0, 50);
+  if (words.terms.size < 2 && !words.expansion.size) return limit(matches);
   const postings = await loadRelated();
-  if (!postings) return matches.slice(0, 50);
+  if (!postings) return limit(matches);
   const related = rankRelated(postings, index.length, words)
     .map((order) => index[order]).filter(acceptsKind)
     .map((record) => ({ ...record, related: true }));
-  return distinctRecords([...matches, ...related]).slice(0, 50);
+  return limit(distinctRecords([...matches, ...related]));
 }
 
 function contactDetails(contact) {
@@ -164,6 +176,9 @@ function mountSearch(form) {
   const hits = document.querySelector("#hits");
   const more = document.querySelector("#more-results");
   const help = document.querySelector("#search-help");
+  const heading = document.querySelector("#results-heading");
+  const routingButton = form.querySelector("#contact-routing");
+  const routingHelp = document.querySelector("#contact-routing-help");
   const pageSize = 12;
   let index;
   let relatedIndex;
@@ -237,38 +252,43 @@ function mountSearch(form) {
     return { matches: await searchWithRelated(await index, text, kind, loadRelated), local: true };
   }
 
-  async function searchOnline(text, kind, signal) {
+  async function searchOnline(text, kind, signal, mode) {
     if (!navigator.onLine) return null;
     const response = await fetch("/api/search", {
       method: "POST", cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: text, kind }),
+      body: JSON.stringify({ query: text, kind, mode }),
       signal: AbortSignal.any([AbortSignal.timeout(4000), ...(signal ? [signal] : [])]),
     });
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return null;
     const result = await response.json();
-    return Array.isArray(result.results) ? { matches: result.results } : null;
+    return Array.isArray(result.results) ? { matches: result.results, routing: result.routing } : null;
   }
 
   async function findMatches(text, kind, signal) {
     const online = await searchOnline(text, kind, signal).catch(() => null);
     signal?.throwIfAborted();
     const result = online ?? await searchLocally(text, kind);
-    const { matches } = result;
-    // Keep FAQ and contact visible together even when one type has many close matches.
-    if (!kind && matches.length) {
-      const other = matches[0].kind === "faq" ? ["contact", "directory"] : ["faq"];
-      const index = matches.findIndex((record) => other.includes(record.kind));
-      if (index >= pageSize) {
-        const [record] = matches.splice(index, 1);
-        matches.splice(pageSize - 1, 0, record);
-      }
-    }
+    if (!kind) prioritizeOtherKind(result.matches, pageSize);
     return result;
   }
 
   function showMatches(found) {
     matches = found.matches;
+    rendered = 0;
+    if (found.routing) {
+      if (matches.length) {
+        searchMode.textContent = "取扱業務と連絡先を確認してから、お問い合わせください。";
+        searchMode.hidden = false;
+        addResults();
+      } else {
+        status.textContent = found.routing === "no-match"
+          ? "収録データから案内できる窓口が見つかりませんでした。手続き名や制度名を加えてお試しください。"
+          : "オンラインで窓口候補を探せませんでした。「検索」からキーワードでお探しください。";
+        routingHelp.hidden = false;
+      }
+      return;
+    }
     if (found.savedAt) {
       const date = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
       searchMode.textContent = `端末の保存データで検索しています（${date.format(new Date(found.savedAt))}確認分）。`;
@@ -276,7 +296,6 @@ function mountSearch(form) {
       searchMode.textContent = found.local ? "キーワードで検索しています。" : "";
     }
     searchMode.hidden = !searchMode.textContent;
-    rendered = 0;
     if (matches.length) addResults();
     else {
       status.textContent = "一致するFAQ・窓口はありません。短いキーワードでお試しください。";
@@ -284,7 +303,7 @@ function mountSearch(form) {
     }
   }
 
-  async function refresh(scroll = false) {
+  async function refresh(scroll = false, routeContact = false) {
     activeSearch?.abort();
     const controller = new AbortController();
     activeSearch = controller;
@@ -293,18 +312,23 @@ function mountSearch(form) {
     hits.replaceChildren();
     more.hidden = true;
     help.hidden = true;
+    if (routingHelp) routingHelp.hidden = true;
+    heading.textContent = routeContact ? "問い合わせ先の候補" : "検索結果";
     searchMode.hidden = true;
     results.hidden = !text;
     if (!text) {
       results.removeAttribute("aria-busy");
       return;
     }
-    status.textContent = "FAQと窓口を検索しています。";
+    status.textContent = routeContact ? "問い合わせ先を探しています。" : "FAQと窓口を検索しています。";
     results.setAttribute("aria-busy", "true");
     try {
-      const found = await findMatches(text, undefined, controller.signal);
+      const found = routeContact
+        ? await searchOnline(text, undefined, controller.signal, "contact-routing").catch(() => null)
+        : await findMatches(text, undefined, controller.signal);
       if (revision !== request) return;
-      showMatches(found);
+      if (routeContact && !found?.routing) showMatches({ matches: [], routing: "unavailable" });
+      else showMatches(found);
     } catch {
       if (revision !== request) return;
       status.textContent = "検索用データを読み込めませんでした。下の一覧からお探しください。";
@@ -320,19 +344,22 @@ function mountSearch(form) {
   function loadAddress(scroll = false) {
     const params = new URLSearchParams(location.hash.slice(1));
     query.value = (params.get("q") ?? "").slice(0, 120);
-    refresh(scroll && !!query.value);
+    refresh(scroll && !!query.value, Boolean(routingButton && params.get("mode") === "contact"));
   }
 
-  function updateAddress(term) {
-    const address = term ? "#" + new URLSearchParams({ q: term }) : location.pathname;
+  function updateAddress(term, routeContact = false) {
+    const params = new URLSearchParams({ q: term });
+    if (routeContact) params.set("mode", "contact");
+    const address = term ? "#" + params : location.pathname;
     history.replaceState(null, "", address);
   }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const term = query.value.trim();
-    updateAddress(term);
-    refresh(!!term);
+    const routeContact = Boolean(routingButton && event.submitter === routingButton);
+    updateAddress(term, routeContact);
+    refresh(!!term, routeContact);
   });
   more.addEventListener("click", () => {
     const firstNewIndex = rendered;
@@ -374,6 +401,8 @@ function mountSearch(form) {
         hits.replaceChildren();
         more.hidden = true;
         help.hidden = true;
+        if (routingHelp) routingHelp.hidden = true;
+        heading.textContent = "検索結果";
         results.hidden = false;
         results.removeAttribute("aria-busy");
         showMatches(found);
