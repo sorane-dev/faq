@@ -39,6 +39,7 @@ async function mount() {
   const record = (await readSaved(pack, "index")).find(({ url }) => url === path);
   if (!record) return;
   title.textContent = record.question;
+  if (record.kind === "faq") title.classList.add("faq-question-lead");
   details.replaceChildren();
   if (record.detail) details.append(element("p", record.detail));
   details.append(element("p", record.answer));
