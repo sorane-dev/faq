@@ -60,14 +60,15 @@ jobs:
         run: |
           node faq/build.ts --collection
 
-          # Each browser suite starts with a fresh preview search limit.
+          # Wrangler persists local rate limits, so give each suite its own state directory.
           check_preview() (
             port=$1
             script=$2
             shift 2
             origin="http://localhost:${port}"
             log="${RUNNER_TEMP}/faq-preview-${port}.log"
-            faq/node_modules/.bin/wrangler --cwd faq dev --local --infer-origin-from-routes false --port "$port" > "$log" 2>&1 &
+            faq/node_modules/.bin/wrangler dev --cwd faq --local --infer-origin-from-routes false \
+              --port "$port" --persist-to "${RUNNER_TEMP}/faq-state-${port}" > "$log" 2>&1 &
             preview=$!
             trap 'kill "$preview" 2>/dev/null || true; wait "$preview" 2>/dev/null || true; cat "$log"' EXIT
             for attempt in {1..30}; do
