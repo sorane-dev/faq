@@ -266,8 +266,21 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .contact-browse summary:focus-visible { outline: 3px solid #a35612; outline-offset: 3px; }
 .contact-browse { margin-top: 1.25rem; }
 .breadcrumb { margin-block: 1.5rem .65rem; color: var(--subtle); font-size: .94rem; }
-.topic-page h1, .faq-header h1, .dataset-header h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
+.topic-page h1, .dataset-header h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
 .faq-page, .dataset-page, .topic-page { margin-block: 2.5rem; }
+.faq-header h1, .faq-question-lead {
+  margin: 0;
+  padding: .7rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: var(--tint);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.65;
+  letter-spacing: normal;
+  text-wrap: wrap;
+  overflow-wrap: anywhere;
+}
 .faq-answer, .dataset-body, .contact-page { overflow-wrap: anywhere; }
 .contact-page { margin-block: 2.5rem; }
 .contact-page h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
@@ -276,9 +289,10 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .contact-fields dd { margin: .15rem 0 0; }
 .contact-original { margin-block: 1.6rem; }
 .contact-original summary { cursor: pointer; color: var(--accent); }
-.faq-list { border-top: 1px solid var(--line); margin-top: 1.6rem; padding-top: .5rem; }
+.faq-list { margin-top: 1rem; }
 .faq-question { display: none; }
 .faq-answer { line-height: 1.85; }
+.faq-answer > :first-child { margin-block-start: 0; }
 .faq-answer h3 { margin-top: 2rem; }
 table { border-collapse: collapse; width: 100%; }
 td, th { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
