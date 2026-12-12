@@ -59,16 +59,27 @@ jobs:
       - name: Build and check the static site
         run: |
           node faq/build.ts --collection
-          npm run dev --prefix faq -- --local --infer-origin-from-routes false --port 4187 > "${RUNNER_TEMP}/faq-preview.log" 2>&1 &
-          preview=$!
-          trap 'kill "$preview" 2>/dev/null || true; cat "${RUNNER_TEMP}/faq-preview.log"' EXIT
-          for attempt in {1..30}; do
-            if curl -fsS http://localhost:4187/ -o /dev/null; then break; fi
-            if [ "$attempt" -eq 30 ]; then exit 1; fi
-            sleep 1
-          done
-          node faq/check.mjs http://localhost:4187 --multi-source --expect-current --expanded --webmcp
-          node faq/check-pwa.mjs http://localhost:4187
+
+          # Each browser suite starts with a fresh preview search limit.
+          check_preview() (
+            port=$1
+            script=$2
+            shift 2
+            origin="http://localhost:${port}"
+            log="${RUNNER_TEMP}/faq-preview-${port}.log"
+            faq/node_modules/.bin/wrangler --cwd faq dev --local --infer-origin-from-routes false --port "$port" > "$log" 2>&1 &
+            preview=$!
+            trap 'kill "$preview" 2>/dev/null || true; wait "$preview" 2>/dev/null || true; cat "$log"' EXIT
+            for attempt in {1..30}; do
+              if curl -fsS "$origin/" -o /dev/null 2>/dev/null; then break; fi
+              if [ "$attempt" -eq 30 ]; then exit 1; fi
+              sleep 1
+            done
+            node "$script" "$origin" "$@"
+          )
+
+          check_preview 4187 faq/check.mjs --multi-source --expect-current --expanded --webmcp
+          check_preview 4188 faq/check-pwa.mjs
           npm run deploy --prefix faq -- --dry-run
 
       - name: Deploy to faq.sorane.dev
@@ -85,8 +96,8 @@ jobs:
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
         run: |
           for attempt in {1..12}; do
-            if node faq/check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp &&
-              node faq/check-pwa.mjs https://faq.sorane.dev --semantic; then exit 0; fi
+            if node faq/check-pwa.mjs https://faq.sorane.dev --semantic &&
+              node faq/check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp; then exit 0; fi
             if [ "$attempt" -lt 12 ]; then sleep 20; fi
           done
           exit 1

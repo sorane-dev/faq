@@ -26,10 +26,13 @@ try {
 
   const form = page.getByLabel("FAQ・窓口を検索");
   const phrase = "戸籍の写しを取るつもりなのですが、本籍がどこなのか分かりません。自分で確認する手段は何がありますか？";
-  const response = page.waitForResponse((request) => new URL(request.url()).pathname === "/api/search");
+  const response = page.waitForResponse((candidate) =>
+    candidate.request().method() === "POST" && new URL(candidate.url()).pathname === "/api/search");
   await form.fill(phrase);
   await form.press("Enter");
-  const cloud = await (await response).json();
+  const onlineSearch = await response;
+  assert.equal(onlineSearch.status(), 200, "Initial online FAQ search must return HTTP 200");
+  const cloud = await onlineSearch.json();
   assert.ok(cloud.results.length);
   if (semantic) assert.equal(cloud.retrieval, "semantic");
   await expect(page.locator("#hits > li > a").first()).toBeVisible();
