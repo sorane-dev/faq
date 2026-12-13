@@ -1,6 +1,10 @@
 # くらしの行政FAQ
 
-[faq.sorane.dev](https://faq.sorane.dev/) は、府省庁の公開FAQを空音で検索・閲覧できるように整形します。質問別ページ、分野別一覧、窓口ディレクトリ、CSV・JSON・OKFC は同じ収集結果から生成します。FAQと窓口は同じ検索欄から探せます。検索はブラウザー内で実行し、検索語は URL のフラグメントに入ります。
+[faq.sorane.dev](https://faq.sorane.dev/) は、府省庁の公開FAQを空音で検索・閲覧できるように整形します。質問別ページ、分野別一覧、窓口ディレクトリ、CSV・JSON・OKFC は同じ収集結果から生成します。FAQと窓口は同じ検索欄から探せます。
+
+オンラインではサイトの検索APIに検索語を送ります。質問やIDの完全一致を優先し、自然文ではWorkers AIの意味検索と再ランキングで関連候補を探します。検索APIは掲載済みのFAQや窓口を返します。検索語はURLのフラグメントにも入り、アプリでは検索APIのリクエスト本文を保存しません。
+
+インストールしたアプリを最初にオンラインで開くと、FAQ本文、窓口情報、索引を保存します。通常のタブからは「オフライン用データを保存」でも利用できます。通信できないときには保存済み索引で検索し、FAQ本文や窓口の電話番号・受付時間を閲覧できます。公式サイトのリンクは接続中に開けます。保存データはオンラインで開いたときに確認し、新しい版の保存が完了した時点で切り替えます。
 
 ## ビルドと確認
 
@@ -12,12 +16,13 @@ npm ci --prefix faq
 python3 -m pip install lxml==6.1.1
 node faq/crawl.ts
 node faq/build.ts --collection
-npm run dev --prefix faq -- --port 4187
+npm run dev --prefix faq -- --local --infer-origin-from-routes false --port 4187
 # 別のターミナルで実行します。
 node faq/check.mjs http://localhost:4187 --multi-source --expanded --webmcp
+node faq/check-pwa.mjs http://localhost:4187
 ```
 
-取得したデータは `faq/.sorane/collection.json`、ビルドしたサイトは `faq/dist/` に生成されます。後者だけを Cloudflare Workers Static Assets に配置します。収集せずに既存の Govbot 原本だけを使う場合は `node faq/build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。
+取得したデータは `faq/.sorane/collection.json`、ビルドしたサイトは `faq/dist/` に生成されます。静的ファイルと検索APIを同じWorkerで配信します。収集せずに既存の Govbot 原本だけを使う場合は `node faq/build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。ローカルのプレビューではキーワード検索とオフライン動作を確認できます。
 
 ## 文字サイズと音声入力
 
@@ -31,15 +36,29 @@ node faq/check.mjs http://localhost:4187 --multi-source --expanded --webmcp
 
 府省庁・独立行政法人・裁判所や個別の行政サービスの収集候補は `candidate-sources.jsonl` に管理します。各回、HTMLのFAQ本文と確認待ちのページを取得し、年金・マイナポータル・e-Taxの目次から新しい個別ページも探索します。本文の整形・公開に使う利用条件は `candidates.ts` のURL範囲に対応しています。範囲外の候補や解説記事、PDFには原典へのリンクを掲載します。全候補URLと本文の収録状況は [収集対象一覧（JSON）](https://faq.sorane.dev/data/faq-sources-current.json) から取得できます。
 
+公正取引委員会の3資料は、`robots.txt` がHTTP 403で取得できない回に `source-snapshots/jftc.json` の取得済み本文を収録します。検索結果と回答ページに保存版の取得日を表示し、配布JSONの出典には `snapshotAt` を付けます。保存版は公正取引委員会の公式FAQから抽出・整形したものです。 [公正取引委員会の利用条件](https://www.jftc.go.jp/kiyaku/index.html)
+
+## FAQデータの点検
+
+`node faq/audit-data.mjs faq/dist/data` は、生成済みの公開FAQと窓口データをWorkers AIで点検します。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を使い、候補と今回のAPI使用量を `faq/.sorane/data-audit/` に書きます。参照したIDと原文の引用を記録し、同じ入力の完了済みバッチは再利用します。
+
+質問と無関係な回答や数値の不整合を原典で確認した場合は、掲載ページに注記と所管機関の案内を出します。該当レコードは現行JSON・検索API・WebMCPで `answerStatus: "official-referral"` と、案内先の `answerReferralUrl` を持ちます。配布元や出典URLと元の質問IDも収録します。Govbotの元の回答は版別データで確認できます。
+
 ## ブラウザーのAIアシスタント
 
-WebMCPを有効にしたブラウザーでは、トップページを開くと `search_site` が利用できます。キーワードでFAQ、窓口、公式案内を検索し、画面にも同じ検索結果を表示します。結果には原典URLが含まれ、公式リンク型の項目は原典へ遷移します。実装は空音の検索ツール登録と共通です。プレビュー版のChromeで試す場合は [ChromeのWebMCP案内](https://developer.chrome.com/docs/ai/webmcp) を参照してください。
+WebMCPを有効にしたブラウザーでは、トップページを開くと `search_site` が利用できます。FAQ、窓口、公式案内を検索し、画面にも同じ検索結果を表示します。結果には原典URLが含まれ、関連候補には `match: "related"` が付きます。公式リンク型の項目は原典へ遷移します。実装は空音の検索ツール登録と共通です。プレビュー版のChromeで試す場合は [ChromeのWebMCP案内](https://developer.chrome.com/docs/ai/webmcp) を参照してください。
 
 ## 窓口データ
 
-総務省 Govbot の「国等の相談窓口はこちら」と、他の分野で同じ窓口形式（「対象業務等」欄）を採用しているレコードをトップページの窓口一覧（`/#contacts`）と `/data/contacts-current.json` に収録します。JSONには原典のID、表示名、取扱業務、担当、受付時間、電話・Web・チャットの連絡手段と原文を収録します。個別窓口は Govbot の窓口案内を出典とし、各機関の管轄・地域別の一覧は公式リンクで案内します。配布JSONでは `directories` に窓口一覧の出典を収録します。
+総務省 Govbot の「国等の相談窓口はこちら」と、他の分野で同じ窓口形式（「対象業務等」欄）を採用しているレコードをトップページ下部の窓口一覧（`/#contacts`）と `/data/contacts-current.json` に収録します。検索結果から取扱業務、受付時間、電話やWebなどの公開された連絡先を確認できます。個別窓口は Govbot の窓口案内を出典とし、各機関の管轄・地域別の一覧は公式リンクで案内します。配布JSONには原文と構造化した窓口情報が入り、`directories` に機関別の一覧を収録します。
+
+「問い合わせ先を探す」では、入力に対応する問い合わせ先の候補をオンラインで探します。対象業務と、掲載されている電話・受付時間・公式リンクを確認できます。試作の方式と評価結果は[窓口検索ベンチマーク](contact-routing/README.md)にあります。
 
 現在のFAQ配布データは `/data/faq-current.json` と対応するCSVです。従来の `/data/faq-YYYY-MM-DD.*` は Govbot の版別配布として扱います。移動した回答ページは元のIDのURLから窓口詳細に移動できます。
+
+Govbotは総務省が配布するデータです。現行JSONとWebMCPの `sourcePublisher`、`sourceRole`、`sourceUrl` で回答本文の出典を示し、`sourceRole: "distribution"` はデータの配布元を表します。農水省の公式案内と照合したGovbotの有機JAS、種苗法、令和8年熊本地震のFAQには、制度の案内機関とURLを `agency`、`agencyUrl` で追加します。
+
+Govbotの原本で「種苗法」に誤分類された質問は、公式案内と照合し、食品ロス削減、食品リサイクル、容器包装の識別表示の分野に掲載します。質問と回答は元のIDのページと整形済みデータに収録し、農林水産省・経済産業省の案内も掲載します。原本のExcelは配布元から取得できます。
 
 ## ChromeのAIでFAQを探す実験
 
@@ -49,7 +68,7 @@ WebMCPを有効にしたブラウザーでは、トップページを開くと `
 
 ## 定期更新
 
-GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ローカルのブラウザー検証、デプロイの dry run がすべて成功した回に公開します。既存の必須収集元や拡張後のFAQ全体を確認できなかった回は、前回公開したサイトを提供します。個別候補の取得結果も出典一覧に記録します。公開ステップは `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を使います。トークンには `sorane-faq` を更新できる権限が必要です。公開直後の確認は、Cloudflareのキャッシュが切り替わるまで再試行し、公開ページと配布データの収集日時を今回のビルドと照合します。
+GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node faq/prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。公開前に、前回20件以上収録し、引き続き対象となる資料で収録件数が半数未満に落ちていないか、原典URLごとと掲載機関ごとに確認します。該当する場合は公開を保留し、原典の移転・掲載終了・取得失敗を確認します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
 
 ## 国税庁FAQのSQLiteデータベース
 

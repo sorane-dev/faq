@@ -1,14 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { buildPage, escapeHtml, mergeConfig, runBuild } from "@sorane/core";
+import { buildPage, escapeHtml, isSafeUrl, mergeConfig, runBuild } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
 import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
+import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govbot.ts";
+import { reviewAnswer } from "./reviewed-answers.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { contactBrowse, renderContacts } from "./contact-pages.ts";
+import { renderSourceList } from "./source-list.ts";
+import { normalize } from "./static/search.mjs";
+import { buildRelatedIndex } from "./static/related-search.mjs";
+import { dimensions, embeddingModel } from "./semantic.mjs";
 
 interface Topic {
   key: string;
@@ -29,12 +35,13 @@ const snapshot: Snapshot = collection?.govbot ?? JSON.parse(execFileSync(
   [join(cwd, "import-govbot.py"), ...args],
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 ));
-const contacts = snapshot.entries.flatMap((entry) => {
+const govbotEntries = snapshot.entries.map(correctGovbotTopic);
+const contacts = govbotEntries.flatMap((entry) => {
   const contact = extractContact(entry);
   return contact ? [contact] : [];
 });
 const contactIds = new Set(contacts.map(({ id }) => id));
-const entries = [...snapshot.entries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []];
+const entries = [...govbotEntries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []].map(reviewAnswer);
 const sourcesById = new Map([govbotSource, ...collection?.sources ?? []].map((source) => [source.id, source]));
 const countsBySource = new Map<string, number>();
 const ids = new Set<string>();
@@ -45,9 +52,24 @@ for (const entry of [...snapshot.entries, ...collection?.entries ?? []]) {
     throw new Error(`Invalid, duplicate or unattributed FAQ: ${entry.id}`);
   }
   ids.add(id);
-  if (!contactIds.has(entry.id)) countsBySource.set(sourceId, (countsBySource.get(sourceId) ?? 0) + 1);
+  if (!contactIds.has(entry.id)) {
+    countsBySource.set(sourceId, (countsBySource.get(sourceId) ?? 0) + 1);
+  }
 }
 const sources = [...sourcesById.values()].filter(({ id }) => countsBySource.has(id));
+
+function provenance(entry: Entry) {
+  const sourceId = entry.sourceId ?? govbotSource.id;
+  const isGovbot = sourceId === govbotSource.id;
+  return {
+    sourceId,
+    originalId: entry.originalId ?? entry.id,
+    sourceUrl: entry.sourceUrl ?? snapshot.source,
+    sourcePublisher: sourcesById.get(sourceId)!.publisher,
+    sourceRole: isGovbot ? "distribution" : "original",
+    ...(isGovbot ? govbotAgency(entry) : undefined),
+  };
+}
 const content = join(cwd, ".sorane", "content");
 const dist = join(cwd, "dist");
 const themeVersion = createHash("sha256").update(readFileSync(
@@ -92,17 +114,18 @@ function markdownText(text: string): string {
   return text.replace(/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/g, "\\$&");
 }
 
+const answerLink = /<([^<>]+?),\s*(https?:\/\/[^<>\s]+)>/gi;
+
 function answerMarkdown(answer: string): string {
-  const links = /<([^<>\n]+),\s*(https?:\/\/[^<>\s]+)>/gi;
   let text = "";
   let offset = 0;
-  for (const match of answer.matchAll(links)) {
+  for (const match of answer.matchAll(answerLink)) {
     const url = URL.parse(match[2]);
     text += markdownText(answer.slice(offset, match.index));
     if (!url || url.username || url.password) {
       text += markdownText(match[1]);
     } else {
-      text += `[${markdownText(match[1].trim())}](<${url.href}>)`;
+      text += `[${markdownText(match[1].replace(/\s+/g, " ").trim())}](<${url.href}>)`;
     }
     offset = match.index + match[0].length;
   }
@@ -114,7 +137,7 @@ function answerMarkdown(answer: string): string {
 }
 
 function answerText(answer: string): string {
-  return answer.replace(/<([^<>\n]+),\s*https?:\/\/[^<>\s]+>/gi, "$1").replace(/\s+/g, " ").trim();
+  return answer.replace(answerLink, "$1").replace(/\s+/g, " ").trim();
 }
 
 function doc(metadata: Record<string, unknown>, body: string): string {
@@ -166,7 +189,8 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     rootPrefix: "/",
     lang: "ja",
     pageKind: "website",
-    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a>${contacts.length ? `<a href="${contactsHome}">窓口一覧</a>` : ""}<a href="/data.html">FAQデータ</a>${
+    faviconUrl: site.favicon,
+    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a>${
       collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
     extraHead,
@@ -174,7 +198,15 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
   write(join(dist, path), withReadingControls(page));
 }
 
-const references = collection?.references ?? [];
+function safeHrefAttr(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || !isSafeUrl(trimmed)) return "#";
+  return escapeHtml(trimmed);
+}
+
+const collectedReferences = collection?.references ?? [];
+const referenceUrls = new Set(collectedReferences.map(({ url }) => url));
+const references = [...collectedReferences, ...govbotAdditionalGuides.filter(({ url }) => !referenceUrls.has(url))];
 const referenceLabels = {
   faq: "FAQの原典", article: "解説", contact: "窓口一覧", index: "公式の案内",
   pdf: "PDF", review: "確認中", unavailable: "取得できなかった出典",
@@ -188,8 +220,8 @@ const candidateCatalogue = references.length ? `
   <p><a href="/data/faq-sources-current.json">収集対象一覧（JSON）</a></p>
   ${[...linkedSources].sort(([a], [b]) => a.localeCompare(b, "ja")).map(([publisher, list]) => `<details>
     <summary>${escapeHtml(publisher)}（${countFormat.format(list.length)}件）</summary>
-    <ul class="items">${list.map((source) => `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
-      <small>${referenceLabels[source.kind]} · ${source.status === "collected" ? "回答本文を収録"
+    <ul class="items">${list.map((source) => `<li><a href="${safeHrefAttr(source.url)}">${escapeHtml(source.title)}</a>
+      <small>${referenceLabels[source.kind]} · ${source.snapshotAt ? "前回取得時の回答を収録" : source.status === "collected" ? "回答本文を収録"
         : source.status === "unavailable" ? "取得を確認できず" : "公式サイトへ案内"}</small></li>`).join("")}</ul>
   </details>`).join("")}
 </section>` : "";
@@ -213,19 +245,16 @@ const govbotRoot = `/data/faq-${snapshot.date}`;
 const dataRoot = "/data/faq-current";
 const dateLabel = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "UTC" }).format(new Date(snapshot.date));
 const entryCount = countFormat.format(entries.length);
-const checkedLabel = collection && new Intl.DateTimeFormat("ja-JP", {
+const checkedDate = new Intl.DateTimeFormat("ja-JP", {
   dateStyle: "long", timeZone: "Asia/Tokyo",
-}).format(new Date(collection.checkedAt));
+});
+const checkedLabel = collection && checkedDate.format(new Date(collection.checkedAt));
 const sourceLabel = `総務省 Govbot FAQ（${dateLabel}時点）`;
 const sourceTerms = govbotSource.license;
 const sourceSummary = collection
   ? `${sources.length}件の公式出典からFAQを収録しています。`
   : `総務省 Govbot の${dateLabel}版を収録しています。`;
-const originalLinks = sources.map((source) =>
-  `<li><a href="${escapeHtml(source.url)}">${escapeHtml(source.title)}</a>
-    <p>${escapeHtml(source.publisher)} · ${countFormat.format(countsBySource.get(source.id) ?? 0)}件
-    · <a href="${escapeHtml(source.license)}">利用条件</a>${source.catalogUrl
-      ? ` · <a href="${escapeHtml(source.catalogUrl)}">e-Govのデータセット</a>` : ""}</p></li>`).join("\n");
+const originalLinks = renderSourceList(sources, countsBySource);
 const generatorRepository = "https://github.com/sorane-dev/sites";
 const generatorLinkLabel = "サイト生成ツールのソースコード（GitHub）";
 const distributions = [
@@ -237,12 +266,14 @@ const distributions = [
 for (const entry of entries) {
   const topic = topics.get(entry.topic)!;
   const question = entry.question.replace(/\s+/g, " ");
-  const source = sourcesById.get(entry.sourceId ?? govbotSource.id)!;
-  const originUrl = entry.sourceUrl ?? snapshot.source;
-  const originLabel = entry.sourceId ? `${source.publisher}「${source.title}」` : sourceLabel;
-  const originalId = entry.originalId ?? entry.id;
-  const next = entry.sourceId ? ["公式の回答を確認する", originUrl]
-    : nextActions[entry.topic] ?? ["総務省の案内を確認する", snapshot.source];
+  const { sourceId, sourceRole, sourceUrl: originUrl, originalId, agency, agencyUrl } = provenance(entry);
+  const source = sourcesById.get(sourceId)!;
+  const sourceDate = source.snapshotAt ? ` · ${checkedDate.format(new Date(source.snapshotAt))}取得の保存版` :
+    entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : "";
+  const originLabel = sourceRole === "distribution" ? sourceLabel : `${source.publisher}「${source.title}」`;
+  const next = agency && agencyUrl ? [`${agency}の公式案内を確認する`, agencyUrl]
+    : sourceRole === "original" ? ["公式の回答を確認する", originUrl]
+      : nextActions[entry.topic] ?? ["Govbotの配布ページを確認する", snapshot.source];
   const contact = contactsById.get(relatedContactIds[entry.id]);
   const body = [
     `## ${markdownText(question)} {#answer}`,
@@ -254,7 +285,8 @@ for (const entry of entries) {
       : `- [窓口一覧](${contactsHome})`] : []),
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
     "- [すべてのFAQを探す](/)",
-    `**出典** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : ""}
+    ...(agency ? [`**制度の案内機関** ${agency}`] : []),
+    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${sourceDate}
 
 掲載内容は閲覧用に整形しています。図表や最新の情報は公式ページをご確認ください。`,
   ].join("\n\n").replace(/\n\n- \[/g, "\n- [");
@@ -326,34 +358,38 @@ function publishRows(path: string, records: Entry[], combined: boolean) {
   const publicEntries = records.map((entry) => ({
     ...entry,
     url: site.base_url + entryUrl(entry),
-    ...(combined ? {
-      sourceId: entry.sourceId ?? govbotSource.id,
-      originalId: entry.originalId ?? entry.id,
-      sourceUrl: entry.sourceUrl ?? snapshot.source,
-    } : {}),
+    ...(combined ? provenance(entry) : {}),
   }));
   const metadata = combined
     ? { checkedAt: collection?.checkedAt, sources, govbot: { workbook: snapshot.workbook, date: snapshot.date, sha256: snapshot.sha256 } }
     : { source: snapshot.source, workbook: snapshot.workbook, date: snapshot.date, sha256: snapshot.sha256 };
   write(join(dist, `${path}.json`), JSON.stringify({ ...metadata, entries: publicEntries }, null, 2) + "\n");
   write(join(dist, `${path}.csv`), [
-    "ID,第一階層,問い,回答,回答ページ" + (combined ? ",原典ID,出典URL" : ""),
-    ...publicEntries.map(({ id, topic, question, answer, url, originalId, sourceUrl }) =>
-      [id, topic, question, answer, url, ...(combined ? [originalId!, sourceUrl!] : [])].map(csvCell).join(",")),
+    "ID,第一階層,問い,回答,回答ページ" + (combined ? ",原典ID,出典URL,出典機関,出典の役割,制度の案内機関,公式案内URL" : ""),
+    ...publicEntries.map(({ id, topic, question, answer, url, originalId, sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl }) =>
+      [id, topic, question, answer, url, ...(combined
+        ? [originalId!, sourceUrl!, sourcePublisher!, sourceRole === "distribution" ? "配布元" : "原典", agency ?? "", agencyUrl ?? ""]
+        : [])].map(csvCell).join(",")),
   ].join("\r\n") + "\r\n");
 }
-publishRows(govbotRoot, snapshot.entries, false);
+publishRows(govbotRoot, govbotEntries, false);
 publishRows(dataRoot, entries, true);
 
-const faqIndex = entries.map((entry) => ({
-  id: entry.id,
-  kind: "faq",
-  url: entryUrl(entry),
-  question: entry.question.replace(/\s+/g, " "),
-  answer: answerText(entry.answer),
-  detail: [entry.topic, sourcesById.get(entry.sourceId ?? govbotSource.id)!.publisher].join(" · "),
-  sourceUrl: entry.sourceUrl ?? snapshot.source,
-}));
+const faqIndex = entries.map((entry) => {
+  const { sourceId, sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl } = provenance(entry);
+  const attribution = sourceRole === "distribution" ? `${sourcePublisher} Govbot（配布元）` : sourcePublisher;
+  const snapshotAt = sourcesById.get(sourceId)?.snapshotAt;
+  return {
+    id: entry.id,
+    kind: "faq",
+    url: entryUrl(entry),
+    question: entry.question.replace(/\s+/g, " "),
+    answer: answerText(entry.answer),
+    detail: [entry.topic, agency, attribution, snapshotAt && `${checkedDate.format(new Date(snapshotAt))}取得の保存版`].filter(Boolean).join(" · "),
+    sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl,
+    answerStatus: entry.answerStatus, answerReferralUrl: entry.answerReferralUrl,
+  };
+});
 const contactIndex = contacts.map((contact) => ({
   id: contact.id,
   kind: "contact",
@@ -361,29 +397,54 @@ const contactIndex = contacts.map((contact) => ({
   question: contact.name,
   answer: answerText(contact.service),
   keywords: answerText([
-    contact.originalLabel, contact.operator, contact.phone, contact.hours, contact.address,
-    ...contact.channels.flatMap((channel) => channel.kind === "phone" ? [channel.number] : []),
+    contact.originalLabel, contact.operator, contact.phone, contact.hours, contact.address, contact.email, contact.fax,
+    ...contact.channels.flatMap((channel) => channel.kind === "phone" ? [channel.number] : [channel.label, channel.url]),
   ].filter(Boolean).join(" ")),
+  contact: {
+    channels: contact.channels,
+    phone: contact.phone && !contact.channels.some(({ kind }) => kind === "phone") ? answerText(contact.phone) : undefined,
+    hours: contact.hours && answerText(contact.hours),
+    address: contact.address && answerText(contact.address),
+    email: contact.email && answerText(contact.email),
+    fax: contact.fax && answerText(contact.fax),
+  },
   detail: contact.operator?.split("\n")[0],
   sourceUrl: snapshot.source,
+  sourcePublisher: govbotSource.publisher,
+  sourceRole: "distribution",
 }));
+const employmentBenefitsUrl = "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000139508.html";
+const questionKey = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
+const employmentBenefitQuestions = new Set(faqIndex
+  .filter(({ sourceUrl }) => sourceUrl.split("#", 1)[0] === employmentBenefitsUrl)
+  .map(({ question }) => questionKey(question)));
 const referenceIndex = references.flatMap((source) => {
   if (source.status === "collected" || source.status === "unavailable" ||
       source.kind === "index" || source.kind === "review") return [];
   const questions = source.questions?.length ? source.questions : [{ title: source.title, url: source.url }];
-  return questions.map(({ title, url }) => ({
+  // Both agencies list some of the same employment benefit questions.
+  const uniqueQuestions = source.url === "https://www.hellowork.mhlw.go.jp/help/question05.html"
+    ? questions.filter(({ title }) => !employmentBenefitQuestions.has(questionKey(title)))
+    : questions;
+  return uniqueQuestions.map(({ title, url }) => ({
     id: "source-" + createHash("sha256").update(url + "\0" + title).digest("hex").slice(0, 20),
     kind: source.kind === "contact" ? "directory" : "source",
     question: title, url, sourceUrl: url,
     answer: source.kind === "contact" ? "相談先と連絡方法は公式の窓口一覧でご確認ください。" : "詳しくは公式ページをご確認ください。",
-    detail: source.publisher, keywords: source.title,
+    detail: source.publisher, keywords: source.title, sourcePublisher: source.publisher, sourceRole: "original",
   }));
 });
 if (references.length) write(join(dist, "data/faq-sources-current.json"),
   JSON.stringify({ checkedAt: collection?.checkedAt, sources: references }, null, 2) + "\n");
-const indexJson = JSON.stringify([...faqIndex, ...contactIndex, ...referenceIndex]);
-const indexUrl = `/data/search-${createHash("sha256").update(indexJson).digest("hex").slice(0, 16)}.json`;
+const searchRecords = [...faqIndex, ...contactIndex, ...referenceIndex];
+const indexJson = JSON.stringify(searchRecords);
+const indexHash = createHash("sha256").update(indexJson).digest("hex").slice(0, 16);
+const indexUrl = `/data/search-${indexHash}.json`;
 write(join(dist, indexUrl), indexJson);
+const relatedJson = JSON.stringify(buildRelatedIndex(searchRecords, normalize));
+const relatedHash = createHash("sha256").update(indexHash).update(relatedJson).digest("hex").slice(0, 16);
+const relatedUrl = `/data/related-${relatedHash}.json`;
+write(join(dist, relatedUrl), relatedJson);
 
 function hashedModule(name: string, source: string): string {
   const url = `/static/${name}-${createHash("sha256").update(source).digest("hex").slice(0, 16)}.mjs`;
@@ -403,8 +464,17 @@ for (const url of generatedReadingPages) {
 }
 
 const webmcpScriptUrl = hashedModule("webmcp", readFileSync(join(cwd, "../packages/search/assets/webmcp.mjs"), "utf8"));
+const relatedScriptUrl = hashedModule("related-search", readFileSync(join(cwd, "static", "related-search.mjs"), "utf8"));
+const offlineDataUrl = hashedModule("offline-data", readFileSync(join(cwd, "static", "offline-data.mjs"), "utf8"));
+const offlineModule = (name: string) => readFileSync(join(cwd, "static", `${name}.mjs`), "utf8")
+  .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl));
+const pwaScriptUrl = hashedModule("pwa", offlineModule("pwa"));
+const offlineDetailUrl = hashedModule("offline-detail", offlineModule("offline-detail"));
+write(join(dist, "sw.js"), offlineModule("offline-sw"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
-  .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl)));
+  .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl))
+  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
+  .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl)));
 
@@ -436,25 +506,28 @@ html("index.html", site.title, `
 <section class="hero" aria-labelledby="hero-heading">
   <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
   <h1 id="hero-heading">暮らしの手続きを、<br>用件から探す。</h1>
-  <form id="faq-search" data-index="${indexUrl}" hidden>
+  <form id="faq-search" data-index="${indexUrl}" data-related="${relatedUrl}" hidden>
     <label for="query">FAQ・窓口を検索</label>
     <div class="search-row">
       <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off">
       <button type="submit">検索</button>
     </div>
+    ${contacts.length ? '<button id="contact-routing" class="secondary" type="submit">問い合わせ先を探す</button>' : ""}
     ${voiceControls()}
   </form>
+  <p class="search-privacy">オンライン検索では検索語を検索サービスに送信します。</p>
   <noscript><p>分野別のFAQと窓口一覧を閲覧できます。</p></noscript>
   <nav class="search-examples" aria-label="検索例" hidden><span>検索例</span>${searchExamples}</nav>
 </section>
 <section id="search-results" aria-labelledby="results-heading" hidden>
   <h2 id="results-heading">検索結果</h2>
+  <p id="search-mode" hidden></p>
   <p id="search-status" role="status"></p>
   <ol id="hits" class="items"></ol>
   <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
-  <div id="search-help" hidden><a href="#topics">分野から探す</a>${contacts.length ? ` · <a href="${contactsHome}">窓口一覧</a>` : ""} · <a href="/data.html#sources">公式の出典を探す</a></div>
+  <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="/data.html#sources">公式の出典を探す</a></div>
+  ${contacts.length ? '<div id="contact-routing-help" hidden><a href="#contacts">窓口一覧を見る</a></div>' : ""}
 </section>
-${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}
 <section id="topics" aria-labelledby="topics-heading" class="topics">
   <div class="explore-heading">
     <h2 id="topics-heading">分野から探す</h2>
@@ -477,7 +550,41 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
 <aside class="data-callout" aria-labelledby="data-heading">
   <div><h2 id="data-heading">FAQデータを使う</h2><p>${escapeHtml(sourceSummary)}</p></div>
   <a class="secondary" href="/data.html">配布データと出典</a>
-</aside>`, [`<script type="module" src="${searchScriptUrl}"></script>`, voiceScript]);
+</aside>
+<section id="offline-settings" class="offline-settings" aria-labelledby="offline-heading" hidden>
+  <h2 id="offline-heading">オフラインで使う</h2>
+  <p role="status"></p>
+  <button id="save-offline" class="secondary" type="button">オフライン用データを保存</button>
+  <button id="install-app" class="secondary" type="button" hidden>アプリをインストール</button>
+</section>
+${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
+  '<link rel="manifest" href="/manifest.webmanifest">',
+  '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
+  '<meta name="theme-color" content="#174755">',
+  `<script type="module" src="${searchScriptUrl}"></script>`,
+  voiceScript,
+  `<script type="module" src="${pwaScriptUrl}"></script>`,
+]);
+
+const icons = [192, 512].map((size) => {
+  const src = `/static/faq-icon-${size}.png`;
+  copyFileSync(join(cwd, src), join(dist, src));
+  return { src, sizes: `${size}x${size}`, type: "image/png" };
+});
+copyFileSync(join(cwd, "static", "favicon.ico"), join(dist, "favicon.ico"));
+write(join(dist, "manifest.webmanifest"), JSON.stringify({
+  id: "/", start_url: "/", scope: "/", display: "standalone", lang: "ja",
+  name: site.title, short_name: "行政FAQ", background_color: "#ffffff", theme_color: "#174755", icons,
+}));
+
+const offlineDetail = "offline-detail.html";
+html(offlineDetail, "保存済みFAQ・窓口", `
+<p class="breadcrumb"><a href="/">FAQ・窓口を検索</a></p>
+<article class="question-page">
+  <p id="offline-date">オフライン</p>
+  <h1 id="offline-title">保存済みのページがありません</h1>
+  <div id="offline-content"><p>検索画面から保存済みのFAQや窓口を探せます。</p></div>
+</article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${offlineDetailUrl}"></script>`]);
 
 html(qaPath, "AIでFAQを探す（実験）", `
 <p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / AIでFAQを探す（実験）</p>
@@ -503,7 +610,7 @@ html(qaPath, "AIでFAQを探す（実験）", `
     <blockquote></blockquote>
   </section>
   <section id="qa-sources" aria-labelledby="qa-sources-heading" hidden>
-    <h2 id="qa-sources-heading">関連FAQ</h2>
+    <h2 id="qa-sources-heading">関連FAQ・公式案内</h2>
     <ol class="items"></ol>
   </section>
 </article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`, voiceScript]);
@@ -533,7 +640,7 @@ html("data.html", "FAQデータ", `
   <p class="summary-count">${topics.size}分野・${entryCount}件${checkedLabel ? ` <span>／</span> ${checkedLabel}確認` : ""}</p>
   <p>${escapeHtml(sourceSummary)}</p>
   <h2>ダウンロード</h2>
-  <ul class="items">${distributions.map((dist) => `<li><a href="${escapeHtml(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
+  <ul class="items">${distributions.map((dist) => `<li><a href="${safeHrefAttr(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
   <p>CSV・JSONには分野、問い、回答、回答ページURLと原典のURLを収録しています。OKFC（SQLite）は分野別です。</p>
   ${contacts.length ? '<p>窓口の名称、連絡手段、受付時間などは<a href="/contact-data.html">窓口データ</a>で配布しています。</p>' : ""}
   <h2 id="breakdown">分野別の内訳</h2>
@@ -545,6 +652,7 @@ html("data.html", "FAQデータ", `
   </table>
   <h2 id="sources">FAQ本文の出典と利用条件</h2>
   <p>出典の内容を閲覧用に整形しました。総務省 Govbot は${dateLabel}版を収録しています。</p>
+  <p>Govbotの配布元は総務省です。制度の案内機関を確認できたFAQには、公式案内へのリンクも掲載しています。原本の分野に誤りを確認した場合は、公式案内と照合して分類を補正しています。</p>
   <ul class="items" id="faq-sources">${originalLinks}</ul>
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   ${candidateCatalogue}
@@ -564,11 +672,45 @@ if (contacts.length) {
   });
 }
 
+function snapshotAsset(path: string, name: string, extension: string, fallback = ""): string {
+  const contents = existsSync(join(dist, path)) ? readFileSync(join(dist, path), "utf8") : fallback;
+  const hash = createHash("sha256").update(contents).digest("hex").slice(0, 16);
+  const url = `/${name}-${hash}.${extension}`;
+  write(join(dist, url), contents);
+  return url;
+}
+const modelKey = createHash("sha256").update(embeddingModel).update(String(dimensions))
+  .update(readFileSync(join(cwd, "semantic.mjs"))).digest("hex").slice(0, 12);
+const pack = {
+  checkedAt: collection?.checkedAt ?? snapshot.date,
+  home: snapshotAsset("index.html", "static/offline-home", "html"),
+  detail: snapshotAsset(offlineDetail, "static/offline-detail", "html"),
+  index: indexUrl,
+  related: relatedUrl,
+  contacts: snapshotAsset(contactsData, "data/offline-contacts", "json", '{"entries":[]}'),
+  vectors: `/data/vectors-${indexHash}-${modelKey}.f32`,
+  assets: [
+    searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
+    `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
+  ],
+};
+write(join(dist, "offline.json"), JSON.stringify({
+  ...pack, version: createHash("sha256").update(JSON.stringify(pack)).digest("hex").slice(0, 16),
+}));
+
 html("404.html", "ページが見つかりません", '<h1>ページが見つかりません</h1><p><a href="/">公開FAQを探す</a></p>');
+// The immigration FAQ adds a Word file label to the same question on some source snapshots.
+const sswPledgeIds = [
+  "jp-60b693984049f27dadaa-da97ee90f89c1a583895",
+  "jp-60b693984049f27dadaa-238ff6ed829832434085",
+];
+const sswPledgeTarget = sswPledgeIds.find((id) => ids.has(id));
+const sswPledgeAlias = sswPledgeIds.find((id) => !ids.has(id));
 write(join(dist, "_redirects"), [
   "/ /index.html 200",
   "/sources/index.html /data.html#sources 301",
   "/sources/faq.html /data.html#sources 301",
+  ...(sswPledgeTarget && sswPledgeAlias ? [`/${sswPledgeAlias}.html /${sswPledgeTarget}.html 301`] : []),
   ...(contacts.length ? [
     `/contacts ${contactsHome} 301`,
     `/contacts/ ${contactsHome} 301`,
@@ -584,7 +726,7 @@ const headers = join(dist, "_headers");
 const baseHeaders = readFileSync(headers, "utf8").replace(
   "Cache-Control: public, max-age=31536000, immutable",
   "Cache-Control: public, max-age=300",
-);
+) + "\n/sw.js\n  Cache-Control: no-cache\n/offline.json\n  Cache-Control: no-cache\n/static/offline-home-*\n  X-Robots-Tag: noindex\n";
 const policy = baseHeaders.match(/^  Permissions-Policy: (.+)$/m)?.[1];
 if (!policy?.includes("microphone=()")) throw new Error("Missing default microphone policy");
 const speechPolicy = policy.replace("microphone=()", "microphone=(self)") + ", on-device-speech-recognition=(self)";

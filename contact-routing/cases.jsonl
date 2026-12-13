@@ -1,0 +1,88 @@
+{"split":"dev","type":"keyword","query":"ねんきんダイヤル","expected":["U-15"]}
+{"split":"dev","type":"keyword","query":"e-Tax エラー","expected":["S-2"]}
+{"split":"dev","type":"keyword","query":"GビズID ログイン","expected":["L-6","L-12"]}
+{"split":"dev","type":"keyword","query":"iDeCo 問い合わせ","expected":["U-21"]}
+{"split":"dev","type":"keyword","query":"アポスティーユ","expected":["Q-9"]}
+{"split":"dev","type":"keyword","query":"共通テスト 出願","expected":["T-11"]}
+{"split":"dev","type":"keyword","query":"建設業 下請 トラブル","expected":["X-3"]}
+{"split":"dev","type":"keyword","query":"ヒアリ 駆除","expected":["Y-5","Y-6"]}
+{"split":"dev","type":"query","query":"個人で請けた仕事の代金を払ってもらえません。弁護士に相談できるところは？","expected":["U-8"]}
+{"split":"dev","type":"query","query":"会社が倒産して、最後の給料が出なかった。国が代わりに払う仕組みの相談先を知りたい","expected":["U-35","U-36"]}
+{"split":"dev","type":"query","query":"家に届いた年金のはがきにある金額の見方を電話で聞きたい","expected":["U-17","U-15"]}
+{"split":"dev","type":"query","query":"地元のどの法務局が土地の登記を担当するか調べたい","expected":["https://houmukyoku.moj.go.jp/homu/static/kankatsu.html","https://houmukyoku.moj.go.jp/homu/static/kankatsu_index.html"]}
+{"split":"dev","type":"query","query":"通販で身に覚えのない定期購入になった。どこに相談すればいい？","expected":["J-5","K-J-a-1","W-21","https://www.kokusen.go.jp/link/url_03sodan_adr.html"]}
+{"split":"dev","type":"query","query":"在宅勤務を始める会社です。社員の勤怠管理やITの導入について一緒に相談したい","expected":["U-9"]}
+{"split":"dev","type":"query","query":"土曜日に買った商品について消費生活の相談ができるところは？","expected":["https://www.kokusen.go.jp/map/weekend_madoguchi.html"]}
+{"split":"dev","type":"query","query":"学校で同級生に無視されてつらい。休みの日でも電話で話を聞いてくれるところは？","expected":["T-3"]}
+{"split":"dev","type":"query","query":"病気で運転を続けてもいいか不安です。免許のことをどこに相談したらいい？","expected":["F-10","https://www.npa.go.jp/policies/application/license_renewal/conferennce_out_line.html"]}
+{"split":"dev","type":"query","query":"使っていたネット回線を解約しようとしたら納得できない料金が発生した。相談先は？","expected":["N-5","K-J-a-7","J-5","K-J-a-1"]}
+{"split":"dev","type":"query","query":"いくつもの会社から借りて返せなくなりました。公的な相談先はありますか？","expected":["I-7"]}
+{"split":"dev","type":"query","query":"資格を取るための試験に中学校を卒業した扱いで申し込みたい。中卒認定について聞く先は？","expected":["T-20"]}
+{"split":"dev","type":"query","query":"地元でつくった味噌を海外に売りたい。食品輸出の手続きや相手国のルールをどこに相談すればいい？","expected":["V-7","W-14","Q-3"]}
+{"split":"dev","type":"query","query":"国の仕事の入札に参加したいが、全省庁統一資格の申請画面で先に進めない","expected":["L-2","L-1","L-9"]}
+{"split":"dev","type":"missing","query":"渋谷区で印鑑登録をしたい。区役所のどの窓口ですか？","expected":[]}
+{"split":"dev","type":"missing","query":"横浜市の粗大ごみを出す予約の電話番号","expected":[]}
+{"split":"dev","type":"missing","query":"世田谷区の認可保育園に申し込む担当課を教えて","expected":[]}
+{"split":"dev","type":"missing","query":"免許証をなくした。長野市の運転免許センターの再交付担当の番号がほしい","expected":[]}
+{"split":"dev","type":"missing","query":"マイナンバーカードの受取予約を札幌市中央区役所でしたい","expected":[]}
+{"split":"dev","type":"missing","query":"渋谷区の住民税の納付書を再発行してほしい","expected":[]}
+{"split":"dev","type":"missing","query":"車検の予約を取るため名古屋の検査場に直接電話したい","expected":[]}
+{"split":"dev","type":"missing","query":"市役所の引っ越し窓口の今日の混雑状況","expected":[]}
+{"split":"dev","type":"off-topic","query":"明日の大阪の天気を教えて","expected":[]}
+{"split":"dev","type":"off-topic","query":"カレーの作り方","expected":[]}
+{"split":"dev","type":"off-topic","query":"Gitで直前のコミットのメッセージを書き直すには","expected":[]}
+{"split":"dev","type":"underspecified","query":"相談窓口","expected":[]}
+{"split":"dev","type":"underspecified","query":"申請が通らなくて困っています","expected":[]}
+{"split":"dev","type":"underspecified","query":"どこに電話すればいいですか","expected":[]}
+{"split":"holdout","type":"keyword","query":"188","expected":["J-5","K-J-a-1"]}
+{"split":"holdout","type":"keyword","query":"フリーランス・トラブル110番","expected":["U-8"]}
+{"split":"holdout","type":"keyword","query":"PRTR 届出ソフト 操作","expected":["W-9","W-79"]}
+{"split":"holdout","type":"keyword","query":"国税庁 法人番号 公表サイト","expected":["S-4"]}
+{"split":"holdout","type":"keyword","query":"FIT FIP 相談先","expected":["W-4"]}
+{"split":"holdout","type":"keyword","query":"eMAFF アカウント","expected":["V-1"]}
+{"split":"holdout","type":"keyword","query":"ねんきんネット ログインできない","expected":["U-17"]}
+{"split":"holdout","type":"keyword","query":"マイナポータル 公金受取口座 チャット","expected":["L-15"]}
+{"split":"holdout","type":"keyword","query":"奨学金 返還 電話","expected":["T-12"]}
+{"split":"holdout","type":"keyword","query":"e-Rad 研究費","expected":["C-8"]}
+{"split":"holdout","type":"keyword","query":"障害者差別解消法 相談","expected":["C-9"]}
+{"split":"holdout","type":"keyword","query":"ドローン 登録 手続き","expected":["X-14"]}
+{"split":"holdout","type":"query","query":"会社で一人だけ仕事を外されたり、上司から酷いことを言われたりする。役所で相談に乗ってもらえる？","expected":["U-7","U-29"]}
+{"split":"holdout","type":"query","query":"ネットの広告では一回だけの購入だと思ったのに、毎月届く。解約のことで第三者に相談したい","expected":["J-5","K-J-a-1","W-21","https://www.kokusen.go.jp/link/url_03sodan_adr.html"]}
+{"split":"holdout","type":"query","query":"家族を日本に長く呼びたい。海外で出す査証の申請書類について日本で聞くには？","expected":["Q-1"]}
+{"split":"holdout","type":"query","query":"日本語を話せる人に海外からチャットで孤独の悩みを聞いてもらえないかな","expected":["Q-12"]}
+{"split":"holdout","type":"query","query":"古いパスポートの期限が近いので、紙を使わずに新しいものを取りたい。公式の窓口を知りたい","expected":["Q-11"]}
+{"split":"holdout","type":"query","query":"土日の夜に子どもが急に熱を出した。明日まで家で様子を見るか受診するか電話で相談したい","expected":["U-13"]}
+{"split":"holdout","type":"query","query":"ドイツで使う日本の書類が本物だと外務省に証明してもらう窓口はどこですか？","expected":["Q-9"]}
+{"split":"holdout","type":"query","query":"ネットで見つけた求人と実際に面接で言われた時給が違う。ハローワークの求人なので伝えたい","expected":["U-4"]}
+{"split":"holdout","type":"query","query":"勤務先の確定拠出の資産を転職後に移しておらず、勝手に移された。どこに確認すればいい？","expected":["U-22"]}
+{"split":"holdout","type":"query","query":"周りの家が工場から出る騒音で困っています。公害として調停する制度について聞きたい","expected":["O-1"]}
+{"split":"holdout","type":"query","query":"固定電話にしつこい勧誘の電話がかかる。怪しい番号を調べたり相談したりできる所は？","expected":["N-23"]}
+{"split":"holdout","type":"query","query":"自分が経営する小さな会社を家族ではない人に引き継いでもらう相談がしたい","expected":["W-33"]}
+{"split":"holdout","type":"query","query":"日本で暮らしている外国人です。在留資格の変更について受付時間内に電話で相談したい","expected":["P-15","P-18"]}
+{"split":"holdout","type":"query","query":"加工食品に書かれた産地が本当と違うかもしれない。行政に知らせる場所はどこ？","expected":["V-5","V-12"]}
+{"split":"holdout","type":"query","query":"NPOで放っておかれている子どもを見かけました。虐待かもしれないときはどこに通告する？","expected":["K-1"]}
+{"split":"holdout","type":"query","query":"大学へ行きたいけど高校を辞めました。高校を卒業したのと同等の資格を取る試験の問い合わせ先","expected":["T-19"]}
+{"split":"holdout","type":"query","query":"会社が契約している電気の小売業者から、契約にない請求をされた。電気の取引を監視する公的機関に相談したい","expected":["W-75"]}
+{"split":"holdout","type":"query","query":"勤務先の不正を外部に知らせたい。通報者を保護する制度と、どこに通報したらいいか聞きたい","expected":["J-4"]}
+{"split":"holdout","type":"query","query":"出張先で社用車を売ったので名義変更の書類について聞きたい。車の登録手続きの窓口は？","expected":["X-10","X-23"]}
+{"split":"holdout","type":"query","query":"相続した建物がどこの登記所の管轄か、自分で調べられる公式の一覧を探しています","expected":["https://houmukyoku.moj.go.jp/homu/static/kankatsu.html","https://houmukyoku.moj.go.jp/homu/static/kankatsu_index.html"]}
+{"split":"holdout","type":"query","query":"学費を借りて卒業しました。返すのが厳しくなってきたので、猶予制度を電話で相談できる場所が知りたい","expected":["T-12"]}
+{"split":"holdout","type":"query","query":"うちの会社で従業員のストレスの調査を実施する立場です。実施の仕方を教えてくれる窓口は？","expected":["U-32"]}
+{"split":"holdout","type":"missing","query":"新宿区役所で住民票を出してくれる部署の電話番号","expected":[]}
+{"split":"holdout","type":"missing","query":"フリーランス仲間が使っているサービスの解約先。渋谷の○○事務代行に直接連絡したい","expected":[]}
+{"split":"holdout","type":"missing","query":"岡山市の介護保険料の納付書の送り先を変更する窓口","expected":[]}
+{"split":"holdout","type":"missing","query":"大阪のコンビニで住民票を取ったら別の人のものが出た。大阪市の住民票発行担当へ直接連絡したい","expected":[]}
+{"split":"holdout","type":"missing","query":"私が住んでいる神戸市の灘区役所の児童手当の担当に電話したい","expected":[]}
+{"split":"holdout","type":"missing","query":"浦安市の小学校の学童保育に申し込みたい。担当課のメールアドレスを知りたい","expected":[]}
+{"split":"holdout","type":"missing","query":"東京都のパスポート受け取りのため立川窓口の直通番号を教えて","expected":[]}
+{"split":"holdout","type":"missing","query":"福岡市で犬を飼い始めました。区役所の犬の登録の窓口は何階ですか？","expected":[]}
+{"split":"holdout","type":"missing","query":"千葉市の土地の固定資産税額に疑問があるので、市の固定資産税課に直接問い合わせたい","expected":[]}
+{"split":"holdout","type":"missing","query":"近くの内科に予約したい。新宿駅前のクリニックの予約電話を教えて","expected":[]}
+{"split":"holdout","type":"missing","query":"会社で備品がなく、社内のIT部署にパソコンを支給してほしい。内線は何番？","expected":[]}
+{"split":"holdout","type":"missing","query":"イタリアへ観光に行く日本人です。イタリアの滞在ビザを出す在日大使館への問い合わせ先は？","expected":[]}
+{"split":"holdout","type":"off-topic","query":"小学生向けに円周率の簡単な覚え方を教えて","expected":[]}
+{"split":"holdout","type":"off-topic","query":"近所のスーパーで納豆は何円で売っていますか","expected":[]}
+{"split":"holdout","type":"off-topic","query":"東京駅から新大阪駅まで明日の始発は何時？","expected":[]}
+{"split":"holdout","type":"underspecified","query":"届かないのですが","expected":[]}
+{"split":"holdout","type":"underspecified","query":"予約専用番号","expected":[]}
+{"split":"holdout","type":"underspecified","query":"変更の手続きについて問い合わせたい","expected":[]}

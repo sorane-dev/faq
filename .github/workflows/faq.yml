@@ -28,11 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: npm
@@ -40,7 +40,7 @@ jobs:
             package-lock.json
             faq/package-lock.json
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -53,21 +53,34 @@ jobs:
 
       - name: Check collectors and crawl official sources
         run: |
-          node --test faq/collector.test.ts
+          node --test faq/collector.test.ts faq/worker.test.mjs
           node faq/crawl.ts
 
       - name: Build and check the static site
         run: |
           node faq/build.ts --collection
-          npm run dev --prefix faq -- --port 4187 > "${RUNNER_TEMP}/faq-preview.log" 2>&1 &
-          preview=$!
-          trap 'kill "$preview" 2>/dev/null || true; cat "${RUNNER_TEMP}/faq-preview.log"' EXIT
-          for attempt in {1..30}; do
-            if curl -fsS http://localhost:4187/ -o /dev/null; then break; fi
-            if [ "$attempt" -eq 30 ]; then exit 1; fi
-            sleep 1
-          done
-          node faq/check.mjs http://localhost:4187 --multi-source --expect-current --expanded --webmcp
+
+          # Wrangler persists local rate limits, so give each suite its own state directory.
+          check_preview() (
+            port=$1
+            script=$2
+            shift 2
+            origin="http://localhost:${port}"
+            log="${RUNNER_TEMP}/faq-preview-${port}.log"
+            faq/node_modules/.bin/wrangler dev --cwd faq --local --infer-origin-from-routes false \
+              --port "$port" --persist-to "${RUNNER_TEMP}/faq-state-${port}" > "$log" 2>&1 &
+            preview=$!
+            trap 'kill "$preview" 2>/dev/null || true; wait "$preview" 2>/dev/null || true; cat "$log"' EXIT
+            for attempt in {1..30}; do
+              if curl -fsS "$origin/" -o /dev/null 2>/dev/null; then break; fi
+              if [ "$attempt" -eq 30 ]; then exit 1; fi
+              sleep 1
+            done
+            node "$script" "$origin" "$@"
+          )
+
+          check_preview 4187 faq/check.mjs --multi-source --expect-current --expanded --webmcp
+          check_preview 4188 faq/check-pwa.mjs
           npm run deploy --prefix faq -- --dry-run
 
       - name: Deploy to faq.sorane.dev
@@ -75,13 +88,17 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npm run deploy --prefix faq
+        run: |
+          node faq/verify-source-coverage.mjs
+          node faq/prepare-semantic.mjs
+          npm run deploy --prefix faq
 
       - name: Check the public site
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
         run: |
           for attempt in {1..12}; do
-            if node faq/check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp; then exit 0; fi
+            if node faq/check-pwa.mjs https://faq.sorane.dev --semantic &&
+              node faq/check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp; then exit 0; fi
             if [ "$attempt" -lt 12 ]; then sleep 20; fi
           done
           exit 1

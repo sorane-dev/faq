@@ -96,9 +96,15 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 }
 .summary-count span { margin-inline: .2em; }
 .hero h1 { margin: 0; font-size: clamp(2.05rem, 6.9vw, 4.25rem); line-height: 1.14; }
+.search-privacy, #search-mode, #offline-date { color: var(--subtle); font-size: .875rem; }
+.search-privacy { margin-block: .45rem; }
+.offline-settings { margin-block: 2rem; }
+#offline-content { overflow-wrap: anywhere; }
+#offline-content dd { white-space: pre-line; }
 .summary { margin: .9rem 0 1.35rem; color: var(--subtle); }
 #faq-search { max-width: 44rem; margin-top: 1.15rem; }
 #faq-search label { font-weight: 700; }
+#contact-routing { margin-top: .55rem; }
 .search-row { display: flex; gap: .45rem; margin-top: .35rem; align-items: stretch; }
 .search-row input {
   padding: .65rem .85rem;
@@ -259,8 +265,22 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .items li { padding: .9rem .2rem; border-bottom: 1px solid var(--line); }
 .items a { font-size: 1.04rem; font-weight: 690; }
 .items p { margin: .3rem 0 0; }
+#faq-sources-etax summary { cursor: pointer; color: var(--accent); font-weight: 690; }
+#faq-sources-etax summary:focus-visible { outline: 3px solid #a35612; outline-offset: 3px; }
+.faq-source-category { margin: .6rem 0 0 .8rem; }
+.faq-source-category .items { margin-block: .4rem; }
 .result-topic { display: block; color: var(--subtle); font-size: .85rem; }
 .result-kind { color: var(--ink); font-weight: 750; }
+.result-contact-links { display: flex; flex-wrap: wrap; gap: .15rem .85rem; }
+.items .result-contact-links a { font-size: inherit; overflow-wrap: anywhere; }
+.result-contact-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .1rem .6rem;
+  margin: .3rem 0 0;
+}
+.result-contact-details dt { font-weight: 650; }
+.result-contact-details dd { margin: 0; overflow-wrap: anywhere; }
 .contact-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -268,9 +288,23 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 }
 .contact-browse summary { cursor: pointer; color: var(--accent); font-weight: 700; }
 .contact-browse summary:focus-visible { outline: 3px solid #a35612; outline-offset: 3px; }
+.contact-browse { margin-top: 1.25rem; }
 .breadcrumb { margin-block: 1.5rem .65rem; color: var(--subtle); font-size: .94rem; }
-.topic-page h1, .faq-header h1, .dataset-header h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
+.topic-page h1, .dataset-header h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
 .faq-page, .dataset-page, .topic-page { margin-block: 2.5rem; }
+.faq-header h1, .faq-question-lead {
+  margin: 0;
+  padding: .7rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: var(--tint);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.65;
+  letter-spacing: normal;
+  text-wrap: wrap;
+  overflow-wrap: anywhere;
+}
 .faq-answer, .dataset-body, .contact-page { overflow-wrap: anywhere; }
 .contact-page { margin-block: 2.5rem; }
 .contact-page h1 { font-size: clamp(1.85rem, 4vw, 2.7rem); }
@@ -279,9 +313,10 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 .contact-fields dd { margin: .15rem 0 0; }
 .contact-original { margin-block: 1.6rem; }
 .contact-original summary { cursor: pointer; color: var(--accent); }
-.faq-list { border-top: 1px solid var(--line); margin-top: 1.6rem; padding-top: .5rem; }
+.faq-list { margin-top: 1rem; }
 .faq-question { display: none; }
 .faq-answer { line-height: 1.85; }
+.faq-answer > :first-child { margin-block-start: 0; }
 .faq-answer h3 { margin-top: 2rem; }
 table { border-collapse: collapse; width: 100%; }
 td, th { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }

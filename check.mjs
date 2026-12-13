@@ -44,10 +44,10 @@ try {
   for (const term of ["児童手当 引っ越し", "児童手当 引越し", "児童手当 転居", "A-b-26"]) {
     await query.fill(term);
     await query.press("Enter");
-    await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/a-b-26.html");
+    await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/a-b-26.html");
   }
   assert.equal(new URL(page.url()).search, "", "search terms stay in the fragment");
-  await page.locator("#hits a").first().click();
+  await page.locator("#hits > li > a").first().click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("他の市区町村へ転居");
   await expect(page.locator(".faq-answer")).toContainText("A-b-26");
   await expect(page.locator(".faq-answer").getByText("総務省 Govbot FAQ", { exact: false })).toBeVisible();
@@ -60,11 +60,11 @@ try {
   await page.goto(origin);
   await query.fill("マイナンバーカード 暗証番号");
   await query.press("Enter");
-  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/b-b-48.html");
-  await expect(page.locator("#hits a")).toHaveCount(12);
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/b-b-48.html");
+  await expect(page.locator("#hits > li > a")).toHaveCount(12);
   await page.getByRole("button", { name: "次の結果を表示" }).click();
-  await expect(page.locator("#hits a")).toHaveCount(24);
-  await expect(page.locator("#hits a").nth(12)).toBeFocused();
+  await expect(page.locator("#hits > li > a")).toHaveCount(24);
+  await expect(page.locator("#hits > li > a").nth(12)).toBeFocused();
 
   if (multiSource) {
     await query.fill("教科書 海外赴任");
@@ -98,9 +98,28 @@ try {
     assert.ok(sources.length > 4);
     assert.ok(entries.every(({ sourceUrl }) => new URL(sourceUrl).hostname.endsWith(".go.jp")));
     assert.deepEqual(sources.map(({ id }) => id).sort(), [...new Set(entries.map(({ sourceId }) => sourceId))].sort());
-    const officialLinks = await page.locator("#faq-sources > li > a").evaluateAll((anchors) =>
-      anchors.map((link) => ({ title: link.textContent, url: link.href })));
-    assert.deepEqual(officialLinks, sources.map(({ title, url }) => ({ title, url })));
+    const officialLinks = await page.locator("#faq-sources .faq-source-link").evaluateAll((anchors) =>
+      anchors.map((link) => [link.href, link.textContent]));
+    assert.deepEqual(officialLinks.sort(), sources.map(({ title, url }) => [url, title]).sort());
+    const etaxIds = new Set(sources.filter(({ url }) =>
+      url.startsWith("https://www.e-tax.nta.go.jp/toiawase/")).map(({ id }) => id));
+    const etax = page.locator("#faq-sources-etax");
+    await expect(etax).toHaveCount(etaxIds.size ? 1 : 0);
+    if (etaxIds.size) {
+      const questionCount = entries.filter(({ sourceId }) => etaxIds.has(sourceId)).length;
+      const summary = etax.locator(":scope > summary");
+      await expect(summary).toHaveText(`国税庁 › e-Taxのよくある質問（${questionCount.toLocaleString("ja-JP")}問）`);
+      const categories = etax.locator(":scope > .faq-source-category");
+      await expect(categories.first()).toBeHidden();
+      await summary.press("Enter");
+      await expect(categories.first()).toBeVisible();
+      await expect(etax.locator(".faq-source-link")).toHaveCount(etaxIds.size);
+      const category = categories.first();
+      const original = category.locator(".faq-source-link").first();
+      await expect(original).toBeHidden();
+      await category.locator("summary").press("Enter");
+      await expect(original).toBeVisible();
+    }
     await expect(page.locator("#faq-sources").getByRole("link", { name: "e-Govのデータセット" })).toHaveAttribute(
       "href", "https://data.e-gov.go.jp/data/ja/dataset/mext_20140912_0825");
   }
@@ -157,8 +176,28 @@ try {
     await catalogue.goto(new URL("/data.html", origin).href);
     assert.equal(await catalogue.locator("#source-candidates ul > li > a").count(), registry.sources.length);
     await catalogue.close();
-    assert.ok(registry.sources.some((source) => source.publisher === "日本年金機構" && source.questions?.length));
+    const pensionSourceIds = new Set(sources.filter(({ publisher }) => publisher === "日本年金機構").map(({ id }) => id));
+    assert.ok(entries.some(({ sourceId }) => pensionSourceIds.has(sourceId)) ||
+      registry.sources.some((source) => source.publisher === "日本年金機構" && source.questions?.length));
     assert.ok(registry.sources.some((source) => source.publisher === "裁判所" && source.status === "linked" && source.questions?.length));
+    const originalPledge = "jp-60b693984049f27dadaa-da97ee90f89c1a583895";
+    const labeledPledge = "jp-60b693984049f27dadaa-238ff6ed829832434085";
+    const pledges = entries.filter(({ id }) => id === originalPledge || id === labeledPledge);
+    if (pledges.length === 1) {
+      const [pledge] = pledges;
+      const alias = pledge.id === originalPledge ? labeledPledge : originalPledge;
+      const response = await page.request.get(new URL(`/${alias}.html`, origin).href, { maxRedirects: 0 });
+      assert.equal(response.status(), 301);
+      assert.equal(new URL(response.headers().location, origin).pathname, `/${pledge.id}.html`);
+    }
+    const saved = sources.find(({ snapshotAt }) => snapshotAt);
+    if (saved) {
+      const { url } = entries.find(({ sourceId }) => sourceId === saved.id);
+      const stored = await browser.newPage();
+      await stored.goto(new URL(new URL(url).pathname, origin).href);
+      await expect(stored.getByText(/取得の保存版/)).toBeVisible();
+      await stored.close();
+    }
     assert.ok(sources.some((source) => source.url.startsWith("https://shinsei.e-gov.go.jp/")));
     assert.ok(entries.some((entry) => entry.topic === "電子申請" && entry.answer.length > 12));
     assert.ok(directory.directories.some(({ url }) => url === "https://houmukyoku.moj.go.jp/homu/static/kankatsu.html"));
@@ -175,10 +214,11 @@ try {
   assert.ok(dcatResponse.ok());
   assert.match(await dcatResponse.text(), /sorane-government-contacts/);
 
-  await page.getByRole("link", { name: "窓口一覧", exact: true }).first().click();
+  await page.goto(new URL("/#contacts", origin).href);
   await expect(page).toHaveURL(new URL("/#contacts", origin).href);
-  await expect(page.getByRole("heading", { name: "窓口一覧" })).toBeVisible();
-  await expect(page.locator("#contacts .contact-list li:visible").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "窓口一覧", exact: true })).toHaveCount(0);
+  await expect(page.locator("main > :last-child")).toHaveAttribute("id", "contacts");
+  await expect(page.locator("#contacts > summary")).toHaveText("窓口一覧");
   assert.equal(await page.locator("input[type=search]").count(), 1);
   await expect(page.locator(".hero .summary-count")).toContainText(`${contactIds.size.toLocaleString("ja-JP")}件の窓口`);
   const indexPath = await page.locator("#faq-search").getAttribute("data-index");
@@ -187,9 +227,42 @@ try {
   const index = await indexResponse.json();
   assert.deepEqual(index.filter(({ kind }) => kind === "contact").map(({ id }) => id).sort(), [...contactIds].sort());
   assert.deepEqual(index.filter(({ kind }) => kind === "faq").map(({ id }) => id).sort(), entries.map(({ id }) => id).sort());
+  assert.ok(!entries.some(({ id, topic }) => /^MF-[BC]-/i.test(id) && topic === "植物品種の権利と制度（種苗法）"));
+  const foodLossUrl = "https://www.maff.go.jp/j/shokusan/recycle/syoku_loss/keihatsu.html";
+  const foodLoss = entries.find(({ id }) => id === "MF-B-a-1");
+  assert.equal(foodLoss.topic, "食品ロス削減");
+  assert.equal(foodLoss.agencyUrl, foodLossUrl);
+  assert.equal(foodLoss.sourceRole, "distribution");
+  assert.match(foodLoss.answer, /食品ロス削減国民運動のロゴマーク/);
+  const restored = await page.request.get(new URL("/mf-b-a-1.html", origin).href, { maxRedirects: 0 });
+  assert.equal(restored.status(), 200);
+  const restoredHtml = await restored.text();
+  assert.match(restoredHtml, /食品ロス削減国民運動のロゴマーク/);
+  assert.ok(restoredHtml.includes(foodLossUrl));
+  assert.ok(!restoredHtml.includes("種苗法"));
+  const plant = entries.find(({ id }) => id === "MF-D-A-a-1");
+  assert.equal(plant.agency, "農林水産省");
+  assert.equal(plant.sourcePublisher, "総務省");
+  assert.equal(plant.sourceRole, "distribution");
+  assert.equal(plant.agencyUrl, "https://www.maff.go.jp/j/shokusan/hinshu/");
+
+  await query.fill("03-3580-4111");
+  const contactRouting = page.getByRole("button", { name: "問い合わせ先を探す" });
+  await contactRouting.click();
+  await expect(page.locator("#results-heading")).toHaveText("問い合わせ先の候補");
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/contacts/p-20.html");
+  await expect(page.locator('#hits a[href="tel:0335804111"]')).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#results-heading")).toHaveText("問い合わせ先の候補");
+  await expect(page.locator('#hits a[href="tel:0335804111"]')).toBeVisible();
+  await query.fill("区役所の住民票担当の電話番号を教えて");
+  await contactRouting.click();
+  await expect(page.locator("#search-status")).toContainText("案内できる窓口が見つかりませんでした");
+  await expect(page.getByRole("link", { name: "窓口一覧を見る" })).toBeVisible();
 
   await query.fill("年金");
   await query.press("Enter");
+  await expect(page.locator("#results-heading")).toHaveText("検索結果");
   await expect(page.locator('#hits li[data-kind="contact"]').first()).toBeVisible();
   await expect(page.locator('#hits li[data-kind="faq"]').first()).toBeVisible();
   await query.fill("ねんきんダイヤル");
@@ -198,14 +271,21 @@ try {
   await expect(page.locator('#hits li[data-kind="contact"] a[href="/contacts/u-15.html"]')).toBeVisible();
   await query.fill("法務省 代表電話");
   await query.press("Enter");
-  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/contacts/p-20.html");
-  await page.locator("#hits a").first().click();
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/contacts/p-20.html");
+  const ministry = page.locator('#hits > li:has(> a[href="/contacts/p-20.html"])');
+  await expect(ministry.locator('a[href="tel:0335804111"]')).toBeVisible();
+  await expect(ministry.locator(".result-contact-details")).toContainText("平日9:30～18:15");
+  await page.locator("#hits > li > a").first().click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("法務省代表電話番号");
   await expect(page.locator('a[href="tel:0335804111"]')).toBeVisible();
   await expect(page.getByText("受付時間", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(query).toHaveValue("法務省 代表電話");
-  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/contacts/p-20.html");
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/contacts/p-20.html");
+  await query.fill("teamnite@nite.go.jp");
+  await query.press("Enter");
+  const nite = page.locator('#hits > li:has(> a[href="/contacts/w-82.html"])');
+  await expect(nite).toContainText("teamnite@nite.go.jp");
   await query.fill("");
   await query.press("Enter");
   await expect(page.locator("#search-results")).toBeHidden();
@@ -217,8 +297,10 @@ try {
   }
   await query.fill("日本企業支援窓口");
   await query.press("Enter");
-  await expect(page.locator("#hits a").first()).toHaveAttribute("href", "/contacts/q-2.html");
-  await page.locator("#hits a").first().click();
+  await expect(page.locator("#hits > li > a").first()).toHaveAttribute("href", "/contacts/q-2.html");
+  const overseas = page.locator('#hits > li:has(> a[href="/contacts/q-2.html"])');
+  await expect(overseas.locator('a[href="https://www.mofa.go.jp/mofaj/annai/page22_000526.html"]')).toBeVisible();
+  await page.locator("#hits > li > a").first().click();
   await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
   await expect(page.locator("main").getByRole("link", { name: "外務省ウェブサイト" })).toBeVisible();
 
@@ -242,13 +324,36 @@ try {
     await query.fill("ねんきんダイヤル");
     await query.press("Enter");
     await expect(page.locator('#hits li[data-kind="contact"]').first()).toBeVisible();
-    const humanUrls = await page.locator("#hits a").evaluateAll((links) => links.map(({ href }) => href));
+    const humanUrls = await page.locator("#hits > li > a").evaluateAll((links) => links.map(({ href }) => href));
     const result = await invoke({ query: "ねんきんダイヤル", limit: 8 });
     assert.deepEqual(result.results.map(({ url }) => url), humanUrls.slice(0, 8));
+    const reviewed = entries.find(({ answerStatus }) => answerStatus === "official-referral");
+    if (reviewed) {
+      const { results: [answer] } = await invoke({ query: reviewed.id });
+      assert.equal(answer.answerStatus, reviewed.answerStatus);
+      assert.equal(answer.answerReferralUrl, reviewed.answerReferralUrl);
+      assert.equal(answer.sourceUrl, reviewed.sourceUrl);
+    }
     assert.ok(result.results.some(({ kind }) => kind === "faq"));
     assert.ok(result.results.some(({ kind }) => kind === "contact"));
     assert.ok(result.results.every(({ sourceUrl }) => new URL(sourceUrl).hostname.endsWith(".go.jp")));
     assert.ok((await invoke({ query: "ねんきんダイヤル", kind: "contact" })).results.every(({ kind }) => kind === "contact"));
+    const { results: [office] } = await invoke({ query: "0335804111", kind: "contact", limit: 1 });
+    assert.equal(new URL(office.url).pathname, "/contacts/p-20.html");
+    assert.ok(office.contact.hours.includes("平日9:30～18:15"));
+    assert.ok(office.contact.channels.some(({ kind, number }) => kind === "phone" && number === "0335804111"));
+    const paraphrase = "戸籍の写しを取るつもりなのですが、本籍がどこなのか分かりません。自分で確認する手段は何がありますか？";
+    await query.fill(paraphrase);
+    await query.press("Enter");
+    const expectedPath = "/mj-g-f-1.html";
+    await expect(page.locator(`#hits li:has(a[href="${expectedPath}"])`)).toContainText("関連候補");
+    const paraphraseUrls = await page.locator("#hits > li > a").evaluateAll((links) => links.map(({ href }) => href));
+    const related = await invoke({ query: paraphrase, limit: 5 });
+    assert.deepEqual(related.results.map(({ url }) => url), paraphraseUrls.slice(0, 5));
+    assert.equal(related.results.find(({ url }) => new URL(url).pathname === expectedPath)?.match, "related");
+    const exact = await invoke({ query: "MJ-G-f-1", limit: 1 });
+    assert.equal(new URL(exact.results[0].url).pathname, expectedPath);
+    assert.equal(exact.results[0].match, undefined);
     if (expanded) {
       const directory = await invoke({ query: "登記管轄一覧表", kind: "contact" });
       assert.ok(directory.results.some(({ kind, url }) =>
@@ -258,7 +363,33 @@ try {
     }
     assert.deepEqual(await invoke({ query: "えふぃいがかがけぜ", limit: 2 }), { count: 0, results: [] });
     await assert.rejects(invoke({ query: "年金", limit: 21 }));
+    const foodLossResults = await invoke({ query: "ろすのん", limit: 5 });
+    assert.equal(foodLossResults.results[0].url, new URL("/mf-b-a-1.html", origin).href);
+    assert.equal(foodLossResults.results[0].agency, "農林水産省");
+    assert.equal(foodLossResults.results[0].agencyUrl, foodLossUrl);
+    assert.match(foodLossResults.results[0].text, /食品ロス削減国民運動のロゴマーク/);
+    assert.ok(foodLossResults.results.every(({ detail }) => !detail.includes("種苗法")));
+    const foodLossGuide = await invoke({ query: "ろすのん", kind: "source" });
+    assert.ok(foodLossGuide.results.some(({ kind, sourcePublisher, url }) =>
+      kind === "source" && sourcePublisher === "農林水産省" && url === foodLossUrl));
+    const [plantResult] = (await invoke({ query: "MF-D-A-a-1", limit: 1 })).results;
+    assert.equal(plantResult.agency, plant.agency);
+    assert.equal(plantResult.agencyUrl, plant.agencyUrl);
+    assert.equal(plantResult.sourceRole, "distribution");
   }
+
+  const failedRelated = await browser.newPage({ serviceWorkers: "block" });
+  await failedRelated.route("**/api/search", (route) => route.abort());
+  await failedRelated.route("**/data/related-*.json", (route) => route.abort());
+  await failedRelated.goto(origin);
+  const fallbackQuery = failedRelated.getByLabel("FAQ・窓口を検索");
+  await fallbackQuery.fill("戸籍の写しを取るつもりなのですが、本籍がどこなのか分かりません。自分で確認する手段は何がありますか？");
+  await fallbackQuery.press("Enter");
+  await expect(failedRelated.locator("#search-status")).toHaveText(/一致するFAQ・窓口はありません/);
+  await fallbackQuery.fill("MJ-G-f-1");
+  await fallbackQuery.press("Enter");
+  await expect(failedRelated.locator("#hits > li > a").first()).toHaveAttribute("href", "/mj-g-f-1.html");
+  await failedRelated.close();
 
   assert.deepEqual(errors, []);
 
@@ -273,8 +404,8 @@ try {
     .toBe(normalSize * 1.5);
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await mobile.getByRole("link", { name: "児童手当・引っ越し", exact: true }).click();
-  await expect(mobile.locator("#hits a").first()).toHaveAttribute("href", "/a-b-26.html");
-  await mobile.locator("#hits a").first().click();
+  await expect(mobile.locator("#hits > li > a").first()).toHaveAttribute("href", "/a-b-26.html");
+  await mobile.locator("#hits > li > a").first().click();
   await expect(textSize).toHaveValue("extra-large");
   await expect(mobile.locator("html")).toHaveAttribute("data-text-size", "extra-large");
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -285,13 +416,21 @@ try {
   await expect(noScript.getByLabel("文字サイズ")).toBeHidden();
   await noScript.getByRole("link", { name: /子育て/ }).first().click();
   await expect(noScript.getByRole("heading", { level: 1 })).toHaveText("子育て");
-  await noScript.getByRole("link", { name: "窓口一覧", exact: true }).click();
+  await noScript.goto(new URL("/#contacts", origin).href);
   await expect(noScript).toHaveURL(new URL("/#contacts", origin).href);
-  const browse = noScript.locator("#contacts");
-  await expect(browse.getByRole("link", { name: "ねんきんダイヤル", exact: true })).toBeVisible();
-  await browse.getByText(/ほかの窓口を見る/).click();
-  await expect(browse.getByRole("link", { name: "日本企業支援窓口", exact: true })).toBeVisible();
-  await expect(browse.locator(".contact-list li")).toHaveCount(contactIds.size);
+  const disclosure = noScript.locator("details#contacts");
+  const officialLinks = disclosure.locator(".official-contact-list a");
+  await expect(officialLinks).toHaveCount(directory.directories?.length ?? 0);
+  await expect(disclosure.locator(".contact-list li:visible")).toHaveCount(0);
+  await disclosure.locator("summary").click();
+  await expect(disclosure.getByRole("link", { name: "ねんきんダイヤル", exact: true })).toBeVisible();
+  await expect(disclosure.getByRole("link", { name: "日本企業支援窓口", exact: true })).toBeVisible();
+  await expect(disclosure.locator(".contact-list li")).toHaveCount(contactIds.size);
+  if (directory.directories?.length) {
+    await expect(officialLinks.first()).toBeVisible();
+    assert.deepEqual(await officialLinks.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      directory.directories.map(({ url }) => url));
+  }
 
   const qaUrl = new URL("/labs/qa.html", origin).href;
   await page.goto(new URL("/data.html", origin).href, { waitUntil: "domcontentloaded" });
@@ -302,11 +441,14 @@ try {
   const qa = await browser.newPage();
   await qa.addInitScript(() => { delete globalThis.LanguageModel; });
   await qa.goto(qaUrl, { waitUntil: "domcontentloaded" });
-  await expect(qa.locator("#qa-model-status")).toContainText("関連FAQを表示します");
+  await expect(qa.locator("#qa-model-status")).toContainText("関連FAQや公式案内を表示します");
   await qa.getByLabel("質問", { exact: true }).fill("引っ越すけど子ども手当はどうなる？");
   await qa.getByRole("button", { name: "質問する" }).click();
   await expect(qa.locator("#qa-sources a").first()).toHaveAttribute("href", "/a-b-26.html#answer");
   await expect(qa).toHaveURL(qaUrl);
+  await qa.getByLabel("質問", { exact: true }).fill("ろすのんとは何ですか？");
+  await qa.getByRole("button", { name: "質問する" }).click();
+  await expect(qa.locator("#qa-sources a").first()).toHaveAttribute("href", "/mf-b-a-1.html#answer");
   await qa.close();
 
   const withAi = await browser.newPage();

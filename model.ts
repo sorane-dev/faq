@@ -3,6 +3,8 @@ export interface Entry {
   topic: string;
   question: string;
   answer: string;
+  answerStatus?: "official-referral";
+  answerReferralUrl?: string;
   sourceId?: string;
   sourceUrl?: string;
   originalId?: string;
@@ -23,6 +25,7 @@ export interface FaqSource {
   url: string;
   license: string;
   catalogUrl?: string;
+  snapshotAt?: string;
 }
 
 export const govbotSource: FaqSource = {
@@ -65,5 +68,6 @@ export interface SourceReference extends CandidateSource {
   status: "collected" | "linked" | "unavailable";
   license?: string;
   checkedAt?: string;
+  snapshotAt?: string;
   questions?: { title: string; url: string }[];
 }

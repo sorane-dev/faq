@@ -8,9 +8,43 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, build_opener
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
+
+MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
+
+
+class _GovJpRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_govjp_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _validate_govjp_url(raw_url):
+    parsed = urlparse(raw_url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or (host != "go.jp" and not host.endswith(".go.jp")):
+        raise SystemExit(f"Unsafe or non-government URL: {raw_url}")
+
+
+def _read_bounded_zip_member(archive, member_name, remaining_budget):
+    info = archive.getinfo(member_name)
+    if info.file_size > remaining_budget:
+        raise SystemExit("Govbot workbook uncompressed size exceeds safety limit")
+    chunks = []
+    total = 0
+    with archive.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > remaining_budget:
+                raise SystemExit("Govbot workbook uncompressed size exceeds safety limit")
+            chunks.append(chunk)
+    return b"".join(chunks), remaining_budget - total
 
 
 SITE_SOURCE = "https://www.soumu.go.jp/main_sosiki/hyouka/soudan_n/kyotsucb_top.html#faq"
@@ -26,9 +60,12 @@ def text_runs(node):
 
 def read_rows(workbook):
     with ZipFile(io.BytesIO(workbook)) as archive:
-        strings_xml = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+        budget = MAX_UNCOMPRESSED_BYTES
+        strings_bytes, budget = _read_bounded_zip_member(archive, "xl/sharedStrings.xml", budget)
+        strings_xml = ET.fromstring(strings_bytes)
         strings = [text_runs(item) for item in strings_xml.findall("x:si", NS)]
-        sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        sheet_bytes, _ = _read_bounded_zip_member(archive, "xl/worksheets/sheet1.xml", budget)
+        sheet = ET.fromstring(sheet_bytes)
         for row in sheet.findall("x:sheetData/x:row", NS):
             cells = {}
             for cell in row.findall("x:c", NS):
@@ -49,11 +86,13 @@ def main():
         parser.error("--published requires a workbook downloaded from the official release page")
 
     url, date = args.published or (WORKBOOK_URL, SNAPSHOT_DATE)
+    _validate_govjp_url(url)
     datetime.date.fromisoformat(date)
     if args.workbook:
         data = args.workbook.read_bytes()
     else:
-        with urlopen(WORKBOOK_URL, timeout=30) as response:
+        opener = build_opener(_GovJpRedirectHandler())
+        with opener.open(WORKBOOK_URL, timeout=30) as response:
             data = response.read(2 * 1024 * 1024)
     digest = hashlib.sha256(data).hexdigest()
     if (not args.published or date <= SNAPSHOT_DATE) and digest != SHA256:

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { getHtml } from "./fetch-government.ts";
+import { getHtml, RequestError } from "./fetch-government.ts";
 import { governmentUrl, type CandidateSource, type Entry, type FaqSource, type SourceReference } from "./model.ts";
 
 interface Question {
@@ -18,6 +18,7 @@ interface Extracted {
   title?: string;
   questions: Question[];
   links?: { href: string; title: string }[];
+  snapshotAt?: string;
 }
 
 interface CrawlInput {
@@ -25,7 +26,18 @@ interface CrawlInput {
   title: string;
   file: string;
   kind: CandidateSource["kind"];
+  layout?: "mhlw-benefits";
 }
+
+const mhlwBenefits = new Map([
+  ["0000139508", "雇用保険"],
+  ["0000158500", "育児休業等給付"],
+  ["0000158665", "介護休業給付"],
+  ["0000197028", "教育訓練給付"],
+].map(([page, topic]) => [
+  `https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/${page}.html`,
+  { topic, terms: "https://www.mhlw.go.jp/chosakuken/index.html" },
+]));
 
 const policies = [
   { scope: "https://shinsei.e-gov.go.jp/contents/", terms: "https://www.e-gov.go.jp/terms/", topic: "電子申請" },
@@ -36,11 +48,12 @@ const policies = [
   { scope: "https://www.caa.go.jp/policies/policy/representation/fair_labeling/faq/", terms: "https://www.caa.go.jp/terms_of_use/", topic: "消費生活" },
   { scope: "https://www.jftc.go.jp/", terms: "https://www.jftc.go.jp/kiyaku/index.html", topic: "公正取引" },
   { scope: "https://www.jma.go.jp/jma/kishou/know/faq/", terms: "https://www.jma.go.jp/jma/kishou/info/coment.html", topic: "気象・防災" },
+  { scope: "https://www.nenkin.go.jp/section/faq/", terms: "https://www.nenkin.go.jp/info/aboutweb/aboutsite.html", topic: "年金" },
   { scope: "https://www.e-tax.nta.go.jp/toiawase/", terms: "https://www.e-tax.nta.go.jp/chuijiko/chosakuken.htm", topic: "税" },
 ] as const;
 
 export function reusablePolicy(url: string) {
-  return policies.find(({ scope }) => url.startsWith(scope) &&
+  return mhlwBenefits.get(url) ?? policies.find(({ scope }) => url.startsWith(scope) &&
     (scope.endsWith("/") || url.length === scope.length || url[scope.length] === "/"));
 }
 
@@ -104,7 +117,7 @@ export function mergeCandidateFaq(
     references.push(item);
     if (!page) continue;
     item.status = "linked";
-    item.checkedAt = checkedAt;
+    item.checkedAt = page.snapshotAt ?? checkedAt;
     item.title = page.title || seed.title;
     if (!page.questions.length || existingUrls.has(page.url)) continue;
     item.kind = "faq";
@@ -133,7 +146,9 @@ export function mergeCandidateFaq(
     item.license = policy.terms;
     existingUrls.add(page.url);
     entries.push(...fresh);
-    sources.push({ id, title: item.title, publisher: seed.publisher, url: page.url, license: policy.terms });
+    if (page.snapshotAt) item.snapshotAt = page.snapshotAt;
+    sources.push({ id, title: item.title, publisher: seed.publisher, url: page.url, license: policy.terms,
+      ...(page.snapshotAt ? { snapshotAt: page.snapshotAt } : {}) });
   }
   return { references, sources, entries };
 }
@@ -144,6 +159,7 @@ async function crawlPages(seeds: CandidateSource[], directory: string) {
   const inputs: CrawlInput[] = [];
   const parents = new Map<string, string[]>();
   const failures = new Set<string>();
+  const robotsForbidden = new Set<string>();
 
   async function consumeOrigin() {
     for (const group of groups) {
@@ -158,9 +174,15 @@ async function crawlPages(seeds: CandidateSource[], directory: string) {
           const file = join(directory, hash(page.url) + ".html");
           await writeFile(file, page.text);
           parents.set(page.url, [seed.url]);
-          inputs.push({ url: page.url, title: seed.title, file, kind: seed.kind });
+          inputs.push({
+            url: page.url, title: seed.title, file, kind: seed.kind,
+            layout: mhlwBenefits.has(page.url) ? "mhlw-benefits" : undefined,
+          });
         } catch (error) {
           failures.add(seed.url);
+          if (error instanceof RequestError && error.status === 403 && error.url.pathname === "/robots.txt") {
+            robotsForbidden.add(seed.url);
+          }
           console.warn(`Candidate FAQ: ${seed.url}: ${error instanceof Error ? error.message : error}`);
         }
       }
@@ -177,7 +199,18 @@ async function crawlPages(seeds: CandidateSource[], directory: string) {
     const page = JSON.parse(line) as Extracted;
     for (const url of parents.get(page.url) ?? []) results.set(url, page);
   }
-  return { results, failures };
+  return { results, failures, robotsForbidden };
+}
+
+export function useSavedCandidatePages(seeds: CandidateSource[], results: Map<string, Extracted>,
+  robotsForbidden: Set<string>, saved: { publisher: string; license: string; snapshotAt: string; pages: Extracted[] }) {
+  for (const page of saved.pages) {
+    if (results.has(page.url) || !robotsForbidden.has(page.url)) continue;
+    const seed = seeds.find(({ kind, url }) => kind === "faq" && url === page.url);
+    if (seed?.publisher !== saved.publisher || reusablePolicy(page.url)?.terms !== saved.license) continue;
+    results.set(page.url, { ...page, snapshotAt: saved.snapshotAt });
+    console.log(`Candidate FAQ: retained ${page.questions.length} answers collected on ${saved.snapshotAt}: ${page.url}`);
+  }
 }
 
 const linkScopes = [
@@ -243,11 +276,17 @@ export async function collectCandidateSources(priorEntries: Entry[], existingSou
     const next = await crawlPages(discovered, directory);
     const results = new Map([...first.results, ...next.results]);
     const failures = new Set([...first.failures, ...next.failures]);
+    const saved = JSON.parse(await readFile(new URL("./source-snapshots/jftc.json", import.meta.url), "utf8"));
+    useSavedCandidatePages(seeds, results, first.robotsForbidden, saved);
     for (const item of discovered) {
       if (results.get(item.url)?.questions.length) item.kind = "faq";
     }
     const checkedAt = new Date().toISOString();
     const added = mergeCandidateFaq([...seeds, ...discovered], priorEntries, existingSources, results, failures, checkedAt);
+    const missingBenefits = [...mhlwBenefits.keys()].filter((url) => !results.get(url)?.questions.length);
+    if (missingBenefits.length) {
+      throw new Error(`MHLW benefit FAQ extraction incomplete: ${missingBenefits.join(", ")}`);
+    }
     const previouslyConfirmed = targets.filter(({ kind }) => kind === "faq").length;
     const stillConfirmed = targets.filter(({ kind, url }) => kind === "faq" && results.get(url)?.questions.length).length;
     // A systemic access or layout regression should leave the last successful release in place.
