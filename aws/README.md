@@ -76,6 +76,12 @@ node faq/check-pwa.mjs http://127.0.0.1:4187
 AWS_REGION=ap-northeast-1 node faq/aws/dev-server.mjs
 ```
 
+また、外部サイトのクロール結果や AWS 実認証情報に依存せず、合成コーパスでのサイトビルド・`package.mjs` バンドル化・単体 Lambda ハンドラの挙動・SigV4 署名付きモック Bedrock 推論・Playwright PWA／セマンティック E2E（[check-pwa.mjs](../check-pwa.mjs)）を一括検証したい場合は [verify-parity.mjs](./verify-parity.mjs) を実行します。
+
+```sh
+node faq/aws/verify-parity.mjs
+```
+
 ### 4. Lambda デプロイバンドルの作成
 
 実行に必要な `.mjs` ファイル群・ワークスペース共通スクリプト（[webmcp.mjs](../../packages/search/assets/webmcp.mjs) への相対参照も単体動作向けに書き換え済み）・`faq/dist/` を `faq/aws/build/` にステージングし、`offline.json` / `index` / `related` / `vectors` の整合性と解凍サイズ（200 MB 上限警告）を検証します。
@@ -137,7 +143,7 @@ sam build --template-file faq/aws/template.yaml
 sam deploy --guided --region ap-northeast-1 --capabilities CAPABILITY_IAM
 ```
 
-カスタムドメインを使う場合は、`DomainName` と同一リージョンの `CertificateArn` を指定すると出力される `CustomDomainTarget` / `CustomDomainHostedZoneId` を Route 53 Alias レコードに設定します。
+カスタムドメインを使う場合は、`DomainName` と同一リージョンの `CertificateArn` を指定すると出力される `CustomDomainTarget` / `CustomDomainHostedZoneId` を Route 53 Alias レコードに設定します。API Gateway 既定の `execute-api` URL にはステージ接頭辞（`/<StageName>`、例: `/prod`）が含まれるため、そのまま `curl` によるエンドポイント確認には利用できますが、生成サイトが前提とするルート相対パス（`/assets/...` や `/api/search`）を使ったフルブラウザー遷移を行うには、ルート `/` へマッピングされたカスタムドメインを紐づけてください。
 
 ### デプロイ後のスモーク確認
 
@@ -175,5 +181,6 @@ docker build -f faq/aws/Dockerfile faq/aws/build -t sorane-faq-aws
 | 埋め込み・再ランキングモデル | Workers AI (`embeddinggemma-2` + `bge-reranker-base`) | Amazon Bedrock (`titan-embed-text-v2:0` + `rerank-v1:0` 等)。モデル特性に応じて [質問検索ベンチマーク](../question-relevance/README.md) と [窓口検索ベンチマーク](../contact-routing/README.md) でしきい値を校正してください |
 | ペイロードサイズ上限 | Worker メモリ・アセット配信上限に準拠 | REST API Gateway 上限 10 MB / Lambda 同期応答上限 6 MB。静的 HTML・JSON・ベクトル本体は分割配信しつつ、巨大な単一応答を避けてください |
 | バイナリメディア処理 | Cloudflare Assets が透過配信 | API Gateway に `BinaryMediaTypes: ['*~1*']` を設定し、Lambda がバイナリのみ `isBase64Encoded: true`（テキスト・空応答は `false`）を返すことで任意ブラウザーの `Accept` ヘッダに対応 |
+| ルーティングとステージ接頭辞 | 独自ドメイン・`workers.dev` ともルート `/` で配信 | API Gateway 既定の `execute-api` URL には `/<StageName>`（例: `/prod`）が付くため `curl` 検証向けとなり、`/assets/...` や `/api/search` を含むフルブラウザー遷移には `/` へベースパスマッピングしたカスタムドメイン（`DomainName` + `CertificateArn`）を利用 |
 | レート制限 | Cloudflare Workers Rate Limiting (エッジ分散共有) | グローバル IP 制限はフロントの AWS WAFv2 (`EvaluationWindowSec: 60`)、Lambda 内の `SEARCH_LIMIT`（`FAQ_LAMBDA_RATE_LIMIT`）は単一実行環境インスタンス単位の防御として機能 |
 | コールドスタートとキャッシュ | Worker インスタンス単位でメモリ保持 | Lambda 実行環境 (`worker.mjs`) が `/offline.json`・索引・`.f32` ベクトルと `_headers`/`_redirects`/ETag をメモリにキャッシュし、ウォーム状態では高速応答 |

@@ -154,3 +154,50 @@ jobs:
             if [ "$attempt" -lt 12 ]; then sleep 20; fi
           done
           exit 1
+
+  aws-parity:
+    name: AWS Lambda & Bedrock parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm exec -- playwright install --with-deps chromium
+
+      - name: Run AWS unit tests and runtime hygiene
+        run: |
+          node --test faq/worker.test.mjs faq/bedrock.test.mjs faq/aws/handler.test.mjs
+          node --check faq/bedrock.mjs faq/aws-credentials.mjs faq/semantic.mjs faq/semantic-cli.mjs faq/benchmark-ai.mjs faq/prepare-semantic.mjs faq/worker.mjs faq/aws/static-assets.mjs faq/aws/handler.mjs faq/aws/package.mjs faq/aws/dev-server.mjs faq/aws/verify-parity.mjs
+          node -e '
+            const fs = require("node:fs");
+            for (const f of [
+              "faq/worker.mjs",
+              "faq/semantic.mjs",
+              "faq/bedrock.mjs",
+              "faq/question-relevance/policy.mjs",
+              "faq/contact-routing/rank.mjs",
+            ]) {
+              if (fs.readFileSync(f, "utf8").includes("node:")) {
+                throw new Error(`Disallowed node: import in Cloudflare Worker module ${f}`);
+              }
+            }
+            for (const f of ["faq/aws/template.yaml", ".github/workflows/faq.yml"]) {
+              if (fs.readFileSync(f, "utf8").includes("\t")) {
+                throw new Error(`Disallowed tab character in ${f}`);
+              }
+            }
+          '
+
+      - name: Run offline AWS build, package, and Playwright PWA/semantic parity
+        run: node faq/aws/verify-parity.mjs
