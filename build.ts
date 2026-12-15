@@ -14,7 +14,13 @@ import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { renderSourceList } from "./source-list.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
-import { dimensions, embeddingModel } from "./semantic.mjs";
+import { isDefaultCloudflareProfile, resolveSemanticProfile } from "./semantic.mjs";
+
+const semanticProfile = resolveSemanticProfile({
+  profile: process.env.FAQ_AI_PROFILE,
+  embeddingModel: process.env.FAQ_EMBEDDING_MODEL,
+  dimensions: process.env.FAQ_EMBEDDING_DIMENSIONS,
+});
 
 interface Topic {
   key: string;
@@ -679,7 +685,7 @@ function snapshotAsset(path: string, name: string, extension: string, fallback =
   write(join(dist, url), contents);
   return url;
 }
-const modelKey = createHash("sha256").update(embeddingModel).update(String(dimensions))
+const modelKey = createHash("sha256").update(semanticProfile.embeddingModel).update(String(semanticProfile.dimensions))
   .update(readFileSync(join(cwd, "semantic.mjs"))).digest("hex").slice(0, 12);
 const pack = {
   checkedAt: collection?.checkedAt ?? snapshot.date,
@@ -689,6 +695,13 @@ const pack = {
   related: relatedUrl,
   contacts: snapshotAsset(contactsData, "data/offline-contacts", "json", '{"entries":[]}'),
   vectors: `/data/vectors-${indexHash}-${modelKey}.f32`,
+  ...(isDefaultCloudflareProfile(semanticProfile) ? {} : {
+    semantic: {
+      id: semanticProfile.id,
+      embeddingModel: semanticProfile.embeddingModel,
+      dimensions: semanticProfile.dimensions,
+    },
+  }),
   assets: [
     searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),

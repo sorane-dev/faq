@@ -38,3 +38,22 @@ node faq/question-relevance/benchmark.mjs verify "$work/assets" "$work/policy.js
 ```
 
 `calibration.json` には全しきい値の集計、`holdout.json` には質問ごとの上位候補とスコアが入ります。検証では同じ索引・関連語・埋め込みを照合し、再生結果が実際のWorkerの既定値と一致することも確認します。
+
+### Amazon Bedrock（東京リージョン `ap-northeast-1`）での再評価
+
+AWS 標準モデル（`amazon.titan-embed-text-v2:0` + `amazon.rerank-v1:0`）や `bedrock-cohere`（`cohere.embed-v4:0` + `cohere.rerank-v3-5:0`）を比較する場合は、`AWS_REGION=ap-northeast-1` と AWS 認証情報（環境変数または `aws sso login` 済みのプロファイル）を用意して以下を実行します。埋め込みファイル（`--profile bedrock-amazon` 用）は既存の Cloudflare 用 `.f32` と別名で保存されます。
+
+```sh
+work=faq/.sorane/question-relevance/bedrock-amazon-256
+mkdir -p "$work/assets"
+curl -fsS https://faq.sorane.dev/offline.json -o "$work/assets/offline.json"
+for file in $(jq -r '.index, .related' "$work/assets/offline.json"); do
+  curl -fsS "https://faq.sorane.dev$file" -o "$work/assets/${file##*/}"
+done
+AWS_REGION=ap-northeast-1 node faq/prepare-semantic.mjs --profile bedrock-amazon --dimensions 256 --assets "$work/assets"
+AWS_REGION=ap-northeast-1 node faq/question-relevance/benchmark.mjs tune "$work/assets" "$work/policy.json" "$work/calibration.json" --profile bedrock-amazon --dimensions 256
+AWS_REGION=ap-northeast-1 node faq/question-relevance/benchmark.mjs verify "$work/assets" "$work/policy.json" "$work/holdout.json" --profile bedrock-amazon --dimensions 256
+```
+
+512次元を試す場合は `--dimensions 512` を、Cohere を比較する場合は `--profile bedrock-cohere` を指定します。
+

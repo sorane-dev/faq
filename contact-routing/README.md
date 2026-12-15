@@ -35,3 +35,25 @@ node faq/contact-routing/benchmark.mjs "$contact_bench" "$contact_bench/holdout.
 ```
 
 JSONのレポートには、方式別の上位候補、類似度、窓口の正解ID、データ版とファイルのハッシュが入ります。
+
+### Amazon Bedrock（東京リージョン `ap-northeast-1`）での再計測
+
+`AWS_REGION=ap-northeast-1` と AWS 認証情報を用意し、`--profile bedrock-amazon`（`amazon.titan-embed-text-v2:0`）や `--profile bedrock-cohere`（`cohere.embed-v4:0`）で計測します。`dev` 分割ではしきい値（`minCosine` / `minMargin`）の推奨探索結果 `recommendedThresholds` が出力されるため、その値を `--min-cosine` / `--min-margin` で `holdout` に適用して比較できます。
+
+```sh
+contact_bench=faq/.sorane/contact-routing-bedrock
+mkdir -p "$contact_bench"
+curl -fsS https://faq.sorane.dev/offline.json -o "$contact_bench/offline.json"
+for file in $(jq -r '.index, .related' "$contact_bench/offline.json"); do
+  curl -fsS "https://faq.sorane.dev$file" -o "$contact_bench/${file##*/}"
+done
+AWS_REGION=ap-northeast-1 node faq/prepare-semantic.mjs --profile bedrock-amazon --dimensions 256 --assets "$contact_bench"
+AWS_REGION=ap-northeast-1 node faq/contact-routing/benchmark.mjs "$contact_bench" "$contact_bench/dev.json" dev --profile bedrock-amazon --dimensions 256
+```
+
+`dev.json` の `recommendedThresholds.thresholds` の値を指定して holdout で検証します。
+
+```sh
+AWS_REGION=ap-northeast-1 node faq/contact-routing/benchmark.mjs "$contact_bench" "$contact_bench/holdout.json" holdout --profile bedrock-amazon --dimensions 256 --min-cosine 0.50 --min-margin 0.02
+```
+
