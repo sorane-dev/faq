@@ -46,6 +46,22 @@ export function createMemoryRateLimiter({ limit, windowSeconds = 60, maxKeys = 1
   };
 }
 
+function resolveSafeOrigin(proto, candidateHost, fallbackHost) {
+  for (const rawHost of [candidateHost, fallbackHost, "faq.sorane.dev"]) {
+    const trimmed = typeof rawHost === "string" ? rawHost.trim() : "";
+    if (!trimmed || /[/?#@\\\s]/.test(trimmed)) continue;
+    try {
+      const parsed = new URL(`${proto}://${trimmed}`);
+      if (parsed.hostname && !parsed.username && !parsed.password && parsed.pathname === "/") {
+        return parsed.origin;
+      }
+    } catch {
+      // Fall back to next host candidate.
+    }
+  }
+  return `${proto}://faq.sorane.dev`;
+}
+
 export function eventToRequest(event) {
   const isV2 = event?.version === "2.0" || Boolean(event?.requestContext?.http);
   const method = ((isV2 ? event.requestContext?.http?.method : event.httpMethod) ?? "GET").toUpperCase();
@@ -91,8 +107,9 @@ export function eventToRequest(event) {
 
   const forwardedProto = headers.get("x-forwarded-proto")?.split(",")[0].trim().toLowerCase();
   const proto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : "https";
-  const host = headers.get("host") || event?.requestContext?.domainName || "faq.sorane.dev";
-  const url = `${proto}://${host}${rawPath.startsWith("/") ? rawPath : `/${rawPath}`}${queryString ? `?${queryString}` : ""}`;
+  const origin = resolveSafeOrigin(proto, headers.get("host"), event?.requestContext?.domainName);
+  const normalizedPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+  const url = `${origin}${normalizedPath}${queryString ? `?${queryString}` : ""}`;
 
   let body;
   if (method !== "GET" && method !== "HEAD" && event?.body !== undefined && event?.body !== null) {
@@ -134,6 +151,16 @@ export async function responseToResult(response, { isV2 = false, method = "GET" 
   }
 
   const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.byteLength === 0) {
+    return {
+      statusCode: response.status,
+      headers,
+      ...(isV2 ? {} : { multiValueHeaders }),
+      body: "",
+      isBase64Encoded: false,
+    };
+  }
+
   const binary = isBinaryContentType(response.headers.get("content-type"));
   return {
     statusCode: response.status,
@@ -186,7 +213,7 @@ export function createLambdaHandler({
           ? env.FAQ_AWS_ALLOWED_REGIONS.split(",").map((entry) => entry.trim()).filter(Boolean)
           : undefined;
         validateAwsRegion(region, allowedRegions);
-        const timeoutMs = parseOptionalNumber(env.FAQ_BEDROCK_TIMEOUT_MS, "FAQ_BEDROCK_TIMEOUT_MS") ?? 3500;
+        const timeoutMs = parseOptionalNumber(env.FAQ_BEDROCK_TIMEOUT_MS, "FAQ_BEDROCK_TIMEOUT_MS") ?? 2500;
         const client = createBedrockClient({
           region,
           allowedRegions,
@@ -201,7 +228,7 @@ export function createLambdaHandler({
           ...(fetchImpl ? { fetch: fetchImpl } : {}),
           timeoutMs,
           maxRetries: 1,
-          baseDelayMs: 150,
+          baseDelayMs: 100,
         });
         AI = createBedrockAI({ client, profile: semantic });
       }

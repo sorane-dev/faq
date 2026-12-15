@@ -70,6 +70,10 @@ Govbotの原本で「種苗法」に誤分類された質問は、公式案内�
 
 GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node faq/prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。公開前に、前回20件以上収録し、引き続き対象となる資料で収録件数が半数未満に落ちていないか、原典URLごとと掲載機関ごとに確認します。該当する場合は公開を保留し、原典の移転・掲載終了・取得失敗を確認します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
 
+## AWS サーバーレス構成（ISMAP・国内リージョン向け）
+
+Cloudflare Workers 向けの本番構成を変更せず、Amazon Bedrock・API Gateway (`REGIONAL`)・AWS Lambda (`arm64`)・AWS WAFv2 を用いて東京（`ap-northeast-1`）または大阪（`ap-northeast-3`）の国内リージョン完結でホスティングする構成を併設しています。詳しくは [AWS サーバーレス構成ガイド](aws/README.md)、およびモデル別しきい値調整の [質問検索のしきい値](question-relevance/README.md)・[窓口検索ベンチマーク](contact-routing/README.md) を参照してください。
+
 ## 国税庁FAQのSQLiteデータベース
 
 [タックスアンサーコード一覧](https://www.nta.go.jp/taxes/shiraberu/taxanswer/code/index.htm)、[確定申告期のQ&A](https://www.nta.go.jp/taxes/shiraberu/shinkoku/qa/01.htm)、[質疑応答事例](https://www.nta.go.jp/law/shitsugi/01.htm)の全税目別一覧と新規掲載一覧、[インボイス制度Q&Aの目次](https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/qa_invoice_mokuji.htm)を起点に、現行の目次に載る本文を収集します。インボイス制度の一括版・別冊もPDF原本と抽出テキストを保存し、現行の一括版と目次の問番号を照合します。再利用条件は[国税庁の利用規約](https://www.nta.go.jp/chuijiko/copy.htm)を参照してください。

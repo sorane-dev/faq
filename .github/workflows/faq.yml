@@ -83,6 +83,58 @@ jobs:
           check_preview 4188 faq/check-pwa.mjs
           npm run deploy --prefix faq -- --dry-run
 
+          aws_bundle="${RUNNER_TEMP}/faq-aws-build"
+          node faq/aws/package.mjs --dist faq/dist --out "$aws_bundle"
+          FAQ_DISABLE_AI=true AWS_BUNDLE_DIR="$aws_bundle" node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import path from "node:path";
+            import { pathToFileURL } from "node:url";
+            const { handler } = await import(pathToFileURL(path.join(process.env.AWS_BUNDLE_DIR, "aws/handler.mjs")).href);
+            const home = await handler({
+              httpMethod: "GET",
+              path: "/",
+              headers: { host: "faq.sorane.dev", "x-forwarded-proto": "https" },
+              requestContext: { domainName: "faq.sorane.dev", identity: { sourceIp: "203.0.113.10" } },
+            });
+            assert.equal(home.statusCode, 200);
+            assert.match(home.body, /暮らしの手続き/);
+            const search = await handler({
+              httpMethod: "POST",
+              path: "/api/search",
+              headers: {
+                host: "faq.sorane.dev",
+                "content-type": "application/json",
+                origin: "https://faq.sorane.dev",
+                "x-forwarded-proto": "https",
+              },
+              requestContext: { domainName: "faq.sorane.dev", identity: { sourceIp: "203.0.113.10" } },
+              body: JSON.stringify({ query: "A-b-26" }),
+            });
+            assert.equal(search.statusCode, 200);
+            const parsed = JSON.parse(search.body);
+            assert.ok(Array.isArray(parsed.results) && parsed.results.length > 0);
+          '
+
+          check_aws_preview() (
+            port=$1
+            script=$2
+            shift 2
+            origin="http://127.0.0.1:${port}"
+            log="${RUNNER_TEMP}/faq-aws-preview-${port}.log"
+            node faq/aws/dev-server.mjs --dist "${aws_bundle}/dist" --host 127.0.0.1 --port "$port" --no-ai > "$log" 2>&1 &
+            preview=$!
+            trap 'kill "$preview" 2>/dev/null || true; wait "$preview" 2>/dev/null || true; cat "$log"' EXIT
+            for attempt in {1..30}; do
+              if curl -fsS "$origin/" -o /dev/null 2>/dev/null; then break; fi
+              if [ "$attempt" -eq 30 ]; then exit 1; fi
+              sleep 1
+            done
+            node "$script" "$origin" "$@"
+          )
+
+          check_aws_preview 4189 faq/check.mjs --multi-source --expect-current --expanded --webmcp
+          check_aws_preview 4190 faq/check-pwa.mjs
+
       - name: Deploy to faq.sorane.dev
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
         env:

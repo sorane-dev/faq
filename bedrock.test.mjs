@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { resolveAwsAuth } from "./aws-credentials.mjs";
-import { awsUriEncode, createBedrockAI, createBedrockClient, signAwsV4, validateAwsRegion } from "./bedrock.mjs";
+import {
+  awsUriEncode,
+  createBedrockAI,
+  createBedrockClient,
+  parseRetryAfterMs,
+  signAwsV4,
+  validateAwsRegion,
+} from "./bedrock.mjs";
 import { createBenchmarkAI } from "./benchmark-ai.mjs";
 import { acceptsQuestionScore } from "./question-relevance/policy.mjs";
 import { rankContacts, selectContact } from "./contact-routing/rank.mjs";
@@ -286,6 +293,54 @@ test("createBedrockClient retries transient 429/503 responses and fails fast on 
   const paged = await pagedClient.rerank({ modelId: "amazon.rerank-v1:0", query: "q", documents: ["a", "b"] });
   assert.equal(pageCalls, 2);
   assert.deepEqual(paged.results, [{ index: 0, relevanceScore: 0.9 }, { index: 1, relevanceScore: 0.4 }]);
+
+  assert.equal(parseRetryAfterMs("0.02"), 20);
+  assert.equal(parseRetryAfterMs("30"), 10_000);
+  assert.equal(parseRetryAfterMs("invalid"), 0);
+
+  let retryAfterCalls = 0;
+  const startedAt = Date.now();
+  const retryAfterClient = createBedrockClient({
+    region: "ap-northeast-1",
+    maxRetries: 1,
+    baseDelayMs: 0,
+    getCredentials: () => ({ accessKeyId: "AKIA1", secretAccessKey: "secret1" }),
+    async fetch() {
+      retryAfterCalls++;
+      if (retryAfterCalls === 1) {
+        return new Response("throttled", { status: 429, headers: { "Retry-After": "0.02" } });
+      }
+      return Response.json({ ok: true });
+    },
+  });
+  const retryAfterOk = await retryAfterClient.invokeModel("amazon.titan-embed-text-v2:0", { inputText: "hi" });
+  assert.equal(retryAfterCalls, 2);
+  assert.equal(retryAfterOk.ok, true);
+  assert.ok(Date.now() - startedAt >= 15);
+
+  const badJsonClient = createBedrockClient({
+    region: "ap-northeast-1",
+    getCredentials: () => ({ accessKeyId: "AKIA1", secretAccessKey: "secret1" }),
+    async fetch() {
+      return new Response("{not-json", { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  await assert.rejects(
+    () => badJsonClient.invokeModel("amazon.titan-embed-text-v2:0", { inputText: "bad" }),
+    /returned invalid JSON/,
+  );
+
+  const endlessRerankClient = createBedrockClient({
+    region: "ap-northeast-1",
+    getCredentials: () => ({ accessKeyId: "AKIA1", secretAccessKey: "secret1" }),
+    async fetch() {
+      return Response.json({ results: [{ index: 0, relevanceScore: 0.5 }], nextToken: "forever" });
+    },
+  });
+  await assert.rejects(
+    () => endlessRerankClient.rerank({ modelId: "amazon.rerank-v1:0", query: "q", documents: ["a"] }),
+    /exceeded pagination limit \(20 pages\)/,
+  );
 });
 
 test("createWorker + createBedrockAI + createBenchmarkAI run end-to-end with 512d vectors and disk caching", async () => {

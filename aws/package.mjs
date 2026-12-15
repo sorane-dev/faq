@@ -107,6 +107,9 @@ export function packageAwsLambda({
     "../../packages/search/assets/webmcp.mjs",
     "./webmcp.mjs",
   );
+  if (rewrittenSearchCode.includes("../../packages/")) {
+    throw new Error("Rewritten static/search.mjs still references workspace-relative ../../packages/ imports");
+  }
   fs.mkdirSync(path.dirname(searchDestPath), { recursive: true });
   fs.writeFileSync(searchDestPath, rewrittenSearchCode, "utf8");
 
@@ -125,11 +128,18 @@ export function packageAwsLambda({
   }
 
   const offline = JSON.parse(fs.readFileSync(offlinePath, "utf8"));
+  for (const field of ["index", "related"]) {
+    const ref = typeof offline?.[field] === "string" ? offline[field].replace(/^\/+/, "") : "";
+    if (!ref || !fs.existsSync(path.join(outDistDir, ref))) {
+      throw new Error(`Built dist directory is missing offline.json ${field} asset: ${ref || `(missing ${field})`}`);
+    }
+  }
+
   const vectorsRef = typeof offline?.vectors === "string" ? offline.vectors.replace(/^\/+/, "") : "";
   const missingVectors = !vectorsRef || !fs.existsSync(path.join(outDistDir, vectorsRef));
   if (missingVectors) {
     console.warn(
-      `Warning: offline.json vectors asset is missing (${vectorsRef || "no vectors field"}); semantic vector search will fall back or return 503.`,
+      `Warning: offline.json vectors asset is missing (${vectorsRef || "no vectors field"}); semantic vector search will fall back to keyword search and contact-routing will report unavailable.`,
     );
   }
 
@@ -148,6 +158,7 @@ export function packageAwsLambda({
     totalBytes,
     missingVectors,
     overZipLimit,
+    semantic: offline?.semantic ?? null,
   };
 }
 

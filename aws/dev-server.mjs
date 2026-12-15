@@ -2,12 +2,20 @@
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveAwsAuth } from "../aws-credentials.mjs";
+import { createBedrockClient } from "../bedrock.mjs";
+import { resolveSemanticProfile } from "../semantic.mjs";
 import { createLambdaHandler } from "./handler.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DIST_DIR = path.resolve(HERE, "..", "dist");
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 4187;
+const MAX_BODY_BYTES = 1024 * 1024;
+
+function httpError(statusCode, message) {
+  return Object.assign(new Error(message), { statusCode });
+}
 
 export function parseDevServerArgs(argv = process.argv.slice(2)) {
   let distDir = DEFAULT_DIST_DIR;
@@ -68,7 +76,12 @@ export function nodeRequestToApiGatewayEvent(req, bodyBuffer, { host = DEFAULT_H
   }
 
   const hostHeader = multiValueHeaders.host?.[0] || `${host}:${port}`;
-  const url = new URL(req.url || "/", `http://${hostHeader}`);
+  let url;
+  try {
+    url = new URL(req.url || "/", `http://${hostHeader}`);
+  } catch {
+    throw httpError(400, "Bad request");
+  }
   const multiValueQueryStringParameters = {};
   let hasQuery = false;
   for (const key of new Set(url.searchParams.keys())) {
@@ -94,12 +107,34 @@ export function nodeRequestToApiGatewayEvent(req, bodyBuffer, { host = DEFAULT_H
   };
 }
 
-function readRequestBody(req) {
+function readRequestBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on("data", (chunk) => chunks.push(chunk));
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+    let totalBytes = 0;
+    let settled = false;
+    req.on("data", (chunk) => {
+      if (settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        req.pause();
+        reject(httpError(413, "Payload too large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (!settled) {
+        settled = true;
+        resolve(Buffer.concat(chunks));
+      }
+    });
+    req.on("error", (error) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
   });
 }
 
@@ -141,15 +176,50 @@ export function createDevServer({
   env = process.env,
   bedrockClient,
   fetch,
+  execFile,
 } = {}) {
   const effectiveEnv = noAi && !bedrockClient
     ? { ...env, FAQ_DISABLE_AI: "true" }
     : env;
 
+  const semantic = resolveSemanticProfile({
+    profile: effectiveEnv.FAQ_AI_PROFILE?.trim() || "bedrock-amazon",
+    embeddingModel: effectiveEnv.FAQ_EMBEDDING_MODEL,
+    rerankerModel: effectiveEnv.FAQ_RERANKER_MODEL,
+    dimensions: effectiveEnv.FAQ_EMBEDDING_DIMENSIONS,
+  });
+
+  let resolvedBedrockClient = bedrockClient;
+  let aiStatus = "disabled";
+  if (effectiveEnv.FAQ_DISABLE_AI !== "true" && semantic.provider === "bedrock") {
+    if (resolvedBedrockClient) {
+      aiStatus = `bedrock ${resolvedBedrockClient.region ?? semantic.id} ${semantic.embeddingModel} + ${semantic.rerankerModel}`;
+    } else {
+      const auth = resolveAwsAuth({ env: effectiveEnv, execFile });
+      const rawTimeout = effectiveEnv.FAQ_BEDROCK_TIMEOUT_MS?.trim();
+      const timeoutMs = rawTimeout ? Number(rawTimeout) : 2500;
+      if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+        throw new Error(`Invalid numeric setting FAQ_BEDROCK_TIMEOUT_MS: ${effectiveEnv.FAQ_BEDROCK_TIMEOUT_MS}`);
+      }
+      const allowedRegions = effectiveEnv.FAQ_AWS_ALLOWED_REGIONS
+        ? effectiveEnv.FAQ_AWS_ALLOWED_REGIONS.split(",").map((entry) => entry.trim()).filter(Boolean)
+        : undefined;
+      resolvedBedrockClient = createBedrockClient({
+        ...auth,
+        allowedRegions,
+        ...(fetch ? { fetch } : {}),
+        timeoutMs,
+        maxRetries: 1,
+        baseDelayMs: 100,
+      });
+      aiStatus = `bedrock ${auth.region} ${semantic.embeddingModel} + ${semantic.rerankerModel}`;
+    }
+  }
+
   const lambdaHandler = createLambdaHandler({
     assetsDir: distDir,
     env: effectiveEnv,
-    bedrockClient,
+    bedrockClient: resolvedBedrockClient,
     fetch,
   });
 
@@ -160,12 +230,23 @@ export function createDevServer({
       const result = await lambdaHandler(event);
       writeProxyResult(req, res, result);
     } catch (error) {
-      res.statusCode = 500;
-      res.setHeader("content-type", "application/json; charset=utf-8");
-      res.end(JSON.stringify({ error: error?.message || "Internal server error" }));
+      const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 500;
+      if (!res.headersSent) {
+        res.statusCode = statusCode;
+        res.setHeader("content-type", "application/json; charset=utf-8");
+        if (statusCode === 413) {
+          res.setHeader("connection", "close");
+        }
+        res.end(JSON.stringify({ error: error?.message || "Internal server error" }), () => {
+          if (statusCode === 413) req.destroy();
+        });
+      } else {
+        res.destroy();
+      }
     }
   });
 
+  server.aiStatus = aiStatus;
   return server;
 }
 
@@ -185,7 +266,7 @@ async function main() {
   const address = server.address();
   const actualPort = typeof address === "object" && address ? address.port : args.port;
   console.log(
-    `FAQ AWS Lambda local server listening on http://${args.host}:${actualPort} (dist=${args.distDir}${args.noAi ? ", ai=disabled" : ""})`,
+    `FAQ AWS Lambda local server listening on http://${args.host}:${actualPort} (dist=${args.distDir}, ai=${server.aiStatus})`,
   );
 
   const shutdown = () => {

@@ -137,6 +137,18 @@ export async function signAwsV4({
   };
 }
 
+const MAX_RETRY_DELAY_MS = 10_000;
+const MAX_RERANK_PAGES = 20;
+
+export function parseRetryAfterMs(headerValue, maxDelayMs = MAX_RETRY_DELAY_MS) {
+  if (headerValue === undefined || headerValue === null) return 0;
+  const raw = String(headerValue).trim();
+  if (!/^\d+(?:\.\d+)?$/.test(raw)) return 0;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  return Math.min(Math.ceil(seconds * 1000), maxDelayMs);
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -199,13 +211,21 @@ export function createBedrockClient({
       }).catch(() => null);
 
       if (response?.ok) {
-        return response.json();
+        try {
+          return await response.json();
+        } catch (error) {
+          throw new Error(`Bedrock ${hostPrefix} returned invalid JSON: ${error.message}`);
+        }
       }
 
       const retryable = !response || response.status === 408 || response.status === 429 || response.status >= 500;
       if (attempt < maxRetries && retryable) {
+        const retryAfterMs = response?.headers ? parseRetryAfterMs(response.headers.get("Retry-After")) : 0;
         await response?.body?.cancel().catch(() => {});
-        await sleep(baseDelayMs * 2 ** attempt);
+        const baseBackoff = baseDelayMs > 0 ? Math.min(baseDelayMs * 2 ** attempt, MAX_RETRY_DELAY_MS) : 0;
+        const jitterMs = baseBackoff > 0 ? Math.floor(Math.random() * baseBackoff * 0.25) : 0;
+        const delayMs = Math.max(Math.min(baseBackoff + jitterMs, MAX_RETRY_DELAY_MS), retryAfterMs);
+        await sleep(delayMs);
         continue;
       }
 
@@ -231,8 +251,13 @@ export function createBedrockClient({
     const targetCount = numberOfResults ?? documents.length;
     const allResults = [];
     let nextToken;
+    let pageCount = 0;
 
     do {
+      if (pageCount >= MAX_RERANK_PAGES) {
+        throw new Error(`Bedrock rerank exceeded pagination limit (${MAX_RERANK_PAGES} pages)`);
+      }
+      pageCount++;
       const response = await request({
         hostPrefix: "bedrock-agent-runtime",
         path: "/rerank",

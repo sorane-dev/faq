@@ -55,5 +55,5 @@ AWS_REGION=ap-northeast-1 node faq/question-relevance/benchmark.mjs tune "$work/
 AWS_REGION=ap-northeast-1 node faq/question-relevance/benchmark.mjs verify "$work/assets" "$work/policy.json" "$work/holdout.json" --profile bedrock-amazon --dimensions 256
 ```
 
-512次元を試す場合は `--dimensions 512` を、Cohere を比較する場合は `--profile bedrock-cohere` を指定します。
+512次元を試す場合は `--dimensions 512` を、Cohere を比較する場合は `--profile bedrock-cohere` を指定します。ここで校正したしきい値（`minCosine` / `minReranker` / `strongCosine`）は、[AWS サーバーレス構成ガイド](../aws/README.md) の SAM パラメータ `QuestionMinCosine` / `QuestionMinReranker` / `QuestionStrongCosine` へそのまま反映できます。
 

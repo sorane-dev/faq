@@ -57,3 +57,5 @@ AWS_REGION=ap-northeast-1 node faq/contact-routing/benchmark.mjs "$contact_bench
 AWS_REGION=ap-northeast-1 node faq/contact-routing/benchmark.mjs "$contact_bench" "$contact_bench/holdout.json" holdout --profile bedrock-amazon --dimensions 256 --min-cosine 0.50 --min-margin 0.02
 ```
 
+検証で確定した `minCosine` / `minMargin` は、[AWS サーバーレス構成ガイド](../aws/README.md) の SAM パラメータ `ContactMinCosine` / `ContactMinMargin` で本番設定に反映できます。
+

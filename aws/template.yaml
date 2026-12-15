@@ -82,6 +82,12 @@ Parameters:
     Default: 30
     MinValue: 1
     Description: Fallback per-instance Lambda memory rate limit on /api/search per 60 seconds.
+  BedrockTimeoutMs:
+    Type: Number
+    Default: 2500
+    MinValue: 500
+    MaxValue: 9000
+    Description: Per-request Amazon Bedrock timeout in milliseconds.
   LogRetentionDays:
     Type: Number
     Default: 30
@@ -168,6 +174,7 @@ Resources:
           FAQ_RERANKER_MODEL: !Ref RerankerModelId
           FAQ_EMBEDDING_DIMENSIONS: !Ref EmbeddingDimensions
           FAQ_AWS_ALLOWED_REGIONS: !Ref AWS::Region
+          FAQ_BEDROCK_TIMEOUT_MS: !Ref BedrockTimeoutMs
           FAQ_QUESTION_MIN_COSINE: !Ref QuestionMinCosine
           FAQ_QUESTION_MIN_RERANKER: !Ref QuestionMinReranker
           FAQ_QUESTION_STRONG_COSINE: !Ref QuestionStrongCosine

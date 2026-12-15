@@ -5,8 +5,9 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { createDevServer, nodeRequestToApiGatewayEvent } from "./dev-server.mjs";
-import { createLambdaHandler } from "./handler.mjs";
+import { createLambdaHandler, eventToRequest } from "./handler.mjs";
 import { packageAwsLambda } from "./package.mjs";
+import { contentTypeForPath, isBinaryContentType } from "./static-assets.mjs";
 import { buildRelatedIndex } from "../static/related-search.mjs";
 import { normalize, prepareIndex } from "../static/search.mjs";
 
@@ -281,6 +282,8 @@ test("static asset delivery enforces _headers overrides, _redirects, security ch
   const methodNotAllowed = await lambda(v1Event({ method: "POST", path: "/a-b-26.html" }));
   assert.equal(methodNotAllowed.statusCode, 405);
   assert.equal(getHeader(methodNotAllowed, "allow"), "GET, HEAD");
+  assert.equal(methodNotAllowed.isBase64Encoded, false);
+  assert.equal(methodNotAllowed.body, "");
 
   const rewrite = await lambda(v1Event({ path: "/alias-home" }));
   assert.equal(rewrite.statusCode, 200);
@@ -288,14 +291,20 @@ test("static asset delivery enforces _headers overrides, _redirects, security ch
 
   const redirFaq = await lambda(v1Event({ path: "/old-faq" }));
   assert.equal(redirFaq.statusCode, 301);
+  assert.equal(redirFaq.isBase64Encoded, false);
+  assert.equal(redirFaq.body, "");
   assert.ok(String(getHeader(redirFaq, "location")).endsWith("/a-b-26.html"));
 
   const redirContact = await lambda(v1Event({ path: "/contact" }));
   assert.equal(redirContact.statusCode, 301);
+  assert.equal(redirContact.isBase64Encoded, false);
+  assert.equal(redirContact.body, "");
   assert.ok(String(getHeader(redirContact, "location")).endsWith("/contacts/p-20.html#form"));
 
   const redirSplat = await lambda(v1Event({ path: "/legacy/p-20.html" }));
   assert.equal(redirSplat.statusCode, 302);
+  assert.equal(redirSplat.isBase64Encoded, false);
+  assert.equal(redirSplat.body, "");
   assert.ok(String(getHeader(redirSplat, "location")).endsWith("/contacts/p-20.html"));
 
   for (const blockedPath of ["/_headers", "/_redirects", "/../handler.mjs", "/static/%2e%2e/%2e%2e/worker.mjs"]) {
@@ -309,6 +318,25 @@ test("static asset delivery enforces _headers overrides, _redirects, security ch
   assert.equal(png.isBase64Encoded, true);
   assert.equal(getHeader(png, "cache-control"), "public, max-age=31536000, immutable");
   assert.deepEqual(Buffer.from(png.body, "base64"), pngBytes);
+
+  const safeReq = eventToRequest({
+    httpMethod: "GET",
+    path: "/a-b-26.html",
+    headers: { host: "bad host/path" },
+    requestContext: { domainName: "faq.sorane.dev" },
+  });
+  assert.equal(safeReq.request.url, "https://faq.sorane.dev/a-b-26.html");
+
+  for (const [ext, expectedMime, expectedBinary] of [
+    ["/hero.webp", "image/webp", true],
+    ["/report.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true],
+    ["/sqlite.wasm", "application/wasm", true],
+    ["/app.js.map", "application/json; charset=utf-8", false],
+  ]) {
+    const mime = contentTypeForPath(ext);
+    assert.equal(mime, expectedMime);
+    assert.equal(isBinaryContentType(mime), expectedBinary);
+  }
 });
 
 test("/api/search works across API Gateway REST v1 and HTTP v2 with Bedrock SigV4, origin checks, threshold overrides, and IPv6 /64 rate limiting", async (t) => {
@@ -511,6 +539,11 @@ test("packageAwsLambda stages a standalone ESM bundle whose dynamic import serve
   const summary = packageAwsLambda({ distDir, outDir: buildDir });
   assert.equal(summary.missingVectors, false);
   assert.equal(summary.overZipLimit, false);
+  assert.deepEqual(summary.semantic, {
+    profile: "bedrock-amazon",
+    embeddingModel: "amazon.titan-embed-text-v2:0",
+    dimensions: 256,
+  });
   assert.ok(summary.fileCount > 10);
   assert.ok(summary.totalBytes > 0);
 
@@ -566,6 +599,12 @@ test("packageAwsLambda stages a standalone ESM bundle whose dynamic import serve
   } finally {
     console.warn = origWarn;
   }
+
+  fs.rmSync(path.join(noVecDist, "static/offline-index.json"));
+  assert.throws(
+    () => packageAwsLambda({ distDir: noVecDist, outDir: path.join(noVecRoot, "build-missing-idx") }),
+    /missing offline\.json index asset/,
+  );
 });
 
 test("dev-server converts HTTP requests into API Gateway v1 events with repeated headers and serves responses", async (t) => {
@@ -610,6 +649,56 @@ test("dev-server converts HTTP requests into API Gateway v1 events with repeated
   });
   assert.equal(searchContactUnavailable.status, 200);
   assert.deepEqual(await searchContactUnavailable.json(), { routing: "unavailable", results: [] });
+
+  const oversizedRes = await fetch(`${baseUrl}/api/search`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: baseUrl },
+    body: JSON.stringify({ query: "x".repeat(1024 * 1024 + 64) }),
+  });
+  assert.equal(oversizedRes.status, 413);
+
+  const { calls: cliCalls, mockFetch: cliBedrockFetch } = makeMockBedrockFetch(() => makeNormalizedVector({ 0: 1 }));
+  let exportedCount = 0;
+  const ssoServer = createDevServer({
+    distDir,
+    host: "127.0.0.1",
+    port: 0,
+    noAi: false,
+    env: {
+      AWS_REGION: "ap-northeast-1",
+      FAQ_AI_PROFILE: "bedrock-amazon",
+      FAQ_EMBEDDING_DIMENSIONS: "256",
+    },
+    fetch: cliBedrockFetch,
+    async execFile(cmd, args) {
+      exportedCount++;
+      assert.equal(cmd, "aws");
+      assert.deepEqual(args, ["configure", "export-credentials", "--format", "process"]);
+      return {
+        stdout: JSON.stringify({
+          AccessKeyId: "AKIASSONODE",
+          SecretAccessKey: "ssosecret",
+          SessionToken: "ssotoken",
+        }),
+      };
+    },
+  });
+  assert.match(ssoServer.aiStatus, /^bedrock ap-northeast-1 /);
+  await new Promise((resolve) => ssoServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => ssoServer.close(resolve)));
+
+  const ssoPort = ssoServer.address().port;
+  const ssoOrigin = `http://127.0.0.1:${ssoPort}`;
+  const ssoRes = await fetch(`${ssoOrigin}/api/search`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ssoOrigin },
+    body: JSON.stringify({ query: "住民票を夜間に受け取りたいのですが、どうすればよいですか？" }),
+  });
+  assert.equal(ssoRes.status, 200);
+  const ssoJson = await ssoRes.json();
+  assert.equal(ssoJson.retrieval, "semantic");
+  assert.equal(exportedCount, 1);
+  assert.ok(cliCalls.some((call) => call.headers.get("x-amz-security-token") === "ssotoken"));
 });
 
 test("SAM template defines ISMAP/ap-northeast-1 constraints, WAF rate limiting, and valid Lambda env vars", () => {
@@ -625,5 +714,7 @@ test("SAM template defines ISMAP/ap-northeast-1 constraints, WAF rate limiting, 
   assert.match(yaml, /EvaluationWindowSec:\s*60/);
   assert.match(yaml, /SearchString:\s*\/api\/search/);
   assert.match(yaml, /FaqWebAclAssociation:[\s\S]*Stage:\s*!Ref FaqApi\.Stage/);
+  assert.match(yaml, /BedrockTimeoutMs:[\s\S]*Default:\s*2500/);
+  assert.match(yaml, /FAQ_BEDROCK_TIMEOUT_MS:\s*!Ref BedrockTimeoutMs/);
   assert.doesNotMatch(yaml, /^\s{8,}AWS_REGION:/m);
 });
