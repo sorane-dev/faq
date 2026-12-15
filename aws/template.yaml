@@ -1,0 +1,336 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Serverless deployment for faq.sorane.dev on AWS Lambda, API Gateway (REGIONAL),
+  AWS WAFv2, and Amazon Bedrock (ap-northeast-1 domestic region ready).
+
+Parameters:
+  StageName:
+    Type: String
+    Default: prod
+    AllowedPattern: '^[A-Za-z0-9_-]+$'
+    Description: API Gateway stage name.
+  NodeRuntime:
+    Type: String
+    Default: nodejs24.x
+    AllowedValues:
+      - nodejs24.x
+      - nodejs22.x
+    Description: AWS Lambda Node.js runtime identifier.
+  DomainName:
+    Type: String
+    Default: ''
+    Description: Optional custom domain name (for example, faq.sorane.dev). Leave empty to skip custom domain setup.
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: Optional ACM certificate ARN in the deployment region for the REGIONAL custom domain.
+  EnableWaf:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Attach an AWS WAFv2 WebACL with rate limiting on POST /api/search.
+  AiProfile:
+    Type: String
+    Default: bedrock-amazon
+    AllowedValues:
+      - bedrock-amazon
+      - bedrock-cohere
+    Description: Semantic AI profile configured in faq/semantic.mjs.
+  EmbeddingModelId:
+    Type: String
+    Default: amazon.titan-embed-text-v2:0
+    Description: Amazon Bedrock embedding foundation model ID.
+  RerankerModelId:
+    Type: String
+    Default: amazon.rerank-v1:0
+    Description: Amazon Bedrock reranker foundation model ID.
+  EmbeddingDimensions:
+    Type: String
+    Default: '256'
+    Description: Embedding vector dimensions matching the built dist/ offline vectors.
+  QuestionMinCosine:
+    Type: String
+    Default: ''
+    Description: Optional override for FAQ_QUESTION_MIN_COSINE (empty uses code default).
+  QuestionMinReranker:
+    Type: String
+    Default: ''
+    Description: Optional override for FAQ_QUESTION_MIN_RERANKER (empty uses code default).
+  QuestionStrongCosine:
+    Type: String
+    Default: ''
+    Description: Optional override for FAQ_QUESTION_STRONG_COSINE (empty uses code default).
+  ContactMinCosine:
+    Type: String
+    Default: ''
+    Description: Optional override for FAQ_CONTACT_MIN_COSINE (empty uses code default).
+  ContactMinMargin:
+    Type: String
+    Default: ''
+    Description: Optional override for FAQ_CONTACT_MIN_MARGIN (empty uses code default).
+  SearchRateLimitPerMinute:
+    Type: Number
+    Default: 30
+    MinValue: 10
+    MaxValue: 20000000
+    Description: WAFv2 per-IP 60-second request limit on POST requests ending with /api/search.
+  LambdaRateLimitPerMinute:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Fallback per-instance Lambda memory rate limit on /api/search per 60 seconds.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues:
+      - 1
+      - 3
+      - 5
+      - 7
+      - 14
+      - 30
+      - 60
+      - 90
+      - 120
+      - 150
+      - 180
+      - 365
+      - 400
+      - 545
+      - 731
+      - 1096
+      - 1827
+      - 2192
+      - 2557
+      - 2922
+      - 3288
+      - 3653
+    Description: CloudWatch Logs retention period in days.
+
+Conditions:
+  UseWaf: !Equals [!Ref EnableWaf, 'true']
+  HasDomainName: !Not [!Equals [!Ref DomainName, '']]
+  HasCertificateArn: !Not [!Equals [!Ref CertificateArn, '']]
+  HasCustomDomain: !And [!Condition HasDomainName, !Condition HasCertificateArn]
+
+Resources:
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/${AWS::StackName}-access'
+      RetentionInDays: !Ref LogRetentionDays
+
+  FaqFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-faq'
+      RetentionInDays: !Ref LogRetentionDays
+
+  FaqApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref StageName
+      EndpointConfiguration:
+        Type: REGIONAL
+      MinimumCompressionSize: 1024
+      BinaryMediaTypes:
+        - '*~1*'
+      AccessLogSetting:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","requestTime":"$context.requestTime","httpMethod":"$context.httpMethod","path":"$context.path","status":"$context.status","protocol":"$context.protocol","responseLength":"$context.responseLength","integrationLatency":"$context.integrationLatency"}'
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          DataTraceEnabled: false
+          LoggingLevel: ERROR
+          MetricsEnabled: true
+
+  FaqFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: build/
+      Handler: aws/handler.handler
+      Runtime: !Ref NodeRuntime
+      Architectures:
+        - arm64
+      MemorySize: 1024
+      Timeout: 10
+      LoggingConfig:
+        LogGroup: !Ref FaqFunctionLogGroup
+      Environment:
+        Variables:
+          FAQ_ASSETS_DIR: ./dist
+          FAQ_AI_PROFILE: !Ref AiProfile
+          FAQ_EMBEDDING_MODEL: !Ref EmbeddingModelId
+          FAQ_RERANKER_MODEL: !Ref RerankerModelId
+          FAQ_EMBEDDING_DIMENSIONS: !Ref EmbeddingDimensions
+          FAQ_AWS_ALLOWED_REGIONS: !Ref AWS::Region
+          FAQ_QUESTION_MIN_COSINE: !Ref QuestionMinCosine
+          FAQ_QUESTION_MIN_RERANKER: !Ref QuestionMinReranker
+          FAQ_QUESTION_STRONG_COSINE: !Ref QuestionStrongCosine
+          FAQ_CONTACT_MIN_COSINE: !Ref ContactMinCosine
+          FAQ_CONTACT_MIN_MARGIN: !Ref ContactMinMargin
+          FAQ_LAMBDA_RATE_LIMIT: !Ref LambdaRateLimitPerMinute
+          FAQ_LAMBDA_RATE_WINDOW_SEC: '60'
+      Policies:
+        - Statement:
+            - Sid: BedrockInvokeModelRegional
+              Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${EmbeddingModelId}'
+                - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${RerankerModelId}'
+              Condition:
+                StringEquals:
+                  aws:RequestedRegion: !Ref AWS::Region
+            - Sid: BedrockRerankRegional
+              Effect: Allow
+              Action:
+                - bedrock:Rerank
+              Resource: '*'
+              Condition:
+                StringEquals:
+                  aws:RequestedRegion: !Ref AWS::Region
+      Events:
+        RootRequest:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FaqApi
+            Path: /
+            Method: ANY
+        ProxyRequest:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FaqApi
+            Path: /{proxy+}
+            Method: ANY
+
+  FaqWebAcl:
+    Type: AWS::WAFv2::WebACL
+    Condition: UseWaf
+    Properties:
+      Name: !Sub '${AWS::StackName}-waf'
+      Scope: REGIONAL
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        SampledRequestsEnabled: true
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub '${AWS::StackName}-waf'
+      CustomResponseBodies:
+        RateLimitExceededJson:
+          ContentType: APPLICATION_JSON
+          Content: '{"error":"rate_limited"}'
+      Rules:
+        - Name: RateLimitSearchApi
+          Priority: 10
+          Action:
+            Block:
+              CustomResponse:
+                ResponseCode: 429
+                CustomResponseBodyKey: RateLimitExceededJson
+          Statement:
+            RateBasedStatement:
+              Limit: !Ref SearchRateLimitPerMinute
+              EvaluationWindowSec: 60
+              AggregateKeyType: IP
+              ScopeDownStatement:
+                AndStatement:
+                  Statements:
+                    - ByteMatchStatement:
+                        SearchString: POST
+                        FieldToMatch:
+                          Method: {}
+                        TextTransformations:
+                          - Priority: 0
+                            Type: NONE
+                        PositionalConstraint: EXACTLY
+                    - ByteMatchStatement:
+                        SearchString: /api/search
+                        FieldToMatch:
+                          UriPath: {}
+                        TextTransformations:
+                          - Priority: 0
+                            Type: LOWERCASE
+                        PositionalConstraint: ENDS_WITH
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: !Sub '${AWS::StackName}-search-rate-limit'
+        - Name: AWSManagedRulesAmazonIpReputationList
+          Priority: 20
+          OverrideAction:
+            None: {}
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesAmazonIpReputationList
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: !Sub '${AWS::StackName}-ip-reputation'
+        - Name: AWSManagedRulesKnownBadInputsRuleSet
+          Priority: 30
+          OverrideAction:
+            None: {}
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesKnownBadInputsRuleSet
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: !Sub '${AWS::StackName}-known-bad-inputs'
+
+  FaqWebAclAssociation:
+    Type: AWS::WAFv2::WebACLAssociation
+    Condition: UseWaf
+    Properties:
+      ResourceArn: !Sub
+        - 'arn:${AWS::Partition}:apigateway:${AWS::Region}::/restapis/${ApiId}/stages/${Stage}'
+        - ApiId: !Ref FaqApi
+          Stage: !Ref FaqApi.Stage
+      WebACLArn: !GetAtt FaqWebAcl.Arn
+
+  FaqCustomDomain:
+    Type: AWS::ApiGateway::DomainName
+    Condition: HasCustomDomain
+    Properties:
+      DomainName: !Ref DomainName
+      RegionalCertificateArn: !Ref CertificateArn
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+      SecurityPolicy: TLS_1_2
+
+  FaqBasePathMapping:
+    Type: AWS::ApiGateway::BasePathMapping
+    Condition: HasCustomDomain
+    Properties:
+      DomainName: !Ref FaqCustomDomain
+      RestApiId: !Ref FaqApi
+      Stage: !Ref FaqApi.Stage
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway REGIONAL endpoint URL.
+    Value: !Sub 'https://${FaqApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${StageName}/'
+  FaqFunctionArn:
+    Description: Deployed FAQ Lambda function ARN.
+    Value: !GetAtt FaqFunction.Arn
+  CustomDomainTarget:
+    Condition: HasCustomDomain
+    Description: Regional domain name target for Route 53 Alias / CNAME record.
+    Value: !GetAtt FaqCustomDomain.RegionalDomainName
+  CustomDomainHostedZoneId:
+    Condition: HasCustomDomain
+    Description: Regional hosted zone ID for Route 53 Alias record.
+    Value: !GetAtt FaqCustomDomain.RegionalHostedZoneId
+  WebAclArn:
+    Condition: UseWaf
+    Description: Attached AWS WAFv2 WebACL ARN.
+    Value: !GetAtt FaqWebAcl.Arn

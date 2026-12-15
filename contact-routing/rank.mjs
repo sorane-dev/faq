@@ -30,12 +30,14 @@ function isNewContact(seen, record) {
   return true;
 }
 
-export function rankContacts(contacts, queryVector, vectors) {
+export const contactThresholds = Object.freeze({ minCosine: 0.70, minMargin: 0.018 });
+
+export function rankContacts(contacts, queryVector, vectors, dims = dimensions) {
   const ranked = [];
   for (const record of contacts) {
     let score = 0;
-    const offset = record.order * dimensions;
-    for (let i = 0; i < dimensions; i++) score += queryVector[i] * vectors[offset + i];
+    const offset = record.order * dims;
+    for (let i = 0; i < dims; i++) score += queryVector[i] * vectors[offset + i];
     if (Number.isFinite(score)) ranked.push({ record, score });
   }
   ranked.sort((a, b) => b.score - a.score || a.record.order - b.record.order);
@@ -43,9 +45,9 @@ export function rankContacts(contacts, queryVector, vectors) {
   return ranked.filter(({ record }) => isNewContact(seen, record));
 }
 
-export function selectContact(ranked) {
+export function selectContact(ranked, thresholds = contactThresholds) {
   // Calibrated on the development cases in cases.jsonl. Scores are cosine similarities.
   const [first, second] = ranked;
-  if (!first || first.score < 0.70 || (second && first.score - second.score < 0.018)) return [];
+  if (!first || first.score < thresholds.minCosine || (second && first.score - second.score < thresholds.minMargin)) return [];
   return [first.record];
 }

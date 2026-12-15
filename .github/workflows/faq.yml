@@ -53,7 +53,7 @@ jobs:
 
       - name: Check collectors and crawl official sources
         run: |
-          node --test faq/collector.test.ts faq/worker.test.mjs
+          node --test faq/collector.test.ts faq/worker.test.mjs faq/bedrock.test.mjs faq/aws/handler.test.mjs
           node faq/crawl.ts
 
       - name: Build and check the static site
