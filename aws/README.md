@@ -19,9 +19,9 @@ flowchart LR
 
 | 要件・観点 | 実装・制御内容 | 該当コンポーネント |
 | --- | --- | --- |
-| 国内リージョン固定 | 既定リージョンを `ap-northeast-1` とし、環境変数 `FAQ_AWS_ALLOWED_REGIONS`（SAM では `!Ref AWS::Region`）および IAM ポリシー条件 `aws:RequestedRegion` の両方で他リージョン呼び出しを拒否 | [`bedrock.mjs`](../bedrock.mjs), [`template.yaml`](./template.yaml) |
+| 国内リージョン固定 | SAM のリージョン検証、`FAQ_AWS_ALLOWED_REGIONS`、および IAM ポリシーの `aws:RequestedRegion` を `ap-northeast-1` に固定 | [`bedrock.mjs`](../bedrock.mjs), [`template.yaml`](./template.yaml) |
 | エッジ分散の回避 | API Gateway REST API を `REGIONAL` エンドポイントで構成し、CloudFront を経由せず単一国内リージョンで終端 | [`template.yaml`](./template.yaml) |
-| 検索語・個人情報の非記録 | API Gateway で `DataTraceEnabled: false` を強制し、アクセスログもパス・ステータス・所要時間などメタデータ項目のみを記録 | [`template.yaml`](./template.yaml) |
+| 検索語のログ制御 | API Gateway の本文ログを無効化。アクセスログは IP・パス・ステータス等のメタデータを保存する。Lambda は検索語を埋め込む直前に Bedrock の呼び出しログ設定を読み、記録が有効か確認に失敗した場合はキーワード検索に戻る | [`template.yaml`](./template.yaml) |
 | オリジン・CSRF 保護 | `POST /api/search` で `Origin` と `Sec-Fetch-Site: cross-site` を検証し、他サイトからの直接送信を `403` で遮断 | [`worker.mjs`](../worker.mjs) |
 | 多層レート制限 | WAFv2（IP 単位・`EvaluationWindowSec: 60`・`POST` + `/api/search` 末尾で `429`）と Lambda メモリ制限（IPv6 `/64` 正規化）を併用 | [`template.yaml`](./template.yaml), [`handler.mjs`](./handler.mjs) |
 | ランタイム分離 | Cloudflare 用コア（`worker.mjs`, `semantic.mjs`, `bedrock.mjs` 等）には `node:*` 依存を持ち込まず純 Web 標準 ESM を維持 | [`worker.mjs`](../worker.mjs), [`bedrock.mjs`](../bedrock.mjs) |
@@ -118,8 +118,9 @@ node faq/aws/package.mjs
 ### Lambda・ローカル実行向け追加環境変数（[handler.mjs](./handler.mjs)）
 
 - `FAQ_ASSETS_DIR`: 静的アセットディレクトリ（SAM 既定 `./dist`）。
-- `FAQ_AWS_ALLOWED_REGIONS`: カンマ区切りの許可リージョン一覧（SAM では `!Ref AWS::Region` を自動設定）。
+- `FAQ_AWS_ALLOWED_REGIONS`: カンマ区切りの許可リージョン一覧（SAM では `ap-northeast-1` に固定）。
 - `FAQ_LAMBDA_RATE_WINDOW_SEC`: Lambda 内メモリレート制限ウィンドウ秒数（既定 `60`）。
+- `FAQ_REQUIRE_NO_BEDROCK_LOGGING`: SAM では `true`。各検索の直前にログ設定を確認する。運用アカウント側でも Bedrock の呼び出しログを無効に保つ。
 - `FAQ_DISABLE_AI`: `"true"` で Bedrock 呼び出しを無効化（通常検索はキーワード検索へフォールバック）。
 - `AWS_BEARER_TOKEN_BEDROCK`: ローカル開発時に Bedrock Bearer Token を利用する場合に指定（IAM アクセスキー未設定時）。
 
@@ -127,10 +128,11 @@ node faq/aws/package.mjs
 
 ### デプロイ前チェック
 
-対象リージョンで対象モデルが利用可能か、および API Gateway 用の CloudWatch Logs ロールがアカウントに登録済みかを確認します。ロールが未設定の場合はアクセスログ作成時にエラーとなるため、事前に AWS アカウント設定へ CloudWatch ロール ARN を登録してください。
+東京リージョンで対象モデルが利用可能か、および API Gateway 用の CloudWatch Logs ロールがアカウントに登録済みかを確認します。API イベントの `ResponseTransferMode: RESPONSE_STREAM` に対応した AWS SAM CLI を使います。ロールが未設定の場合はアクセスログ作成時にエラーとなるため、事前に AWS アカウント設定へ CloudWatch ロール ARN を登録してください。
 
 ```sh
 aws bedrock list-foundation-models --region ap-northeast-1 --query 'modelSummaries[].modelId'
+aws bedrock get-model-invocation-logging-configuration --region ap-northeast-1
 aws apigateway get-account --region ap-northeast-1 --query cloudwatchRoleArn
 ```
 
@@ -153,6 +155,8 @@ sam deploy --guided --region ap-northeast-1 --capabilities CAPABILITY_IAM
 api="https://example.execute-api.ap-northeast-1.amazonaws.com/prod"
 curl -fsSI "$api/"
 curl -fsSI "$api/favicon.ico"
+index=$(curl -fsS "$api/offline.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).index')
+curl -fsS "$api$index" -o /tmp/sorane-faq-search.json
 curl -fsS -X POST "$api/api/search" -H "Content-Type: application/json" -H "Origin: https://example.execute-api.ap-northeast-1.amazonaws.com" -d '{"query":"住民票をコンビニで取りたいです"}'
 curl -i -sS -X POST "$api/api/search" -H "Content-Type: application/json" -H "Origin: https://evil.example" -d '{"query":"住民票"}'
 ```
@@ -180,7 +184,7 @@ docker build -f faq/aws/Dockerfile faq/aws/build -t sorane-faq-aws
 | --- | --- | --- |
 | 埋め込み・再ランキングモデル | Workers AI (`embeddinggemma-2` + `bge-reranker-base`) | Amazon Bedrock (`titan-embed-text-v2:0` + `rerank-v1:0` 等)。モデル特性に応じて [質問検索ベンチマーク](../question-relevance/README.md) と [窓口検索ベンチマーク](../contact-routing/README.md) でしきい値を校正してください |
 | ペイロードサイズ上限 | Worker メモリ・アセット配信上限に準拠 | REST API Gateway 上限 10 MB / Lambda 同期応答上限 6 MB。静的 HTML・JSON・ベクトル本体は分割配信しつつ、巨大な単一応答を避けてください |
-| バイナリメディア処理 | Cloudflare Assets が透過配信 | API Gateway に `BinaryMediaTypes: ['*~1*']` を設定し、Lambda がバイナリのみ `isBase64Encoded: true`（テキスト・空応答は `false`）を返すことで任意ブラウザーの `Accept` ヘッダに対応 |
+| バイナリメディア処理 | Cloudflare Assets が透過配信 | API Gateway REST のレスポンスストリーミングを使用し、索引もバイナリアセットも Lambda から生のバイト列で返す。ブラウザーの `Accept` や同期レスポンスの 6 MB 上限に依存しない |
 | ルーティングとステージ接頭辞 | 独自ドメイン・`workers.dev` ともルート `/` で配信 | API Gateway 既定の `execute-api` URL には `/<StageName>`（例: `/prod`）が付くため `curl` 検証向けとなり、`/assets/...` や `/api/search` を含むフルブラウザー遷移には `/` へベースパスマッピングしたカスタムドメイン（`DomainName` + `CertificateArn`）を利用 |
 | レート制限 | Cloudflare Workers Rate Limiting (エッジ分散共有) | グローバル IP 制限はフロントの AWS WAFv2 (`EvaluationWindowSec: 60`)、Lambda 内の `SEARCH_LIMIT`（`FAQ_LAMBDA_RATE_LIMIT`）は単一実行環境インスタンス単位の防御として機能 |
 | コールドスタートとキャッシュ | Worker インスタンス単位でメモリ保持 | Lambda 実行環境 (`worker.mjs`) が `/offline.json`・索引・`.f32` ベクトルと `_headers`/`_redirects`/ETag をメモリにキャッシュし、ウォーム状態では高速応答 |

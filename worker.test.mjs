@@ -35,7 +35,7 @@ const assets = {
   "/index.json": records,
   "/related.json": buildRelatedIndex(records, normalize),
 };
-function fixture({ limited = false, modelFailure = false, vectorsAvailable = true, vectorData = vectors } = {}) {
+function fixture({ limited = false, modelFailure = false, vectorsAvailable = true, vectorData = vectors, ai, semanticBudgetMs } = {}) {
   const calls = [];
   const env = {
     ASSETS: {
@@ -57,7 +57,8 @@ function fixture({ limited = false, modelFailure = false, vectorsAvailable = tru
     },
     SEARCH_LIMIT: { async limit() { return { success: !limited }; } },
   };
-  const worker = createWorker();
+  if (ai) env.AI = ai;
+  const worker = createWorker({ semanticBudgetMs });
   return {
     calls,
     request(body, init = {}) {
@@ -229,4 +230,24 @@ test("rate limiter normalizes IPv6 /64 before parsing body and search results ca
   const r2 = await send("2001:0db8:0001:0002:ffff::9999");
   assert.equal(r2.status, 200);
   assert.deepEqual(keys, ["2001:db8:1:2::/64", "2001:db8:1:2::/64"]);
+});
+
+test("a deadline aborts inference and returns keyword results", async () => {
+  let receivedSignal;
+  const { request } = fixture({
+    semanticBudgetMs: 100,
+    ai: {
+      async embedQuery(_query, signal) {
+        receivedSignal = signal;
+        return new Promise(() => {});
+      },
+      async rerank() { assert.fail("deadline should prevent reranking"); },
+    },
+  });
+  const response = await request({ query });
+  assert.equal(response.status, 200);
+  assert.equal(receivedSignal?.aborted, true);
+  const result = await response.json();
+  assert.equal(result.retrieval, undefined);
+  assert.ok(result.results.some(entry => entry.url === faq.url));
 });

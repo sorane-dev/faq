@@ -4,4 +4,4 @@ COPY . ${LAMBDA_TASK_ROOT}/
 
 ENV FAQ_ASSETS_DIR=/var/task/dist
 
-CMD ["aws/handler.handler"]
+CMD ["aws/handler.streamingHandler"]

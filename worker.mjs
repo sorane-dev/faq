@@ -97,17 +97,17 @@ function fuse(...rankings) {
   return [...scores].sort((a, b) => b[1] - a[1]).map(([order]) => order);
 }
 
-async function embedQuery(ai, query, semantic) {
-  if (typeof ai.embedQuery === "function") return ai.embedQuery(query);
+async function embedQuery(ai, query, semantic, signal) {
+  if (typeof ai.embedQuery === "function") return ai.embedQuery(query, signal);
   const embedding = await ai.run(semantic.embeddingModel, {
     input: [semantic.formatQuery(query)], dimensions: semantic.dimensions, encoding_format: "base64",
   });
   return decodeEmbedding(embedding.data[0].embedding, semantic.dimensions);
 }
 
-async function rerankPool(ai, query, pool, semantic) {
+async function rerankPool(ai, query, pool, semantic, signal) {
   const passages = pool.map((record) => passage(record, 240, "\n"));
-  if (typeof ai.rerank === "function") return ai.rerank(query, passages);
+  if (typeof ai.rerank === "function") return ai.rerank(query, passages, signal);
   const { response } = await ai.run(semantic.rerankerModel, {
     query, contexts: passages.map((text) => ({ text })), top_k: pool.length,
   });
@@ -131,6 +131,7 @@ export function createWorker({
   semantic = resolveSemanticProfile(),
   acceptQuestionResult = (_, cosine, score) => acceptsQuestionScore(cosine, score),
   selectContactResult = (ranked) => selectContact(ranked),
+  semanticBudgetMs = 2800,
   getClientIp = (request) => request.headers.get("CF-Connecting-IP"),
 } = {}) {
   // These are immutable public assets for this deployed Worker version.
@@ -161,6 +162,7 @@ export function createWorker({
 
   return {
     async fetch(request, env) {
+      const started = performance.now();
       const url = new URL(request.url);
       if (url.pathname !== path) return env.ASSETS.fetch(request);
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST", ...responseHeaders } });
@@ -175,16 +177,41 @@ export function createWorker({
       if (env.SEARCH_LIMIT && !(await env.SEARCH_LIMIT.limit({ key: limitKey })).success) {
         return json({ error: "Search temporarily limited" }, 429);
       }
+      async function withinBudget(work) {
+        const remaining = Math.floor(semanticBudgetMs - (performance.now() - started));
+        if (remaining <= 0) throw new Error("Search inference deadline reached");
+        const deadline = new AbortController();
+        const signal = AbortSignal.any([request.signal, deadline.signal]);
+        signal.throwIfAborted();
+        const timer = setTimeout(() => deadline.abort(), remaining);
+        let abort;
+        try {
+          return await Promise.race([
+            new Promise((_, reject) => {
+              abort = () => reject(signal.reason);
+              signal.addEventListener("abort", abort, { once: true });
+            }),
+            work(signal),
+          ]);
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", abort);
+        }
+      }
       try {
         const { files, index, related, contacts } = await loadCorpus(env.ASSETS);
         if (mode === "contact-routing") {
           const exact = exactContacts(contacts, query);
           if (exact.length || needsLocalOffice(query) || !contacts.length) return routingResponse(exact);
           try {
-            const embeddingIndex = env.AI && await loadVectors(env.ASSETS, files, index.length);
-            if (embeddingIndex) {
-              const vector = await embedQuery(env.AI, query, semantic);
-              return routingResponse(selectContactResult(rankContacts(contacts, vector, embeddingIndex, semantic.dimensions)), true);
+            if (env.AI) {
+              return await withinBudget(async (signal) => {
+                const embeddingIndex = await loadVectors(env.ASSETS, files, index.length);
+                if (!embeddingIndex) return json({ routing: "unavailable", results: [] });
+                signal.throwIfAborted();
+                const vector = await embedQuery(env.AI, query, semantic, signal);
+                return routingResponse(selectContactResult(rankContacts(contacts, vector, embeddingIndex, semantic.dimensions)), true);
+              });
             }
           } catch {
             // The contact directory remains available through the regular search.
@@ -210,28 +237,33 @@ export function createWorker({
             questionKey.includes(key) || answerKey.includes(key))) });
         }
         const local = () => searchWithRelated(index, query, kind, () => related);
-        const embeddingIndex = env.AI && await loadVectors(env.ASSETS, files, index.length);
-        if (!embeddingIndex) return json({ results: results(await local()) });
+        if (!env.AI) return json({ results: results(await local()) });
 
         try {
-          const vector = await embedQuery(env.AI, query, semantic);
-          const { orders, similarities } = semanticOrder(vector, embeddingIndex, index, kind, semantic.dimensions);
-          const rank = (terms) => rankRelated(related, index.length, { terms, expansion: new Set() })
-            .filter((order) => matchesKind(index[order], kind)).slice(0, MAX_RESULTS);
-          const fused = distinctRecords(fuse(rank(terms), orders, rank(expansion)).map((order) => index[order]));
-          const pool = fused.slice(0, 20);
-          if (!pool.length) return json({ results: results(await local()) });
-          const response = await rerankPool(env.AI, query, pool, semantic);
-          const ranked = response.filter(({ id }) => Number.isInteger(id) && id >= 0 && id < pool.length);
-          if (new Set(ranked.map(({ id }) => id)).size !== pool.length) throw new Error("Incomplete reranking response");
-          const selected = evidence ? ranked.filter(({ id, score }) => {
-            const { order } = pool[id];
-            const cosine = similarities[order];
-            return evidence.has(order) && acceptQuestionResult(pool[id], cosine, score);
-          }).map(({ id }) => pool[id]) : [...ranked.map(({ id }) => pool[id]), ...fused.slice(20)];
-          return json({
-            retrieval: "semantic",
-            results: results(selected.map((record) => ({ ...record, related: true }))),
+          return await withinBudget(async (signal) => {
+            const embeddingIndex = await loadVectors(env.ASSETS, files, index.length);
+            if (!embeddingIndex) return json({ results: results(await local()) });
+            signal.throwIfAborted();
+            const vector = await embedQuery(env.AI, query, semantic, signal);
+            signal.throwIfAborted();
+            const { orders, similarities } = semanticOrder(vector, embeddingIndex, index, kind, semantic.dimensions);
+            const rank = (terms) => rankRelated(related, index.length, { terms, expansion: new Set() })
+              .filter((order) => matchesKind(index[order], kind)).slice(0, MAX_RESULTS);
+            const fused = distinctRecords(fuse(rank(terms), orders, rank(expansion)).map((order) => index[order]));
+            const pool = fused.slice(0, 20);
+            if (!pool.length) return json({ results: results(await local()) });
+            const response = await rerankPool(env.AI, query, pool, semantic, signal);
+            const ranked = response.filter(({ id }) => Number.isInteger(id) && id >= 0 && id < pool.length);
+            if (new Set(ranked.map(({ id }) => id)).size !== pool.length) throw new Error("Incomplete reranking response");
+            const selected = evidence ? ranked.filter(({ id, score }) => {
+              const { order } = pool[id];
+              const cosine = similarities[order];
+              return evidence.has(order) && acceptQuestionResult(pool[id], cosine, score);
+            }).map(({ id }) => pool[id]) : [...ranked.map(({ id }) => pool[id]), ...fused.slice(20)];
+            return json({
+              retrieval: "semantic",
+              results: results(selected.map((record) => ({ ...record, related: true }))),
+            });
           });
         } catch {
           return json({ results: results(await local()) });

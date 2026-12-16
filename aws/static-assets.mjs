@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 
@@ -234,15 +236,16 @@ export function createStaticAssets(assetsDir) {
     try {
       const info = await stat(filePath);
       if (!info.isFile()) return null;
-      const body = await readFile(filePath);
       const cacheKey = `${filePath}\0${info.mtimeMs}\0${info.size}`;
       let etag = etagCache.get(cacheKey);
       if (!etag) {
         if (etagCache.size > 10_000) etagCache.clear();
-        etag = `"${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
+        const hash = createHash("sha256");
+        for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+        etag = `"${hash.digest("hex").slice(0, 16)}"`;
         etagCache.set(cacheKey, etag);
       }
-      return { filePath, body, etag };
+      return { filePath, size: info.size, etag };
     } catch (error) {
       if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
       throw error;
@@ -286,14 +289,16 @@ export function createStaticAssets(assetsDir) {
           "Content-Type": notFoundFile ? "text/html; charset=utf-8" : "text/plain; charset=utf-8",
         });
         applyHeaders(headers, headerRules, headerPath);
-        const body = notFoundFile ? notFoundFile.body : Buffer.from("Not Found");
-        headers.set("Content-Length", String(body.byteLength));
-        return new Response(request.method === "HEAD" ? null : body, { status: 404, headers });
+        const length = notFoundFile?.size ?? Buffer.byteLength("Not Found");
+        const body = request.method === "HEAD" ? null : notFoundFile
+          ? Readable.toWeb(createReadStream(notFoundFile.filePath)) : "Not Found";
+        headers.set("Content-Length", String(length));
+        return new Response(body, { status: 404, headers });
       }
 
       const headers = new Headers({
         "Content-Type": contentTypeForPath(file.filePath),
-        "Content-Length": String(file.body.byteLength),
+        "Content-Length": String(file.size),
         ETag: file.etag,
       });
       applyHeaders(headers, headerRules, headerPath);
@@ -303,7 +308,8 @@ export function createStaticAssets(assetsDir) {
         return new Response(null, { status: 304, headers });
       }
 
-      return new Response(request.method === "HEAD" ? null : file.body, { status: 200, headers });
+      const body = request.method === "HEAD" ? null : Readable.toWeb(createReadStream(file.filePath));
+      return new Response(body, { status: 200, headers });
     },
   };
 }
