@@ -1,5 +1,7 @@
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { createBedrockAI, createBedrockClient, DEFAULT_BEDROCK_REGION, validateAwsRegion } from "../bedrock.mjs";
 import { contactThresholds, selectContact } from "../contact-routing/rank.mjs";
 import { acceptsQuestionScore, questionThresholds } from "../question-relevance/policy.mjs";
@@ -171,7 +173,7 @@ export async function responseToResult(response, { isV2 = false, method = "GET" 
   };
 }
 
-export function createLambdaHandler({
+function createLambdaResponseHandler({
   assetsDir,
   env = process.env,
   bedrockClient,
@@ -200,10 +202,11 @@ export function createLambdaHandler({
     minMargin: parseOptionalNumber(env.FAQ_CONTACT_MIN_MARGIN, "FAQ_CONTACT_MIN_MARGIN") ?? contactThresholds.minMargin,
   });
 
+  const requireNoInvocationLogging = env.FAQ_REQUIRE_NO_BEDROCK_LOGGING === "true";
   let AI;
   if (env.FAQ_DISABLE_AI !== "true" && semantic.provider === "bedrock") {
     if (bedrockClient) {
-      AI = createBedrockAI({ client: bedrockClient, profile: semantic });
+      AI = createBedrockAI({ client: bedrockClient, profile: semantic, requireNoInvocationLogging });
     } else {
       const hasKeys = Boolean(env.AWS_ACCESS_KEY_ID?.trim() && env.AWS_SECRET_ACCESS_KEY?.trim());
       const bearerToken = env.AWS_BEARER_TOKEN_BEDROCK?.trim();
@@ -230,7 +233,7 @@ export function createLambdaHandler({
           maxRetries: 1,
           baseDelayMs: 100,
         });
-        AI = createBedrockAI({ client, profile: semantic });
+        AI = createBedrockAI({ client, profile: semantic, requireNoInvocationLogging });
       }
     }
   }
@@ -255,15 +258,37 @@ export function createLambdaHandler({
       SEARCH_LIMIT,
       __clientIp: sourceIp,
     });
-    return responseToResult(response, { isV2, method: request.method });
+    return { response, isV2, method: request.method };
   };
 }
 
-let defaultHandler;
+export function createLambdaHandler(options) {
+  const serve = createLambdaResponseHandler(options);
+  return async (event) => {
+    const { response, isV2, method } = await serve(event);
+    return responseToResult(response, { isV2, method });
+  };
+}
 
-export async function handler(event) {
-  if (!defaultHandler) {
-    defaultHandler = createLambdaHandler();
-  }
-  return defaultHandler(event);
+export function createStreamingHandler(runtime, options) {
+  let serve;
+  return runtime.streamifyResponse(async (event, output) => {
+    serve ??= createLambdaResponseHandler(options);
+    const { response, method } = await serve(event);
+    const headers = Object.fromEntries(response.headers);
+    const cookies = response.headers.getSetCookie();
+    delete headers["set-cookie"];
+    const stream = runtime.HttpResponseStream.from(output, { statusCode: response.status, headers, cookies });
+    const body = method !== "HEAD" && response.body ? Readable.fromWeb(response.body) : Readable.from([]);
+    await pipeline(body, stream);
+  });
+}
+
+export const streamingHandler = globalThis.awslambda && createStreamingHandler(globalThis.awslambda);
+
+// Retain the buffered adapter for existing callers and local API Gateway fixtures.
+let bufferedHandler;
+export function handler(event) {
+  bufferedHandler ??= createLambdaHandler();
+  return bufferedHandler(event);
 }

@@ -178,8 +178,12 @@ jobs:
       - name: Run AWS unit tests and runtime hygiene
         run: |
           node --test faq/worker.test.mjs faq/bedrock.test.mjs faq/aws/handler.test.mjs
-          node --check faq/bedrock.mjs faq/aws-credentials.mjs faq/semantic.mjs faq/semantic-cli.mjs faq/benchmark-ai.mjs faq/prepare-semantic.mjs faq/worker.mjs faq/aws/static-assets.mjs faq/aws/handler.mjs faq/aws/package.mjs faq/aws/dev-server.mjs faq/aws/verify-parity.mjs
-          node -e '
+          for file in faq/bedrock.mjs \
+            faq/aws-credentials.mjs faq/semantic.mjs faq/semantic-cli.mjs faq/benchmark-ai.mjs faq/prepare-semantic.mjs \
+            faq/worker.mjs faq/aws/static-assets.mjs faq/aws/handler.mjs faq/aws/package.mjs faq/aws/dev-server.mjs faq/aws/verify-parity.mjs; do
+            node --check "$file"
+          done
+          node --input-type=commonjs <<'NODE'
             const fs = require("node:fs");
             for (const f of [
               "faq/worker.mjs",
@@ -197,7 +201,7 @@ jobs:
                 throw new Error(`Disallowed tab character in ${f}`);
               }
             }
-          '
+          NODE
 
       - name: Run offline AWS build, package, and Playwright PWA/semantic parity
         run: node faq/aws/verify-parity.mjs

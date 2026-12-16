@@ -1,6 +1,7 @@
 import type { Entry, SourceReference } from "./model.ts";
 
 const plantVarieties = "植物品種の権利と制度（種苗法）";
+const groupedRecycling = "食品ロス削減・食品リサイクル・容器包装リサイクル";
 
 const correctedGuides = [
   {
@@ -30,8 +31,8 @@ export const govbotAdditionalGuides: SourceReference[] = correctedGuides
   .map(({ publisher, title, url }) => ({ publisher, title, url, kind: "article", status: "linked" }));
 
 export function correctGovbotTopic(entry: Entry): Entry {
-  // Apply the correction only while the workbook carries the verified misclassification.
-  if (entry.topic !== plantVarieties) return entry;
+  // Keep verified series distinct when Govbot groups the three topics together.
+  if (entry.topic !== plantVarieties && entry.topic !== groupedRecycling) return entry;
   const guide = correctedGuides.find(({ series }) => series.test(entry.id));
   return guide ? { ...entry, topic: guide.topic } : entry;
 }

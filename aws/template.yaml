@@ -116,6 +116,12 @@ Parameters:
       - 3653
     Description: CloudWatch Logs retention period in days.
 
+Rules:
+  TokyoDeployment:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-northeast-1]
+        AssertDescription: Deploy the FAQ stack in ap-northeast-1.
+
 Conditions:
   UseWaf: !Equals [!Ref EnableWaf, 'true']
   HasDomainName: !Not [!Equals [!Ref DomainName, '']]
@@ -141,9 +147,6 @@ Resources:
       StageName: !Ref StageName
       EndpointConfiguration:
         Type: REGIONAL
-      MinimumCompressionSize: 1024
-      BinaryMediaTypes:
-        - '*~1*'
       AccessLogSetting:
         DestinationArn: !GetAtt ApiAccessLogGroup.Arn
         Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","requestTime":"$context.requestTime","httpMethod":"$context.httpMethod","path":"$context.path","status":"$context.status","protocol":"$context.protocol","responseLength":"$context.responseLength","integrationLatency":"$context.integrationLatency"}'
@@ -158,12 +161,12 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: build/
-      Handler: aws/handler.handler
+      Handler: aws/handler.streamingHandler
       Runtime: !Ref NodeRuntime
       Architectures:
         - arm64
       MemorySize: 1024
-      Timeout: 10
+      Timeout: 30
       LoggingConfig:
         LogGroup: !Ref FaqFunctionLogGroup
       Environment:
@@ -173,7 +176,8 @@ Resources:
           FAQ_EMBEDDING_MODEL: !Ref EmbeddingModelId
           FAQ_RERANKER_MODEL: !Ref RerankerModelId
           FAQ_EMBEDDING_DIMENSIONS: !Ref EmbeddingDimensions
-          FAQ_AWS_ALLOWED_REGIONS: !Ref AWS::Region
+          FAQ_AWS_ALLOWED_REGIONS: ap-northeast-1
+          FAQ_REQUIRE_NO_BEDROCK_LOGGING: 'true'
           FAQ_BEDROCK_TIMEOUT_MS: !Ref BedrockTimeoutMs
           FAQ_QUESTION_MIN_COSINE: !Ref QuestionMinCosine
           FAQ_QUESTION_MIN_RERANKER: !Ref QuestionMinReranker
@@ -193,7 +197,14 @@ Resources:
                 - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${RerankerModelId}'
               Condition:
                 StringEquals:
-                  aws:RequestedRegion: !Ref AWS::Region
+                  aws:RequestedRegion: ap-northeast-1
+            - Sid: BedrockInvocationLoggingCheck
+              Effect: Allow
+              Action: bedrock:GetModelInvocationLoggingConfiguration
+              Resource: '*'
+              Condition:
+                StringEquals:
+                  aws:RequestedRegion: ap-northeast-1
             - Sid: BedrockRerankRegional
               Effect: Allow
               Action:
@@ -201,7 +212,7 @@ Resources:
               Resource: '*'
               Condition:
                 StringEquals:
-                  aws:RequestedRegion: !Ref AWS::Region
+                  aws:RequestedRegion: ap-northeast-1
       Events:
         RootRequest:
           Type: Api
@@ -209,12 +220,14 @@ Resources:
             RestApiId: !Ref FaqApi
             Path: /
             Method: ANY
+            ResponseTransferMode: RESPONSE_STREAM
         ProxyRequest:
           Type: Api
           Properties:
             RestApiId: !Ref FaqApi
             Path: /{proxy+}
             Method: ANY
+            ResponseTransferMode: RESPONSE_STREAM
 
   FaqWebAcl:
     Type: AWS::WAFv2::WebACL

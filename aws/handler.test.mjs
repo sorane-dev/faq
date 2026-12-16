@@ -3,9 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { createDevServer, nodeRequestToApiGatewayEvent } from "./dev-server.mjs";
-import { createLambdaHandler, eventToRequest } from "./handler.mjs";
+import { createLambdaHandler, createStreamingHandler, eventToRequest } from "./handler.mjs";
 import { packageAwsLambda } from "./package.mjs";
 import { contentTypeForPath, isBinaryContentType } from "./static-assets.mjs";
 import { buildRelatedIndex } from "../static/related-search.mjs";
@@ -706,15 +707,69 @@ test("SAM template defines ISMAP/ap-northeast-1 constraints, WAF rate limiting, 
   assert.match(yaml, /Transform:\s*AWS::Serverless-2016-10-31/);
   assert.match(yaml, /Architectures:\s*\n\s*-\s*arm64/);
   assert.match(yaml, /EndpointConfiguration:\s*\n\s*Type:\s*REGIONAL/);
-  assert.match(yaml, /BinaryMediaTypes:\s*\n\s*-\s*['"]?\*~1\*['"]?/);
+  assert.equal((yaml.match(/ResponseTransferMode: RESPONSE_STREAM/g) ?? []).length, 2);
+  assert.match(yaml, /Handler: aws\/handler\.streamingHandler/);
   assert.equal(yaml.includes("*/*"), false);
   assert.match(yaml, /DataTraceEnabled:\s*false/);
-  assert.match(yaml, /bedrock:InvokeModel[\s\S]*aws:RequestedRegion:\s*!Ref AWS::Region/);
-  assert.match(yaml, /bedrock:Rerank[\s\S]*aws:RequestedRegion:\s*!Ref AWS::Region/);
+  assert.match(yaml, /bedrock:InvokeModel[\s\S]*aws:RequestedRegion:\s*ap-northeast-1/);
+  assert.match(yaml, /bedrock:Rerank[\s\S]*aws:RequestedRegion:\s*ap-northeast-1/);
   assert.match(yaml, /EvaluationWindowSec:\s*60/);
   assert.match(yaml, /SearchString:\s*\/api\/search/);
   assert.match(yaml, /FaqWebAclAssociation:[\s\S]*Stage:\s*!Ref FaqApi\.Stage/);
   assert.match(yaml, /BedrockTimeoutMs:[\s\S]*Default:\s*2500/);
   assert.match(yaml, /FAQ_BEDROCK_TIMEOUT_MS:\s*!Ref BedrockTimeoutMs/);
   assert.doesNotMatch(yaml, /^\s{8,}AWS_REGION:/m);
+});
+
+test("production streaming path returns the full oversized asset with response headers", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "faq-large-stream-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const payload = Buffer.alloc(11 * 1024 * 1024, 0x61);
+  fs.writeFileSync(path.join(dir, "data.f32"), payload);
+  const streamed = createStreamingHandler({
+    streamifyResponse: (callback) => callback,
+    HttpResponseStream: { from: (output, metadata) => Object.assign(output, { metadata }) },
+  }, { assetsDir: dir, env: { FAQ_DISABLE_AI: "true" } });
+  const chunks = [];
+  const output = new Writable({ write(chunk, _encoding, done) { chunks.push(chunk); done(); } });
+  await streamed(v1Event({ path: "/data.f32" }), output);
+  assert.deepEqual(Buffer.concat(chunks), payload);
+  assert.equal(output.metadata.statusCode, 200);
+  assert.equal(output.metadata.headers["content-length"], String(payload.length));
+});
+
+test("logging guard verifies the account before sending search text to Bedrock", async (t) => {
+  const { root, distDir } = createFixtureDist();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = {
+    AWS_REGION: "ap-northeast-1", AWS_ACCESS_KEY_ID: "AKIATESTKEY", AWS_SECRET_ACCESS_KEY: "testsecretkey",
+    FAQ_AWS_ALLOWED_REGIONS: "ap-northeast-1", FAQ_REQUIRE_NO_BEDROCK_LOGGING: "true",
+  };
+  const { calls, mockFetch } = makeMockBedrockFetch(() => makeNormalizedVector({ 0: 1 }));
+  const query = "住民票を夜間に受け取りたいのですが、どうすればよいですか？";
+  for (const logging of [true, false]) {
+    calls.length = 0;
+    let checked = false;
+    const lambda = createLambdaHandler({
+      assetsDir: distDir, env,
+      async fetch(url, init) {
+        if (new URL(url).pathname !== "/logging/modelinvocations") {
+          assert.equal(checked, true);
+          return mockFetch(url, init);
+        }
+        assert.equal(init.method, "GET");
+        assert.equal(init.body, undefined);
+        assert.match(new Headers(init.headers).get("authorization"), /^AWS4-HMAC-SHA256 /);
+        checked = true;
+        return Response.json({ loggingConfig: { textDataDeliveryEnabled: logging } });
+      },
+    });
+    const result = await lambda(v1Event({
+      method: "POST", path: "/api/search", headers: { "content-type": "application/json" }, body: { query },
+    }));
+    assert.equal(checked, true);
+    assert.equal(result.statusCode, 200);
+    assert.equal(calls.length, logging ? 0 : 2);
+    assert.equal(JSON.parse(result.body).retrieval, logging ? undefined : "semantic");
+  }
 });

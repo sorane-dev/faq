@@ -149,8 +149,19 @@ export function parseRetryAfterMs(headerValue, maxDelayMs = MAX_RETRY_DELAY_MS) 
   return Math.min(Math.ceil(seconds * 1000), maxDelayMs);
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
+  });
 }
 
 export function createBedrockClient({
@@ -174,7 +185,7 @@ export function createBedrockClient({
     return typeof getCredentials === "function" ? getCredentials() : getCredentials;
   }
 
-  async function request({ hostPrefix, path, body, timeoutMs: requestTimeoutMs = timeoutMs }) {
+  async function request({ hostPrefix, path, method = "POST", body, timeoutMs: requestTimeoutMs = timeoutMs, signal }) {
     const url = new URL(`https://${hostPrefix}.${region}.amazonaws.com${path}`);
     const payload = typeof body === "string" ? body : JSON.stringify(body);
     const baseHeaders = {
@@ -183,6 +194,7 @@ export function createBedrockClient({
     };
 
     for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
       let headers;
       if (bearerToken) {
         headers = { ...baseHeaders, authorization: `Bearer ${bearerToken}` };
@@ -190,7 +202,7 @@ export function createBedrockClient({
         const credentials = await resolveCredentials();
         const timestamp = typeof now === "function" ? now() : now;
         const signed = await signAwsV4({
-          method: "POST",
+          method,
           url,
           region,
           service: "bedrock",
@@ -202,14 +214,16 @@ export function createBedrockClient({
         headers = signed.headers;
       }
 
+      const attemptTimeout = AbortSignal.timeout(requestTimeoutMs);
       const response = await fetchImpl(url.toString(), {
-        method: "POST",
+        method,
         redirect: "error",
         headers,
         body: payload,
-        signal: AbortSignal.timeout(requestTimeoutMs),
+        signal: signal ? AbortSignal.any([signal, attemptTimeout]) : attemptTimeout,
       }).catch(() => null);
 
+      signal?.throwIfAborted();
       if (response?.ok) {
         try {
           return await response.json();
@@ -225,7 +239,7 @@ export function createBedrockClient({
         const baseBackoff = baseDelayMs > 0 ? Math.min(baseDelayMs * 2 ** attempt, MAX_RETRY_DELAY_MS) : 0;
         const jitterMs = baseBackoff > 0 ? Math.floor(Math.random() * baseBackoff * 0.25) : 0;
         const delayMs = Math.max(Math.min(baseBackoff + jitterMs, MAX_RETRY_DELAY_MS), retryAfterMs);
-        await sleep(delayMs);
+        await sleep(delayMs, signal);
         continue;
       }
 
@@ -241,11 +255,11 @@ export function createBedrockClient({
       hostPrefix: "bedrock-runtime",
       path: `/model/${awsUriEncode(modelId)}/invoke`,
       body: payload,
-      timeoutMs: options.timeoutMs,
+      timeoutMs: options.timeoutMs, signal: options.signal,
     });
   }
 
-  async function rerank({ modelId, query, documents, numberOfResults, timeoutMs: reqTimeoutMs }) {
+  async function rerank({ modelId, query, documents, numberOfResults, timeoutMs: reqTimeoutMs, signal }) {
     if (!modelId) throw new Error("Bedrock reranker modelId is required");
     const modelArn = `arn:aws:bedrock:${region}::foundation-model/${modelId}`;
     const targetCount = numberOfResults ?? documents.length;
@@ -276,7 +290,7 @@ export function createBedrockClient({
           })),
           ...(nextToken ? { nextToken } : {}),
         },
-        timeoutMs: reqTimeoutMs,
+        timeoutMs: reqTimeoutMs, signal,
       });
       if (!Array.isArray(response?.results)) {
         throw new Error("Bedrock rerank response missing results array");
@@ -292,10 +306,19 @@ export function createBedrockClient({
     region,
     invokeModel,
     rerank,
+    async assertNoInvocationLogging(signal) {
+      const result = await request({ hostPrefix: "bedrock", path: "/logging/modelinvocations", method: "GET", signal });
+      const config = result?.loggingConfig;
+      if (!result || typeof result !== "object" || Array.isArray(result) ||
+          (config !== undefined && (!config || typeof config !== "object" || Array.isArray(config) ||
+            Object.entries(config).some(([name, enabled]) => name.endsWith("DataDeliveryEnabled") && enabled !== false)))) {
+        throw new Error("Bedrock invocation logging is enabled or its state is unknown");
+      }
+    },
   };
 }
 
-export function createBedrockAI({ client, profile, onUsage } = {}) {
+export function createBedrockAI({ client, profile, onUsage, requireNoInvocationLogging = false } = {}) {
   if (!client || typeof client.invokeModel !== "function" || typeof client.rerank !== "function") {
     throw new Error("A Bedrock client from createBedrockClient() is required");
   }
@@ -303,7 +326,7 @@ export function createBedrockAI({ client, profile, onUsage } = {}) {
     throw new Error("A Bedrock semantic profile is required");
   }
 
-  async function embedBatch(texts, inputType) {
+  async function embedBatch(texts, inputType, signal) {
     if (!Array.isArray(texts) || !texts.length) return [];
     const modelId = profile.embeddingModel;
     let vectors;
@@ -317,7 +340,7 @@ export function createBedrockAI({ client, profile, onUsage } = {}) {
           inputText: text,
           dimensions: profile.dimensions,
           normalize: true,
-        });
+        }, { signal });
         requests++;
         inputTokens += Number(res?.inputTextTokenCount ?? 0);
         if (!Array.isArray(res?.embedding)) {
@@ -332,7 +355,7 @@ export function createBedrockAI({ client, profile, onUsage } = {}) {
         embedding_types: ["float"],
         output_dimension: profile.dimensions,
         truncate: "RIGHT",
-      });
+      }, { signal });
       requests++;
       inputTokens += Number(res?.meta?.billed_units?.input_tokens ?? 0);
       const raw = res?.embeddings?.float;
@@ -345,7 +368,7 @@ export function createBedrockAI({ client, profile, onUsage } = {}) {
         texts,
         input_type: inputType,
         truncate: "END",
-      });
+      }, { signal });
       requests++;
       inputTokens += Number(res?.meta?.billed_units?.input_tokens ?? 0);
       const raw = Array.isArray(res?.embeddings) ? res.embeddings : res?.embeddings?.float;
@@ -368,18 +391,19 @@ export function createBedrockAI({ client, profile, onUsage } = {}) {
     embedDocuments(texts) {
       return embedBatch(texts, "search_document");
     },
-    async embedQuery(query) {
+    async embedQuery(query, signal) {
+      if (requireNoInvocationLogging) await client.assertNoInvocationLogging(signal);
       const formatted = profile.formatQuery ? profile.formatQuery(query) : query;
-      const [vector] = await embedBatch([formatted], "search_query");
+      const [vector] = await embedBatch([formatted], "search_query", signal);
       return vector;
     },
-    async rerank(query, documents) {
+    async rerank(query, documents, signal) {
       if (!documents.length) return [];
       const res = await client.rerank({
         modelId: profile.rerankerModel,
         query,
         documents,
-        numberOfResults: documents.length,
+        numberOfResults: documents.length, signal,
       });
       onUsage?.({ type: "rerank", requests: 1, rerankQueries: 1 });
       return res.results.map(({ index, relevanceScore }) => {
