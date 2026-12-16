@@ -108,6 +108,7 @@ const relatedContactIds: Record<string, string> = { "D-e-03": "U-15", "D-e-06": 
 const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
 
 const sampleQuestionIds = ["C-e-2", "D-d-01", "MJ-G-i-5"];
+const sampleQuestionAlternatives: Readonly<Record<string, string>> = { "MJ-G-i-5": "MJ-G-f-1" };
 const countFormat = new Intl.NumberFormat("ja-JP");
 const shareFormat = new Intl.NumberFormat("ja-JP", { style: "percent", maximumFractionDigits: 1 });
 
@@ -503,7 +504,12 @@ const barRows = leadingTopics.map((topic) => `<li class="coverage-row">
   <meter min="0" max="${largestTopic}" value="${topic.entries.length}" aria-hidden="true"></meter>
 </li>`).join("\n");
 const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
-const sampleCards = sampleQuestionIds.map((id) => entriesById.get(id)).filter((entry): entry is Entry => !!entry)
+const sampleCards = sampleQuestionIds
+  .flatMap((id) => {
+    const fallback = sampleQuestionAlternatives[id];
+    const entry = entriesById.get(id) ?? (fallback ? entriesById.get(fallback) : undefined);
+    return entry ? [entry] : [];
+  })
   .map((entry) => `<li><a class="question-card" href="${entryUrl(entry)}">
     <span class="question-category">${escapeHtml(entry.topic)}</span>
     <span class="question-label">${escapeHtml(entry.question.replace(/\s+/g, " "))}</span>
