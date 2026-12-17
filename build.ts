@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { buildPage, escapeHtml, isSafeUrl, mergeConfig, runBuild } from "@sorane/core";
+import { fileURLToPath } from "node:url";
+import { buildPage, escapeHtml, isSafeUrl, mergeConfig, runBuild, type MergeConfigInput } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
-import type { MergeConfigInput } from "../packages/core/src/config.ts";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
 import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govbot.ts";
@@ -470,8 +470,10 @@ for (const url of generatedReadingPages) {
   write(path, withReadingControls(readFileSync(path, "utf8")));
 }
 
-const webmcpScriptUrl = hashedModule("webmcp", readFileSync(join(cwd, "../packages/search/assets/webmcp.mjs"), "utf8"));
-const aiAnswerScriptUrl = hashedModule("ai-answer", readFileSync(join(cwd, "../packages/search/assets/ai-answer.mjs"), "utf8"));
+const webmcpSpecifier = "@sorane/search/assets/webmcp.mjs";
+const aiAnswerSpecifier = "@sorane/search/assets/ai-answer.mjs";
+const webmcpScriptUrl = hashedModule("webmcp", readFileSync(fileURLToPath(import.meta.resolve(webmcpSpecifier)), "utf8"));
+const aiAnswerScriptUrl = hashedModule("ai-answer", readFileSync(fileURLToPath(import.meta.resolve(aiAnswerSpecifier)), "utf8"));
 const relatedScriptUrl = hashedModule("related-search", readFileSync(join(cwd, "static", "related-search.mjs"), "utf8"));
 const offlineDataUrl = hashedModule("offline-data", readFileSync(join(cwd, "static", "offline-data.mjs"), "utf8"));
 const offlineModule = (name: string) => readFileSync(join(cwd, "static", `${name}.mjs`), "utf8")
@@ -480,8 +482,8 @@ const pwaScriptUrl = hashedModule("pwa", offlineModule("pwa"));
 const offlineDetailUrl = hashedModule("offline-detail", offlineModule("offline-detail"));
 write(join(dist, "sw.js"), offlineModule("offline-sw"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
-  .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl))
-  .replace('"../../packages/search/assets/ai-answer.mjs"', JSON.stringify(aiAnswerScriptUrl))
+  .replace(JSON.stringify(webmcpSpecifier), JSON.stringify(webmcpScriptUrl))
+  .replace(JSON.stringify(aiAnswerSpecifier), JSON.stringify(aiAnswerScriptUrl))
   .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")

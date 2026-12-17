@@ -84,7 +84,7 @@ node faq/aws/verify-parity.mjs
 
 ### 4. Lambda デプロイバンドルの作成
 
-実行に必要な `.mjs` ファイル群・ワークスペース共通スクリプト（[webmcp.mjs](../../packages/search/assets/webmcp.mjs) への相対参照も単体動作向けに書き換え済み）・`faq/dist/` を `faq/aws/build/` にステージングし、`offline.json` / `index` / `related` / `vectors` の整合性と解凍サイズ（200 MB 上限警告）を検証します。
+実行に必要な `.mjs` ファイル群・ワークスペース共通スクリプト（`@sorane/search/assets/webmcp.mjs`・`ai-answer.mjs` へのパッケージ参照も単体動作向けに書き換え済み）・`faq/dist/` を `faq/aws/build/` にステージングし、`offline.json` / `index` / `related` / `vectors` の整合性と解凍サイズ（200 MB 上限警告）を検証します。
 
 ```sh
 node faq/aws/package.mjs

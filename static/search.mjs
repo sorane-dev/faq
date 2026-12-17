@@ -1,5 +1,5 @@
-import { registerSearchTool } from "../../packages/search/assets/webmcp.mjs";
-import { setupAiAnswer } from "../../packages/search/assets/ai-answer.mjs";
+import { registerSearchTool } from "@sorane/search/assets/webmcp.mjs";
+import { setupAiAnswer } from "@sorane/search/assets/ai-answer.mjs";
 import { questionEvidence, rankRelated, relatedTerms } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
