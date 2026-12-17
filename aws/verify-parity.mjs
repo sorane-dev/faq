@@ -10,7 +10,6 @@ import { packageAwsLambda } from "./package.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAQ_DIR = path.resolve(HERE, "..");
-const REPO_ROOT = path.resolve(FAQ_DIR, "..");
 
 function createSyntheticCollection() {
   return {
@@ -190,7 +189,7 @@ async function main() {
     fs.writeFileSync(collectionPath, JSON.stringify(createSyntheticCollection(), null, 2), "utf8");
 
     execFileSync(process.execPath, [path.join(FAQ_DIR, "build.ts"), "--collection", collectionPath], {
-      cwd: REPO_ROOT,
+      cwd: FAQ_DIR,
       env: {
         ...process.env,
         FAQ_AI_PROFILE: "bedrock-amazon",
@@ -302,7 +301,7 @@ async function main() {
     const origin = `http://127.0.0.1:${address.port}`;
 
     await runCommandAsync(process.execPath, [path.join(FAQ_DIR, "check-pwa.mjs"), origin, "--semantic"], {
-      cwd: REPO_ROOT,
+      cwd: FAQ_DIR,
       stdio: "inherit",
     });
 

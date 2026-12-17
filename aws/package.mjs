@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAQ_DIR = path.resolve(HERE, "..");
-const REPO_ROOT = path.resolve(FAQ_DIR, "..");
 const DEFAULT_DIST_DIR = path.resolve(FAQ_DIR, "dist");
 const DEFAULT_OUT_DIR = path.resolve(HERE, "build");
 const ZIP_UNPACKED_LIMIT_BYTES = 200 * 1024 * 1024;
+const WEBMCP_SPECIFIER = "@sorane/search/assets/webmcp.mjs";
+const AI_ANSWER_SPECIFIER = "@sorane/search/assets/ai-answer.mjs";
 
 const FAQ_RUNTIME_FILES = [
   "aws/handler.mjs",
@@ -93,11 +94,11 @@ export function packageAwsLambda({
   }
 
   copyFileEnsuringDir(
-    path.join(REPO_ROOT, "packages/search/assets/webmcp.mjs"),
+    fileURLToPath(import.meta.resolve(WEBMCP_SPECIFIER)),
     path.join(resolvedOut, "static/webmcp.mjs"),
   );
   copyFileEnsuringDir(
-    path.join(REPO_ROOT, "packages/search/assets/ai-answer.mjs"),
+    fileURLToPath(import.meta.resolve(AI_ANSWER_SPECIFIER)),
     path.join(resolvedOut, "static/ai-answer.mjs"),
   );
 
@@ -108,10 +109,10 @@ export function packageAwsLambda({
   }
   const searchCode = fs.readFileSync(searchSrcPath, "utf8");
   const rewrittenSearchCode = searchCode
-    .replaceAll("../../packages/search/assets/webmcp.mjs", "./webmcp.mjs")
-    .replaceAll("../../packages/search/assets/ai-answer.mjs", "./ai-answer.mjs");
-  if (rewrittenSearchCode.includes("../../packages/")) {
-    throw new Error("Rewritten static/search.mjs still references workspace-relative ../../packages/ imports");
+    .replaceAll(WEBMCP_SPECIFIER, "./webmcp.mjs")
+    .replaceAll(AI_ANSWER_SPECIFIER, "./ai-answer.mjs");
+  if (rewrittenSearchCode.includes("../../packages/") || rewrittenSearchCode.includes("@sorane/")) {
+    throw new Error("Rewritten static/search.mjs still references workspace or package imports");
   }
   fs.mkdirSync(path.dirname(searchDestPath), { recursive: true });
   fs.writeFileSync(searchDestPath, rewrittenSearchCode, "utf8");

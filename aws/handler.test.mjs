@@ -555,9 +555,10 @@ test("packageAwsLambda stages a standalone ESM bundle whose dynamic import serve
   assert.equal(fs.existsSync(path.join(buildDir, "static/offline-data.mjs")), true);
 
   const stagedSearch = fs.readFileSync(path.join(buildDir, "static/search.mjs"), "utf8");
-  assert.equal(stagedSearch.includes("../../packages/search/assets/webmcp.mjs"), false);
+  assert.equal(stagedSearch.includes("@sorane/search/assets/webmcp.mjs"), false);
+  assert.equal(stagedSearch.includes("@sorane/search/assets/ai-answer.mjs"), false);
+  assert.equal(stagedSearch.includes("../../packages/"), false);
   assert.equal(stagedSearch.includes("./webmcp.mjs"), true);
-  assert.equal(stagedSearch.includes("../../packages/search/assets/ai-answer.mjs"), false);
   assert.equal(stagedSearch.includes("./ai-answer.mjs"), true);
 
   const stagedMod = await import(`${pathToFileURL(path.join(buildDir, "aws/handler.mjs")).href}?v=${Date.now()}`);
