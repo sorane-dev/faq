@@ -6,6 +6,7 @@ on:
       - "faq/**"
       - ".github/workflows/faq.yml"
       - "packages/search/assets/webmcp.mjs"
+      - "packages/search/assets/ai-answer.mjs"
   schedule:
     # Monday at 06:23 JST
     - cron: "23 21 * * 0"
