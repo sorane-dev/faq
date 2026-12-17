@@ -23,3 +23,9 @@ build:
   security:
     link_scheme_check: error
     csp_profile: strict
+
+search:
+  webmcp:
+    read_page: true
+    datasets: true
+    knowledge_packs: true
