@@ -1,4 +1,5 @@
 import { registerSearchTool } from "../../packages/search/assets/webmcp.mjs";
+import { setupAiAnswer } from "../../packages/search/assets/ai-answer.mjs";
 import { questionEvidence, rankRelated, relatedTerms } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
@@ -182,6 +183,13 @@ function mountSearch(form) {
   const heading = document.querySelector("#results-heading");
   const routingButton = form.querySelector("#contact-routing");
   const routingHelp = document.querySelector("#contact-routing-help");
+  const aiAnswer = setupAiAnswer(results, { lang: "ja", maxSources: 5, queryExpansion: true });
+  const toAiSources = (list) => list.map((record) => ({
+    title: record.question,
+    heading: [kinds[record.kind], record.detail].filter(Boolean).join(" · "),
+    url: safeHref(record.url),
+    text: record.answer,
+  }));
   const pageSize = 12;
   let index;
   let relatedIndex;
@@ -307,6 +315,7 @@ function mountSearch(form) {
   }
 
   async function refresh(scroll = false, routeContact = false) {
+    aiAnswer.cancel();
     activeSearch?.abort();
     const controller = new AbortController();
     activeSearch = controller;
@@ -320,9 +329,11 @@ function mountSearch(form) {
     searchMode.hidden = true;
     results.hidden = !text;
     if (!text) {
+      aiAnswer.clear();
       results.removeAttribute("aria-busy");
       return;
     }
+    if (routeContact) aiAnswer.clear();
     status.textContent = routeContact ? "問い合わせ先を探しています。" : "FAQと窓口を検索しています。";
     results.setAttribute("aria-busy", "true");
     try {
@@ -331,9 +342,19 @@ function mountSearch(form) {
         : await findMatches(text, undefined, controller.signal);
       if (revision !== request) return;
       if (routeContact && !found?.routing) showMatches({ matches: [], routing: "unavailable" });
-      else showMatches(found);
+      else {
+        showMatches(found);
+        if (!routeContact) {
+          aiAnswer.onSearch({
+            query: text,
+            results: toAiSources(found.matches),
+            runSearch: async (expandedQuery, sig) => toAiSources((await findMatches(expandedQuery, undefined, sig)).matches),
+          }).catch(() => {});
+        }
+      }
     } catch {
       if (revision !== request) return;
+      aiAnswer.clear();
       status.textContent = "検索用データを読み込めませんでした。下の一覧からお探しください。";
       help.hidden = false;
     } finally {
@@ -398,6 +419,7 @@ function mountSearch(form) {
       signal?.throwIfAborted();
       if (revision === request && toolRevision === toolRequest) {
         activeSearch?.abort();
+        aiAnswer.clear();
         ++request;
         query.value = text.trim();
         updateAddress(query.value);

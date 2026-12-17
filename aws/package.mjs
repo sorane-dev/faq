@@ -96,6 +96,10 @@ export function packageAwsLambda({
     path.join(REPO_ROOT, "packages/search/assets/webmcp.mjs"),
     path.join(resolvedOut, "static/webmcp.mjs"),
   );
+  copyFileEnsuringDir(
+    path.join(REPO_ROOT, "packages/search/assets/ai-answer.mjs"),
+    path.join(resolvedOut, "static/ai-answer.mjs"),
+  );
 
   const searchSrcPath = path.join(FAQ_DIR, "static/search.mjs");
   const searchDestPath = path.join(resolvedOut, "static/search.mjs");
@@ -103,10 +107,9 @@ export function packageAwsLambda({
     throw new Error(`Required runtime file not found: ${searchSrcPath}`);
   }
   const searchCode = fs.readFileSync(searchSrcPath, "utf8");
-  const rewrittenSearchCode = searchCode.replaceAll(
-    "../../packages/search/assets/webmcp.mjs",
-    "./webmcp.mjs",
-  );
+  const rewrittenSearchCode = searchCode
+    .replaceAll("../../packages/search/assets/webmcp.mjs", "./webmcp.mjs")
+    .replaceAll("../../packages/search/assets/ai-answer.mjs", "./ai-answer.mjs");
   if (rewrittenSearchCode.includes("../../packages/")) {
     throw new Error("Rewritten static/search.mjs still references workspace-relative ../../packages/ imports");
   }

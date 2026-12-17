@@ -551,11 +551,14 @@ test("packageAwsLambda stages a standalone ESM bundle whose dynamic import serve
   const pkg = JSON.parse(fs.readFileSync(path.join(buildDir, "package.json"), "utf8"));
   assert.equal(pkg.type, "module");
   assert.equal(fs.existsSync(path.join(buildDir, "static/webmcp.mjs")), true);
+  assert.equal(fs.existsSync(path.join(buildDir, "static/ai-answer.mjs")), true);
   assert.equal(fs.existsSync(path.join(buildDir, "static/offline-data.mjs")), true);
 
   const stagedSearch = fs.readFileSync(path.join(buildDir, "static/search.mjs"), "utf8");
   assert.equal(stagedSearch.includes("../../packages/search/assets/webmcp.mjs"), false);
   assert.equal(stagedSearch.includes("./webmcp.mjs"), true);
+  assert.equal(stagedSearch.includes("../../packages/search/assets/ai-answer.mjs"), false);
+  assert.equal(stagedSearch.includes("./ai-answer.mjs"), true);
 
   const stagedMod = await import(`${pathToFileURL(path.join(buildDir, "aws/handler.mjs")).href}?v=${Date.now()}`);
   const { mockFetch } = makeMockBedrockFetch(() => makeNormalizedVector({ 0: 1 }));

@@ -471,6 +471,7 @@ for (const url of generatedReadingPages) {
 }
 
 const webmcpScriptUrl = hashedModule("webmcp", readFileSync(join(cwd, "../packages/search/assets/webmcp.mjs"), "utf8"));
+const aiAnswerScriptUrl = hashedModule("ai-answer", readFileSync(join(cwd, "../packages/search/assets/ai-answer.mjs"), "utf8"));
 const relatedScriptUrl = hashedModule("related-search", readFileSync(join(cwd, "static", "related-search.mjs"), "utf8"));
 const offlineDataUrl = hashedModule("offline-data", readFileSync(join(cwd, "static", "offline-data.mjs"), "utf8"));
 const offlineModule = (name: string) => readFileSync(join(cwd, "static", `${name}.mjs`), "utf8")
@@ -480,6 +481,7 @@ const offlineDetailUrl = hashedModule("offline-detail", offlineModule("offline-d
 write(join(dist, "sw.js"), offlineModule("offline-sw"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
   .replace('"../../packages/search/assets/webmcp.mjs"', JSON.stringify(webmcpScriptUrl))
+  .replace('"../../packages/search/assets/ai-answer.mjs"', JSON.stringify(aiAnswerScriptUrl))
   .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")
@@ -535,6 +537,7 @@ html("index.html", site.title, `
   <h2 id="results-heading">検索結果</h2>
   <p id="search-mode" hidden></p>
   <p id="search-status" role="status"></p>
+  <section id="search-ai" class="search-ai" data-search-ai hidden aria-live="polite" aria-atomic="false"></section>
   <ol id="hits" class="items"></ol>
   <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
   <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="/data.html#sources">公式の出典を探す</a></div>
@@ -709,7 +712,7 @@ const pack = {
     },
   }),
   assets: [
-    searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
+    searchScriptUrl, webmcpScriptUrl, aiAnswerScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };

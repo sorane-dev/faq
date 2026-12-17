@@ -501,6 +501,7 @@ try {
   assert.equal(await withAi.evaluate(() => globalThis.qaPromptCount), 2);
   assert.deepEqual(requests, [{ url: qaIndex, method: "GET" }]);
   await checkVoiceInput(qaUrl);
+  await checkHomeAiAnswer(origin);
   assert.deepEqual(errors, []);
   console.log("FAQ smoke checks passed for " + origin);
 } finally {
@@ -606,4 +607,43 @@ async function checkVoiceInput(qaUrl) {
   await expect(unsupported.locator(".voice-input")).toBeHidden();
   await expect(unsupported.getByLabel("FAQ・窓口を検索")).toBeVisible();
   await unsupported.close();
+}
+
+async function checkHomeAiAnswer(origin) {
+  const unavailable = await browser.newPage();
+  await unavailable.addInitScript(() => { delete globalThis.LanguageModel; });
+  await unavailable.goto(origin);
+  await unavailable.getByLabel("FAQ・窓口を検索").fill("児童手当 引っ越し");
+  await unavailable.getByLabel("FAQ・窓口を検索").press("Enter");
+  await expect(unavailable.locator("#hits > li > a").first()).toHaveAttribute("href", "/a-b-26.html");
+  await expect(unavailable.locator("#search-ai")).toBeHidden();
+  await unavailable.close();
+
+  const available = await browser.newPage();
+  const pageErrors = [];
+  available.on("pageerror", (error) => pageErrors.push(error.message));
+  await available.addInitScript(() => {
+    const createSession = () => ({
+      prompt: async () => JSON.stringify({ keywords: [] }),
+      promptStreaming: async function* () {
+        yield "転居時は手続が必要です[1]。";
+      },
+      clone: async () => createSession(),
+      destroy: () => {},
+    });
+    globalThis.LanguageModel = {
+      availability: async () => "available",
+      create: async () => createSession(),
+    };
+  });
+  await available.goto(origin);
+  await available.getByLabel("FAQ・窓口を検索").fill("児童手当 引っ越し");
+  await available.getByLabel("FAQ・窓口を検索").press("Enter");
+  const panel = available.locator("#search-ai");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".search-ai-status")).toHaveText("完了");
+  await expect(panel.locator(".search-ai-body")).toHaveText("転居時は手続が必要です[1]。");
+  await expect(panel.locator("[data-search-ai-sources] a").first()).toHaveAttribute("href", new URL("/a-b-26.html", origin).href);
+  assert.deepEqual(pageErrors, []);
+  await available.close();
 }
