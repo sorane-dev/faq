@@ -715,35 +715,36 @@ html(chatPath, "チャットで探す", `
 <p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / チャットで探す</p>
 <section class="chat-app" aria-labelledby="chat-heading">
   <header class="chat-bar">
-    <div class="chat-bar-brand">
-      <span class="chat-avatar" aria-hidden="true">FAQ</span>
-      <div>
-        <h1 id="chat-heading">くらしの行政FAQ チャット</h1>
-        <p class="chat-subtitle">分野の選択と質問入力で公的FAQ・窓口を探せます（端末内AI対応・非公式ビュー）</p>
-      </div>
+    <h1 id="chat-heading">くらしの行政FAQ チャット</h1>
+    <div class="chat-bar-actions">
+      <button type="button" id="chat-settings-toggle" class="chat-bar-btn" aria-expanded="false" aria-controls="chat-settings">設定</button>
+      <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
     </div>
-    <button type="button" id="chat-reset" class="secondary">はじめから</button>
   </header>
-  <div class="chat-controls">
-    <fieldset class="chat-mode-switch">
-      <legend>ローカルAIの回答方式</legend>
-      <label class="chat-mode-option">
-        <input type="radio" name="chat-ai-mode" value="summary" checked>
-        <span>要約（ストリーミング）</span>
+  <div id="chat-settings" class="chat-settings" hidden>
+    <div class="chat-settings-row">
+      <fieldset class="chat-mode-switch">
+        <legend>回答方式</legend>
+        <label class="chat-mode-option">
+          <input type="radio" name="chat-ai-mode" value="summary" checked>
+          <span>要約（ストリーミング）</span>
+        </label>
+        <label class="chat-mode-option">
+          <input type="radio" name="chat-ai-mode" value="strict">
+          <span>厳格（引用のみ）</span>
+        </label>
+      </fieldset>
+      <label class="chat-online-option">
+        <input type="checkbox" id="chat-online-toggle" checked>
+        <span>オンライン検索を併用</span>
       </label>
-      <label class="chat-mode-option">
-        <input type="radio" name="chat-ai-mode" value="strict">
-        <span>厳格（引用のみ）</span>
-      </label>
-    </fieldset>
-    <label class="chat-online-option">
-      <input type="checkbox" id="chat-online-toggle" checked>
-      <span>オンライン検索を併用</span>
-    </label>
+    </div>
+    <p id="chat-ai-status" class="chat-settings-note" role="status"></p>
+    <p class="chat-settings-note">総務省 Govbot や各府省庁等の公開FAQ（${entryCount}件・${topics.size}分野${contacts.length ? `・窓口${countFormat.format(contacts.length)}件` : ""}）から案内します。「オンライン検索を併用」が有効で接続中の場合は検索語を <code>/api/search</code> へ送ります。端末内AIの処理は端末内で完結します。手続きの前に必ず公式ページをご確認ください。</p>
   </div>
-  <div class="chat-ai-strip">
-    <p id="chat-ai-status" role="status"></p>
-    <button type="button" id="chat-ai-setup" class="secondary" hidden>端末内AIを準備する</button>
+  <div id="chat-ai-banner" class="chat-ai-banner" hidden>
+    <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
+    <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
   </div>
   <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
   <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" hidden>
@@ -752,18 +753,9 @@ html(chatPath, "チャットで探す", `
       <input id="chat-input" type="search" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
       <button type="submit">送信</button>
     </div>
-    <div class="chat-composer-tools">
-      ${contacts.length ? '<button type="button" id="chat-contact-btn" class="secondary" aria-pressed="false">相談窓口を探す</button>' : ""}
-      ${voiceControls()}
-    </div>
-    <p class="chat-composer-note">「オンライン検索を併用」が有効で接続中の場合は検索語を <code>/api/search</code> へ送ります。端末内AIの処理は端末内で完結します。</p>
+    ${voiceControls()}
   </form>
   <noscript><p>チャット画面を使うにはJavaScriptを有効にしてください。<a href="/#topics">分野別のFAQ</a>や<a href="/#contacts">窓口一覧</a>も閲覧できます。</p></noscript>
-  <details class="chat-about">
-    <summary>このチャット画面とデータの出典について</summary>
-    <p>この画面は総務省「国・地方共通相談チャットボット（Govbot）」の公開データおよび各府省庁等の公開FAQ（${entryCount}件・${topics.size}分野${contacts.length ? `・窓口${countFormat.format(contacts.length)}件` : ""}）を空音が整形して提供する非公式ビューです。</p>
-    <p>「要約（ストリーミング）」モード（既定）では検索結果をもとに端末内AIが要点を逐次表示します。「厳格（引用のみ）」モードでは該当する公式FAQ原文を選びます。手続きの前に必ず出典・公式ページをご確認ください。</p>
-  </details>
 </section>`, [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<meta name="theme-color" content="#174755">',
