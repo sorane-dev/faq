@@ -502,6 +502,7 @@ try {
   assert.deepEqual(requests, [{ url: qaIndex, method: "GET" }]);
   await checkVoiceInput(qaUrl);
   await checkHomeAiAnswer(origin);
+  await checkChatEntryRedirect(origin);
   await checkChatView(origin, index);
   assert.deepEqual(errors, []);
   console.log("FAQ smoke checks passed for " + origin);
@@ -637,7 +638,7 @@ async function checkHomeAiAnswer(origin) {
       create: async () => createSession(),
     };
   });
-  await available.goto(origin);
+  await available.goto(new URL("/?view=search", origin).href);
   await available.getByLabel("FAQ・窓口を検索").fill("児童手当 引っ越し");
   await available.getByLabel("FAQ・窓口を検索").press("Enter");
   const panel = available.locator("#search-ai");
@@ -647,6 +648,88 @@ async function checkHomeAiAnswer(origin) {
   await expect(panel.locator("[data-search-ai-sources] a").first()).toHaveAttribute("href", new URL("/a-b-26.html", origin).href);
   assert.deepEqual(pageErrors, []);
   await available.close();
+}
+
+async function checkChatEntryRedirect(origin) {
+  const chatUrl = new URL("/chat.html", origin).href;
+  const searchOptOutUrl = new URL("/?view=search", origin).href;
+
+  const available = await browser.newPage();
+  const availableErrors = [];
+  available.on("pageerror", (error) => availableErrors.push(error.message));
+  await available.addInitScript(() => {
+    globalThis.LanguageModel = {
+      availability: async () => "available",
+      create: async () => ({ destroy() {} }),
+    };
+  });
+  await available.goto(origin, { waitUntil: "domcontentloaded" });
+  await expect(available).toHaveURL(chatUrl);
+  await expect(available.getByRole("heading", { level: 1 })).toHaveText("くらしの行政FAQ チャット");
+
+  await available.locator(".breadcrumb").getByRole("link", { name: "FAQ・窓口を検索" }).click();
+  await expect(available).toHaveURL(searchOptOutUrl);
+  await expect(available.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
+  await expect(available.locator("html")).not.toHaveAttribute("data-chat-redirect", "pending");
+
+  await available.locator("a.site-title").click();
+  await expect(available).toHaveURL(new URL("/", origin).href);
+  await available.waitForLoadState("load");
+  await expect(available.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
+  await expect(available.locator("html")).not.toHaveAttribute("data-chat-redirect", "pending");
+
+  await available.locator(".site-nav").getByRole("link", { name: "チャットで探す" }).click();
+  await expect(available).toHaveURL(chatUrl);
+  await expect(available.getByRole("heading", { level: 1 })).toHaveText("くらしの行政FAQ チャット");
+
+  await available.goto(origin, { waitUntil: "domcontentloaded" });
+  await expect(available).toHaveURL(chatUrl);
+  await expect(available.getByRole("heading", { level: 1 })).toHaveText("くらしの行政FAQ チャット");
+
+  await available.goto(new URL("/#topics", origin).href, { waitUntil: "domcontentloaded" });
+  await available.waitForLoadState("load");
+  await expect(available).toHaveURL(new URL("/#topics", origin).href);
+  await expect(available.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
+  await expect(available.locator("html")).not.toHaveAttribute("data-chat-redirect", "pending");
+
+  await available.goto(new URL("/data.html", origin).href, { waitUntil: "domcontentloaded" });
+  await available.goto(new URL("/#q=A-b-26", origin).href, { waitUntil: "domcontentloaded" });
+  await expect(available.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
+  await expect(available.locator("#hits > li > a").first()).toHaveAttribute("href", "/a-b-26.html");
+  assert.deepEqual(availableErrors, []);
+  await available.close();
+
+  const downloadable = await browser.newPage();
+  const downloadableErrors = [];
+  downloadable.on("pageerror", (error) => downloadableErrors.push(error.message));
+  await downloadable.addInitScript(() => {
+    globalThis.LanguageModel = {
+      availability: async () => "downloadable",
+      create: async () => ({ destroy() {} }),
+    };
+  });
+  await downloadable.goto(origin, { waitUntil: "domcontentloaded" });
+  await expect(downloadable).toHaveURL(chatUrl);
+  await expect(downloadable.locator("#chat-ai-banner")).toBeVisible();
+  assert.deepEqual(downloadableErrors, []);
+  await downloadable.close();
+
+  const unavailable = await browser.newPage();
+  const unavailableErrors = [];
+  unavailable.on("pageerror", (error) => unavailableErrors.push(error.message));
+  await unavailable.addInitScript(() => {
+    globalThis.LanguageModel = {
+      availability: async () => "unavailable",
+      create: async () => ({ destroy() {} }),
+    };
+  });
+  await unavailable.goto(origin, { waitUntil: "domcontentloaded" });
+  await unavailable.waitForLoadState("load");
+  await expect(unavailable).toHaveURL(new URL("/", origin).href);
+  await expect(unavailable.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
+  await expect(unavailable.locator("html")).not.toHaveAttribute("data-chat-redirect", "pending");
+  assert.deepEqual(unavailableErrors, []);
+  await unavailable.close();
 }
 
 async function checkChatView(origin, index) {

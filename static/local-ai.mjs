@@ -1,4 +1,5 @@
 export const CHAT_MODES = Object.freeze(["summary", "strict"]);
+export const ENTRY_VIEW_STORAGE_KEY = "faq-entry-view";
 
 export function resolveChatMode(value) {
   return value === "strict" ? "strict" : "summary";
@@ -27,6 +28,25 @@ export function normalizeAvailability(raw) {
   if (raw === "downloadable" || raw === "after-download") return "downloadable";
   if (raw === "downloading") return "downloading";
   return "unavailable";
+}
+
+export function isLocalAiUsableState(state) {
+  const normalized = normalizeAvailability(state);
+  return normalized === "available" || normalized === "downloadable" || normalized === "downloading";
+}
+
+export function shouldConsiderChatRedirect({
+  pathname = "/",
+  search = "",
+  hash = "",
+  storedPreference = null,
+} = {}) {
+  if (pathname !== "/" && pathname !== "/index.html") return false;
+  if (hash && hash !== "#") return false;
+  const view = new URLSearchParams(search).get("view");
+  if (view === "search") return false;
+  if (storedPreference === "search") return false;
+  return true;
 }
 
 function recordKey(record) {
