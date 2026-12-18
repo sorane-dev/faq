@@ -1,5 +1,4 @@
 export const CHAT_MODES = Object.freeze(["summary", "strict"]);
-export const ENTRY_VIEW_STORAGE_KEY = "faq-entry-view";
 
 export function resolveChatMode(value) {
   return value === "strict" ? "strict" : "summary";
@@ -30,23 +29,11 @@ export function normalizeAvailability(raw) {
   return "unavailable";
 }
 
-export function isLocalAiUsableState(state) {
-  const normalized = normalizeAvailability(state);
-  return normalized === "available" || normalized === "downloadable" || normalized === "downloading";
-}
-
-export function shouldConsiderChatRedirect({
-  pathname = "/",
-  search = "",
-  hash = "",
-  storedPreference = null,
-} = {}) {
-  if (pathname !== "/" && pathname !== "/index.html") return false;
-  if (hash && hash !== "#") return false;
-  const view = new URLSearchParams(search).get("view");
-  if (view === "search") return false;
-  if (storedPreference === "search") return false;
-  return true;
+export function hasContactIntent(queryText) {
+  const text = String(queryText ?? "").trim();
+  if (!text) return false;
+  if (/^(?:#\d{4}|18[89]|0\d{1,4}[\s\-‐−–―ー]?\d{1,4}[\s\-‐−–―ー]?\d{3,4})$/.test(text)) return true;
+  return /窓口|電話|連絡先|問い合わせ|問合せ|相談|番号|メール|FAX|受付/i.test(text);
 }
 
 function recordKey(record) {
@@ -96,6 +83,27 @@ export function dedupeRecords(records) {
 
 export function mergeCandidateLists(primary, extra, limit = 6) {
   return dedupeRecords([...(Array.isArray(primary) ? primary : []), ...(Array.isArray(extra) ? extra : [])]).slice(0, limit);
+}
+
+export function selectRelevantContacts({ results = [], extraContacts = [], byId, limit = 2 } = {}) {
+  const safeResults = Array.isArray(results) ? results : [];
+  const safeExtra = Array.isArray(extraContacts) ? extraContacts : [];
+  const candidates = [];
+  const isContact = (record) => record?.kind === "contact" || record?.kind === "directory";
+
+  for (const record of safeResults) {
+    if (isContact(record)) candidates.push(record);
+  }
+  for (const record of safeExtra) {
+    if (isContact(record)) candidates.push(record);
+  }
+  for (const record of safeResults.slice(0, 3)) {
+    if (record?.relatedContactId && byId?.get) {
+      const linked = byId.get(String(record.relatedContactId).toLowerCase());
+      if (linked) candidates.push(linked);
+    }
+  }
+  return dedupeRecords(candidates).slice(0, limit);
 }
 
 export function combineChatRetrieval({

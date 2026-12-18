@@ -82,14 +82,6 @@ const themeVersion = createHash("sha256").update(readFileSync(
   join(cwd, "templates", "default", "assets", "main.css"),
 )).digest("hex").slice(0, 12);
 const pageSize = 40;
-const qaPath = "labs/qa.html";
-const chatPath = "chat.html";
-
-const exampleQueries = [
-  ["児童手当・引っ越し", "児童手当 引っ越し"],
-  ["ねんきんダイヤル", "ねんきんダイヤル"],
-  ["パスポートの更新", "パスポート 更新"],
-];
 const topicOrder = ["子育て", "マイナンバー", "医療保険", "税", "年金", "戸籍", "防災・災害対応"];
 const majorTopicSlugs: Record<string, string> = {
   子育て: "childcare",
@@ -180,13 +172,6 @@ function withReadingControls(page: string): string {
 </header>`);
 }
 
-function voiceControls(): string {
-  return `<div class="voice-input" hidden>
-      <button class="secondary" type="button" aria-describedby="voice-status"></button>
-      <p id="voice-status" role="status"></p>
-    </div>`;
-}
-
 function html(path: string, title: string, bodyHtml: string, extraHead: string[] = []): void {
   const page = buildPage({
     title: path === "index.html" ? site.title : `${title} | ${site.title}`,
@@ -198,7 +183,7 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     lang: "ja",
     pageKind: "website",
     faviconUrl: site.favicon,
-    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/chat.html">チャットで探す</a><a href="/data.html">FAQデータ</a>${
+    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a>${contacts.length ? '<a href="/#contacts">窓口一覧</a>' : ""}<a href="/data.html">FAQデータ</a>${
       collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
     extraHead,
@@ -396,6 +381,7 @@ const faqIndex = entries.map((entry) => {
     detail: [entry.topic, agency, attribution, snapshotAt && `${checkedDate.format(new Date(snapshotAt))}取得の保存版`].filter(Boolean).join(" · "),
     sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl,
     answerStatus: entry.answerStatus, answerReferralUrl: entry.answerReferralUrl,
+    ...(relatedContactIds[entry.id] ? { relatedContactId: relatedContactIds[entry.id] } : {}),
   };
 });
 const contactIndex = contacts.map((contact) => ({
@@ -513,9 +499,7 @@ for (const url of generatedReadingPages) {
 }
 
 const webmcpSpecifier = "@sorane/search/assets/webmcp.mjs";
-const aiAnswerSpecifier = "@sorane/search/assets/ai-answer.mjs";
 const webmcpScriptUrl = hashedModule("webmcp", readFileSync(fileURLToPath(import.meta.resolve(webmcpSpecifier)), "utf8"));
-const aiAnswerScriptUrl = hashedModule("ai-answer", readFileSync(fileURLToPath(import.meta.resolve(aiAnswerSpecifier)), "utf8"));
 const relatedScriptUrl = hashedModule("related-search", readFileSync(join(cwd, "static", "related-search.mjs"), "utf8"));
 const offlineDataUrl = hashedModule("offline-data", readFileSync(join(cwd, "static", "offline-data.mjs"), "utf8"));
 const offlineModule = (name: string) => readFileSync(join(cwd, "static", `${name}.mjs`), "utf8")
@@ -524,12 +508,7 @@ const pwaScriptUrl = hashedModule("pwa", offlineModule("pwa"));
 const offlineDetailUrl = hashedModule("offline-detail", offlineModule("offline-detail"));
 write(join(dist, "sw.js"), offlineModule("offline-sw"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
-  .replace(JSON.stringify(webmcpSpecifier), JSON.stringify(webmcpScriptUrl))
-  .replace(JSON.stringify(aiAnswerSpecifier), JSON.stringify(aiAnswerScriptUrl))
-  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
-  .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
-const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")
-  .replace('"./search.mjs"', JSON.stringify(searchScriptUrl)));
+  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl)));
 const chatMenuPayload = {
   checkedAt: collection?.checkedAt ?? snapshot.date,
   totalFaqs: entries.length,
@@ -562,16 +541,12 @@ const chatMenuHash = createHash("sha256").update(chatMenuJson).digest("hex").sli
 const chatMenuUrl = `/data/chat-menu-${chatMenuHash}.json`;
 write(join(dist, chatMenuUrl), chatMenuJson);
 const localAiScriptUrl = hashedModule("local-ai", readFileSync(join(cwd, "static", "local-ai.mjs"), "utf8"));
-const chatEntryScriptUrl = hashedModule("chat-entry", readFileSync(join(cwd, "static", "chat-entry.mjs"), "utf8")
-  .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl)));
 const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "chat.mjs"), "utf8")
+  .replace(JSON.stringify(webmcpSpecifier), JSON.stringify(webmcpScriptUrl))
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
-  .replace('"./qa.mjs"', JSON.stringify(qaScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 
-const searchExamples = exampleQueries.map(([label, query]) =>
-  `<a href="/#q=${encodeURIComponent(query)}">${escapeHtml(label)}</a>`).join("\n");
 const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
 const leadingTopics = topicsByCount.slice(0, 5);
 const largestTopic = topicsByCount[0]!.entries.length;
@@ -600,31 +575,69 @@ const sampleCards = sampleQuestionIds
     <span class="question-label">${escapeHtml(entry.question.replace(/\s+/g, " "))}</span>
   </a></li>`).join("\n");
 html("index.html", site.title, `
-<section class="hero" aria-labelledby="hero-heading">
-  <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
-  <h1 id="hero-heading">暮らしの手続きを、<br>用件から探す。</h1>
-  <form id="faq-search" data-index="${indexUrl}" data-related="${relatedUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack" hidden>
-    <label for="query">FAQ・窓口を検索</label>
-    <div class="search-row">
-      <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off">
-      <button type="submit">検索</button>
+<section class="chat-app" aria-labelledby="chat-heading">
+  <header class="chat-bar">
+    <div class="chat-bar-title">
+      <h1 id="chat-heading">暮らしの手続きを、チャットで探す。</h1>
+      <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
     </div>
-    ${contacts.length ? '<button id="contact-routing" class="secondary" type="submit">問い合わせ先を探す</button>' : ""}
-    ${voiceControls()}
+    <div class="chat-bar-actions">
+      <button type="button" id="chat-settings-toggle" class="chat-bar-btn" aria-expanded="false" aria-controls="chat-settings">設定</button>
+      <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
+    </div>
+  </header>
+  <div id="chat-settings" class="chat-settings" hidden>
+    <div class="chat-settings-row">
+      <fieldset class="chat-mode-switch">
+        <legend>回答方式</legend>
+        <label class="chat-mode-option">
+          <input type="radio" name="chat-ai-mode" value="summary" checked>
+          <span>要約（ストリーミング）</span>
+        </label>
+        <label class="chat-mode-option">
+          <input type="radio" name="chat-ai-mode" value="strict">
+          <span>厳格（引用のみ）</span>
+        </label>
+      </fieldset>
+      <label class="chat-online-option">
+        <input type="checkbox" id="chat-online-toggle" checked>
+        <span>オンライン検索を併用</span>
+      </label>
+    </div>
+    <p id="chat-ai-status" class="chat-settings-note" role="status"></p>
+    <p class="chat-settings-note">総務省 Govbot や各府省庁等の公開FAQ（${entryCount}件・${topics.size}分野${contacts.length ? `・窓口${countFormat.format(contacts.length)}件` : ""}）から案内します。「オンライン検索を併用」が有効で接続中の場合は検索語を <code>/api/search</code> へ送ります。端末内AIの処理は端末内で完結します。手続きの前に必ず公式ページをご確認ください。</p>
+  </div>
+  <div id="chat-ai-banner" class="chat-ai-banner" hidden>
+    <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
+    <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
+  </div>
+  <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
+  <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack" hidden>
+    <label for="chat-input" class="sr-only">FAQ・窓口を質問</label>
+    <div class="chat-input-box">
+      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
+      <div class="chat-input-actions">
+        <button type="button" class="chat-icon-btn chat-voice-btn" data-voice-state="idle" aria-label="音声で入力" aria-pressed="false" aria-describedby="voice-status" title="音声で入力" hidden>
+          <svg class="icon-mic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="2" width="6" height="11" rx="3"></rect>
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+          </svg>
+          <svg class="icon-stop" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">
+            <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+          </svg>
+        </button>
+        <button type="submit" class="chat-icon-btn chat-submit-btn" aria-label="送信" title="送信" hidden disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19V5"></path>
+            <path d="M6 11l6-6 6 6"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <p id="voice-status" class="voice-status" role="status"></p>
   </form>
-  <p class="search-privacy">オンライン検索では検索語を検索サービスに送信します。</p>
-  <noscript><p>分野別のFAQと窓口一覧を閲覧できます。</p></noscript>
-  <nav class="search-examples" aria-label="検索例" hidden><span>検索例</span>${searchExamples}</nav>
-</section>
-<section id="search-results" aria-labelledby="results-heading" hidden>
-  <h2 id="results-heading">検索結果</h2>
-  <p id="search-mode" hidden></p>
-  <p id="search-status" role="status"></p>
-  <section id="search-ai" class="search-ai" data-search-ai hidden aria-live="polite" aria-atomic="false"></section>
-  <ol id="hits" class="items"></ol>
-  <button id="more-results" class="secondary" type="button" hidden>次の結果を表示</button>
-  <div id="search-help" hidden><a href="#topics">分野から探す</a> · <a href="/data.html#sources">公式の出典を探す</a></div>
-  ${contacts.length ? '<div id="contact-routing-help" hidden><a href="#contacts">窓口一覧を見る</a></div>' : ""}
+  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="#topics">分野別のFAQ</a>${contacts.length ? 'や<a href="#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
 </section>
 <section id="topics" aria-labelledby="topics-heading" class="topics">
   <div class="explore-heading">
@@ -660,8 +673,7 @@ ${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
   '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
   '<meta name="theme-color" content="#174755">',
   `<link rel="modulepreload" href="${localAiScriptUrl}">`,
-  `<script type="module" src="${chatEntryScriptUrl}"></script>`,
-  `<script type="module" src="${searchScriptUrl}"></script>`,
+  `<script type="module" src="${chatScriptUrl}"></script>`,
   voiceScript,
   `<script type="module" src="${pwaScriptUrl}"></script>`,
 ]);
@@ -679,93 +691,12 @@ write(join(dist, "manifest.webmanifest"), JSON.stringify({
 
 const offlineDetail = "offline-detail.html";
 html(offlineDetail, "保存済みFAQ・窓口", `
-<p class="breadcrumb"><a href="/">FAQ・窓口を検索</a></p>
+<p class="breadcrumb"><a href="/">FAQ・窓口を質問</a></p>
 <article class="question-page">
   <p id="offline-date">オフライン</p>
   <h1 id="offline-title">保存済みのページがありません</h1>
-  <div id="offline-content"><p>検索画面から保存済みのFAQや窓口を探せます。</p></div>
+  <div id="offline-content"><p>トップページから保存済みのFAQや窓口を探せます。</p></div>
 </article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${offlineDetailUrl}"></script>`]);
-
-html(qaPath, "AIでFAQを探す（実験）", `
-<p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / AIでFAQを探す（実験）</p>
-<article class="qa-page">
-  <h1>AIでFAQを探す（実験）</h1>
-  <p>質問を入力すると、公開FAQから関連する資料を探します。対応するデスクトップ版Chromeでは、ブラウザー内のAIが質問に答えるFAQを選び、掲載されている回答を表示します。</p>
-  <p class="qa-note">質問はこの端末内で処理します。AIが質問と異なるFAQを選ぶことがあります。手続きの前に公式情報をご確認ください。</p>
-  <form id="qa-form" data-index="${indexUrl}" hidden>
-    <label for="qa-query">質問</label>
-    <div class="search-row">
-      <input id="qa-query" type="search" maxlength="160" autocomplete="off" required placeholder="例：引っ越すと児童手当はどうなりますか？">
-      <button type="submit">質問する</button>
-    </div>
-    ${voiceControls()}
-    <p id="qa-model-status" class="qa-note" role="status"></p>
-    <button type="button" id="qa-setup" class="secondary" hidden>ChromeのAIを準備する</button>
-  </form>
-  <noscript><p>このページで質問するにはJavaScriptが必要です。<a href="/#topics">分野別のFAQ</a>も閲覧できます。</p></noscript>
-  <p id="qa-status" role="status"></p>
-  <section id="qa-answer" aria-labelledby="qa-answer-heading" hidden>
-    <h2 id="qa-answer-heading">AIが選んだFAQの回答</h2>
-    <p id="qa-citation"></p>
-    <blockquote></blockquote>
-  </section>
-  <section id="qa-sources" aria-labelledby="qa-sources-heading" hidden>
-    <h2 id="qa-sources-heading">関連FAQ・公式案内</h2>
-    <ol class="items"></ol>
-  </section>
-</article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`, voiceScript]);
-
-html(chatPath, "チャットで探す", `
-<p class="breadcrumb"><a href="/?view=search">FAQ・窓口を検索</a> / チャットで探す</p>
-<section class="chat-app" aria-labelledby="chat-heading">
-  <header class="chat-bar">
-    <h1 id="chat-heading">くらしの行政FAQ チャット</h1>
-    <div class="chat-bar-actions">
-      <button type="button" id="chat-settings-toggle" class="chat-bar-btn" aria-expanded="false" aria-controls="chat-settings">設定</button>
-      <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
-    </div>
-  </header>
-  <div id="chat-settings" class="chat-settings" hidden>
-    <div class="chat-settings-row">
-      <fieldset class="chat-mode-switch">
-        <legend>回答方式</legend>
-        <label class="chat-mode-option">
-          <input type="radio" name="chat-ai-mode" value="summary" checked>
-          <span>要約（ストリーミング）</span>
-        </label>
-        <label class="chat-mode-option">
-          <input type="radio" name="chat-ai-mode" value="strict">
-          <span>厳格（引用のみ）</span>
-        </label>
-      </fieldset>
-      <label class="chat-online-option">
-        <input type="checkbox" id="chat-online-toggle" checked>
-        <span>オンライン検索を併用</span>
-      </label>
-    </div>
-    <p id="chat-ai-status" class="chat-settings-note" role="status"></p>
-    <p class="chat-settings-note">総務省 Govbot や各府省庁等の公開FAQ（${entryCount}件・${topics.size}分野${contacts.length ? `・窓口${countFormat.format(contacts.length)}件` : ""}）から案内します。「オンライン検索を併用」が有効で接続中の場合は検索語を <code>/api/search</code> へ送ります。端末内AIの処理は端末内で完結します。手続きの前に必ず公式ページをご確認ください。</p>
-  </div>
-  <div id="chat-ai-banner" class="chat-ai-banner" hidden>
-    <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
-    <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
-  </div>
-  <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
-  <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" hidden>
-    <label for="chat-input" class="sr-only">質問や手続き名を入力</label>
-    <div class="search-row">
-      <input id="chat-input" type="search" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
-      <button type="submit">送信</button>
-    </div>
-    ${voiceControls()}
-  </form>
-  <noscript><p>チャット画面を使うにはJavaScriptを有効にしてください。<a href="/#topics">分野別のFAQ</a>や<a href="/#contacts">窓口一覧</a>も閲覧できます。</p></noscript>
-</section>`, [
-  '<link rel="manifest" href="/manifest.webmanifest">',
-  '<meta name="theme-color" content="#174755">',
-  `<script type="module" src="${chatScriptUrl}"></script>`,
-  voiceScript,
-]);
 
 for (const topic of orderedTopics) {
   const pages = Math.ceil(topic.entries.length / pageSize);
@@ -809,7 +740,6 @@ html("data.html", "FAQデータ", `
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   ${candidateCatalogue}
   <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
-  <p><a href="/${qaPath}">AIでFAQを探す（実験）</a></p>
 </article>`);
 
 if (contacts.length) {
@@ -837,7 +767,6 @@ const pack = {
   checkedAt: collection?.checkedAt ?? snapshot.date,
   home: snapshotAsset("index.html", "static/offline-home", "html"),
   detail: snapshotAsset(offlineDetail, "static/offline-detail", "html"),
-  chat: snapshotAsset(chatPath, "static/offline-chat", "html"),
   index: indexUrl,
   related: relatedUrl,
   contacts: snapshotAsset(contactsData, "data/offline-contacts", "json", '{"entries":[]}'),
@@ -850,8 +779,8 @@ const pack = {
     },
   }),
   assets: [
-    searchScriptUrl, webmcpScriptUrl, aiAnswerScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
-    chatMenuUrl, localAiScriptUrl, chatEntryScriptUrl, chatScriptUrl, qaScriptUrl, voiceScriptUrl, readingScriptUrl,
+    searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
+    chatMenuUrl, localAiScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };
@@ -869,6 +798,8 @@ const sswPledgeTarget = sswPledgeIds.find((id) => ids.has(id));
 const sswPledgeAlias = sswPledgeIds.find((id) => !ids.has(id));
 write(join(dist, "_redirects"), [
   "/ /index.html 200",
+  "/chat.html / 301",
+  "/chat / 301",
   "/sources/index.html /data.html#sources 301",
   "/sources/faq.html /data.html#sources 301",
   ...(sswPledgeTarget && sswPledgeAlias ? [`/${sswPledgeAlias}.html /${sswPledgeTarget}.html 301`] : []),
@@ -887,7 +818,7 @@ const headers = join(dist, "_headers");
 const baseHeaders = readFileSync(headers, "utf8").replace(
   "Cache-Control: public, max-age=31536000, immutable",
   "Cache-Control: public, max-age=300",
-) + "\n/sw.js\n  Cache-Control: no-cache\n/offline.json\n  Cache-Control: no-cache\n/static/offline-home-*\n  X-Robots-Tag: noindex\n/static/offline-chat-*\n  X-Robots-Tag: noindex\n";
+) + "\n/sw.js\n  Cache-Control: no-cache\n/offline.json\n  Cache-Control: no-cache\n/static/offline-home-*\n  X-Robots-Tag: noindex\n";
 const policy = baseHeaders.match(/^  Permissions-Policy: (.+)$/m)?.[1];
 if (!policy?.includes("microphone=()")) throw new Error("Missing default microphone policy");
 const speechPolicy = policy.replace("microphone=()", "microphone=(self)") + ", on-device-speech-recognition=(self)";
@@ -895,6 +826,6 @@ const speechPolicy = policy.replace("microphone=()", "microphone=(self)") + ", o
 write(headers, baseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
   ["/:page", "/:directory/*"].map((path) =>
     `\n${path}\n  Permissions-Policy: ${policy}\n`).join("") +
-  ["/", "/index.html", `/${chatPath}`, `/${qaPath}`].map((path) =>
+  ["/", "/index.html"].map((path) =>
     `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join(""));
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);

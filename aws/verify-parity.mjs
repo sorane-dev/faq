@@ -110,7 +110,7 @@ function verifyPackagedBundleStandalone(bundleDir) {
     const home = await handler(v1Event("GET", "/"));
     assert.equal(home.statusCode, 200);
     assert.equal(home.isBase64Encoded, false);
-    assert.match(home.body, /暮らしの手続き/);
+    assert.match(home.body, /暮らしの手続きを、チャットで探す。/);
     assert.match(home.headers["permissions-policy"], /microphone=\\(self\\)/);
     assert.match(home.headers["permissions-policy"], /on-device-speech-recognition=\\(self\\)/);
     assert.doesNotMatch(home.headers["permissions-policy"], /microphone=\\(\\)/);
@@ -120,16 +120,11 @@ function verifyPackagedBundleStandalone(bundleDir) {
     assert.match(faqPage.headers["permissions-policy"], /microphone=\\(\\)/);
 
     const qaPage = await handler(v1Event("GET", "/labs/qa.html"));
-    assert.equal(qaPage.statusCode, 200);
-    assert.match(qaPage.headers["permissions-policy"], /microphone=\\(self\\)/);
-    assert.doesNotMatch(qaPage.headers["permissions-policy"], /microphone=\\(\\)/);
+    assert.equal(qaPage.statusCode, 404);
 
     const chatPage = await handler(v1Event("GET", "/chat.html"));
-    assert.equal(chatPage.statusCode, 200);
-    assert.match(chatPage.body, /くらしの行政FAQ チャット/);
-    assert.match(chatPage.headers["permissions-policy"], /microphone=\\(self\\)/);
-    assert.match(chatPage.headers["permissions-policy"], /on-device-speech-recognition=\\(self\\)/);
-    assert.doesNotMatch(chatPage.headers["permissions-policy"], /microphone=\\(\\)/);
+    assert.equal(chatPage.statusCode, 301);
+    assert.equal(chatPage.headers.location, "/");
 
     const favicon = await handler(v1Event("GET", "/favicon.ico"));
     assert.equal(favicon.statusCode, 200);
@@ -341,7 +336,7 @@ async function main() {
     });
     assert.equal(oversizedRes.status, 413);
 
-    for (const checkPath of ["/", "/index.html", "/chat.html", "/labs/qa.html", "/a-b-26.html"]) {
+    for (const checkPath of ["/", "/index.html", "/a-b-26.html"]) {
       const res = await fetch(`${origin}${checkPath}`);
       assert.equal(res.status, 200, `Expected 200 for ${checkPath}`);
       const policy = res.headers.get("permissions-policy") ?? "";

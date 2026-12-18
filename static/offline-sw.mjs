@@ -11,7 +11,6 @@ async function prepare() {
   const files = [
     pack.home,
     pack.detail,
-    ...(pack.chat ? [pack.chat] : []),
     pack.index,
     pack.related,
     pack.contacts,
@@ -63,11 +62,9 @@ async function navigation(request, pathname) {
   }
   const pack = await savedSet();
   if (pack) {
-    const file = pathname === "/" || pathname === "/index.html"
+    const file = pathname === "/" || pathname === "/index.html" || pathname === "/chat.html" || pathname === "/chat"
       ? pack.home
-      : (pathname === "/chat.html" || pathname === "/chat") && pack.chat
-        ? pack.chat
-        : pack.detail;
+      : pack.detail;
     const response = await savedAsset(pack, file);
     if (response) return response;
   }

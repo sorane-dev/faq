@@ -8,8 +8,6 @@ const FAQ_DIR = path.resolve(HERE, "..");
 const DEFAULT_DIST_DIR = path.resolve(FAQ_DIR, "dist");
 const DEFAULT_OUT_DIR = path.resolve(HERE, "build");
 const ZIP_UNPACKED_LIMIT_BYTES = 200 * 1024 * 1024;
-const WEBMCP_SPECIFIER = "@sorane/search/assets/webmcp.mjs";
-const AI_ANSWER_SPECIFIER = "@sorane/search/assets/ai-answer.mjs";
 
 const FAQ_RUNTIME_FILES = [
   "aws/handler.mjs",
@@ -19,6 +17,7 @@ const FAQ_RUNTIME_FILES = [
   "bedrock.mjs",
   "question-relevance/policy.mjs",
   "contact-routing/rank.mjs",
+  "static/search.mjs",
   "static/related-search.mjs",
   "static/offline-data.mjs",
 ];
@@ -92,30 +91,6 @@ export function packageAwsLambda({
   for (const relPath of FAQ_RUNTIME_FILES) {
     copyFileEnsuringDir(path.join(FAQ_DIR, relPath), path.join(resolvedOut, relPath));
   }
-
-  copyFileEnsuringDir(
-    fileURLToPath(import.meta.resolve(WEBMCP_SPECIFIER)),
-    path.join(resolvedOut, "static/webmcp.mjs"),
-  );
-  copyFileEnsuringDir(
-    fileURLToPath(import.meta.resolve(AI_ANSWER_SPECIFIER)),
-    path.join(resolvedOut, "static/ai-answer.mjs"),
-  );
-
-  const searchSrcPath = path.join(FAQ_DIR, "static/search.mjs");
-  const searchDestPath = path.join(resolvedOut, "static/search.mjs");
-  if (!fs.existsSync(searchSrcPath)) {
-    throw new Error(`Required runtime file not found: ${searchSrcPath}`);
-  }
-  const searchCode = fs.readFileSync(searchSrcPath, "utf8");
-  const rewrittenSearchCode = searchCode
-    .replaceAll(WEBMCP_SPECIFIER, "./webmcp.mjs")
-    .replaceAll(AI_ANSWER_SPECIFIER, "./ai-answer.mjs");
-  if (rewrittenSearchCode.includes("../../packages/") || rewrittenSearchCode.includes("@sorane/")) {
-    throw new Error("Rewritten static/search.mjs still references workspace or package imports");
-  }
-  fs.mkdirSync(path.dirname(searchDestPath), { recursive: true });
-  fs.writeFileSync(searchDestPath, rewrittenSearchCode, "utf8");
 
   const outDistDir = path.join(resolvedOut, "dist");
   fs.cpSync(resolvedDist, outDistDir, { recursive: true });

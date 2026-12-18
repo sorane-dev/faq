@@ -1,17 +1,28 @@
-import { normalize, prepareIndex, prioritizeOtherKind, searchWithRelated } from "./search.mjs";
-import { prepareFaqs, retrieveFaqs } from "./qa.mjs";
+import { registerContentTools, registerSearchTool } from "@sorane/search/assets/webmcp.mjs";
 import {
-  ENTRY_VIEW_STORAGE_KEY,
+  hasLocalSearchAlias,
+  normalize,
+  prepareFaqs,
+  prepareIndex,
+  prioritizeOtherKind,
+  retrieveFaqs,
+  searchWithRelated,
+} from "./search.mjs";
+import {
   combineChatRetrieval,
   createLocalAiProvider,
+  dedupeRecords,
+  hasContactIntent,
   mergeCandidateLists,
   resolveChatMode,
   safeHref,
+  selectRelevantContacts,
 } from "./local-ai.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
 const kinds = { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" };
 const modeStorageKey = "faq-chat-ai-mode-v2";
+const offlineDateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -92,7 +103,7 @@ function saveMode(mode) {
 function mountChat(root) {
   const form = root.querySelector("#chat-form");
   const input = root.querySelector("#chat-input");
-  const submitBtn = form?.querySelector('button[type="submit"]');
+  const submitBtn = form?.querySelector(".chat-submit-btn") ?? form?.querySelector('button[type="submit"]');
   const logEl = root.querySelector("#chat-log");
   const resetBtn = root.querySelector("#chat-reset");
   const settingsToggle = root.querySelector("#chat-settings-toggle");
@@ -108,13 +119,20 @@ function mountChat(root) {
   const provider = createLocalAiProvider({ lang: "ja" });
   let currentMode = loadSavedMode();
   let lastAiState = "unavailable";
-  let contactMode = false;
   let activeController = null;
   let requestSeq = 0;
   let menuPromise;
   let dataPromise;
   let offlineCache;
   let recentUserQuestions = [];
+
+  function syncSubmitButton() {
+    const hasText = Boolean(input.value.trim());
+    if (submitBtn) {
+      submitBtn.hidden = !hasText;
+      submitBtn.disabled = !hasText;
+    }
+  }
 
   function setSettingsOpen(open) {
     if (!settingsEl || !settingsToggle) return;
@@ -157,13 +175,9 @@ function mountChat(root) {
     }
   }
 
-  function setContactMode(enabled) {
-    contactMode = Boolean(enabled);
-    input.placeholder = contactMode
-      ? "例：法務省の代表電話、年金の相談窓口"
-      : "例：引っ越すと児童手当はどうなりますか？";
-  }
-
+  input.addEventListener("input", syncSubmitButton);
+  input.addEventListener("change", syncSubmitButton);
+  input.addEventListener("voiceinput", syncSubmitButton);
   input.addEventListener("focus", () => {
     if (lastAiState === "available") provider.warmUp?.(currentMode).catch(() => {});
   });
@@ -217,10 +231,12 @@ function mountChat(root) {
       const saved = await savedSet().catch(() => null);
       let records;
       let relatedLoader;
+      let savedAt = null;
       if (saved) {
         if (offlineCache?.name !== saved.cacheName) offlineCache = { name: saved.cacheName };
         records = await readSaved(saved, "index").catch(() => null);
         if (records) {
+          savedAt = saved.checkedAt ?? null;
           relatedLoader = () => (offlineCache.related ??= readSaved(saved, "related").catch(() => null));
         }
       }
@@ -234,7 +250,7 @@ function mountChat(root) {
       const all = prepareIndex(records);
       const faqs = prepareFaqs(records);
       const byId = new Map(all.map((record) => [String(record.id).toLowerCase(), record]));
-      return { all, faqs, byId, loadRelated: relatedLoader };
+      return { all, faqs, byId, loadRelated: relatedLoader, savedAt };
     })().catch((error) => {
       dataPromise = undefined;
       throw error;
@@ -414,34 +430,39 @@ function mountChat(root) {
     container.append(footer);
   }
 
+  function renderRelatedContacts(container, contacts, { heading = "関連する相談窓口" } = {}) {
+    if (!Array.isArray(contacts) || !contacts.length) return null;
+    const wrap = el("div", "chat-contacts-wrap");
+    renderCandidateList(wrap, contacts, { heading });
+    container.append(wrap);
+    return wrap;
+  }
+
+  async function resolveLinkedContact(record) {
+    if (!record?.relatedContactId) return null;
+    const data = await loadRecords().catch(() => null);
+    return data?.byId?.get(String(record.relatedContactId).toLowerCase()) ?? null;
+  }
+
   function showFaqDetailBubble(record) {
     appendUserBubble(record.question);
     const { bubble } = appendBotBubble();
     renderFaqQuoteCard(bubble, record);
-    renderChoiceButtons(bubble, [
+    const actions = el("div");
+    renderChoiceButtons(actions, [
       { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-      { label: "相談窓口を探す", onClick: () => startContactPrompt() },
     ], { layout: "inline" });
+    bubble.append(actions);
+    if (record.relatedContactId) {
+      resolveLinkedContact(record).then((linked) => {
+        if (!linked || !bubble.isConnected) return;
+        const wrap = el("div", "chat-contacts-wrap");
+        renderCandidateList(wrap, [linked], { heading: "関連する相談窓口" });
+        bubble.insertBefore(wrap, actions);
+        scrollToLatest(bubble, { onlyIfNearBottom: true });
+      }).catch(() => {});
+    }
     scrollToLatest(bubble);
-  }
-
-  function startContactPrompt() {
-    appendUserBubble("相談窓口を探す");
-    setContactMode(true);
-    const { bubble } = appendBotBubble();
-    bubble.append(el("p", "chat-text", "どのような件の相談窓口・電話番号をお探しですか？下の入力欄に入力して送信してください。"));
-    renderChoiceButtons(bubble, [
-      {
-        label: "通常のFAQ質問に戻る",
-        onClick: () => {
-          setContactMode(false);
-          const { bubble: b } = appendBotBubble();
-          b.append(el("p", "chat-text", "通常のFAQ・窓口検索に戻りました。質問を入力してください。"));
-        },
-      },
-      { label: "窓口一覧ページを見る", href: "/#contacts" },
-    ], { layout: "inline" });
-    input.focus();
   }
 
   async function renderAllTopics() {
@@ -503,6 +524,10 @@ function mountChat(root) {
       }
       status.remove();
       renderFaqQuoteCard(bubble, record);
+      if (record.relatedContactId) {
+        const linked = byId.get(String(record.relatedContactId).toLowerCase());
+        if (linked) renderRelatedContacts(bubble, [linked]);
+      }
       renderChoiceButtons(bubble, [
         ...(topic ? [{ label: `「${topic.label}」の質問に戻る`, onClick: () => handleTopicSelect(topic) }] : []),
         { label: "分野一覧に戻る", onClick: () => renderWelcome() },
@@ -527,31 +552,28 @@ function mountChat(root) {
         onClick: () => handleTopicSelect(topic),
       }));
       renderChoiceButtons(bubble, topicItems, { layout: "grid" });
-      const subItems = [];
       if (menu.otherTopics?.length) {
-        subItems.push({ label: "すべての分野を見る", onClick: () => renderAllTopics() });
+        renderChoiceButtons(bubble, [
+          { label: "すべての分野を見る", onClick: () => renderAllTopics() },
+        ], { layout: "inline" });
       }
-      if (menu.totalContacts) {
-        subItems.push({ label: "相談窓口を探す", onClick: () => startContactPrompt() });
-      }
-      renderChoiceButtons(bubble, subItems, { layout: "inline" });
     } catch {
       bubble.append(el("p", "chat-text", "メニューを読み込めませんでした。下の入力欄から検索するか、分野一覧ページをご利用ください。"));
       renderChoiceButtons(bubble, [
         { label: "分野一覧を見る", href: "/#topics" },
-        { label: "相談窓口を見る", href: "/#contacts" },
+        { label: "窓口一覧を見る", href: "/#contacts" },
       ], { layout: "inline" });
     }
     scrollToLatest(bubble);
   }
 
-  async function searchOnline(text, { mode, signal } = {}) {
+  async function searchOnline(text, { kind, mode, signal } = {}) {
     if (!onlineToggle?.checked || !navigator.onLine) return null;
     const response = await fetch("/api/search", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: text, ...(mode ? { mode } : {}) }),
+      body: JSON.stringify({ query: text, ...(kind ? { kind } : {}), ...(mode ? { mode } : {}) }),
       signal: AbortSignal.any([AbortSignal.timeout(4000), ...(signal ? [signal] : [])]),
     });
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return null;
@@ -564,28 +586,35 @@ function mountChat(root) {
     };
   }
 
-  async function retrieveForQuery(queryText, { isContact, signal } = {}) {
-    if (isContact) {
-      const online = await searchOnline(queryText, { mode: "contact-routing", signal }).catch(() => null);
-      signal?.throwIfAborted();
-      if (online?.routing === "matched" && online.results.length) {
-        return { results: online.results, source: "semantic-contact" };
-      }
-      const { all, loadRelated } = await loadRecords();
-      signal?.throwIfAborted();
-      const localContacts = await searchWithRelated(all, queryText, "contact", loadRelated);
-      return { results: localContacts, source: "local" };
-    }
-
-    const [online, localResult] = await Promise.all([
-      searchOnline(queryText, { signal }).catch(() => null),
-      loadRecords().then(
-        (data) => ({ ok: true, data }),
-        (error) => ({ ok: false, error }),
-      ),
+  async function retrieveForQuery(queryText, { aiState, signal } = {}) {
+    const onlineEnabled = Boolean(onlineToggle?.checked && navigator.onLine);
+    const [online, saved] = await Promise.all([
+      onlineEnabled ? searchOnline(queryText, { signal }).catch(() => null) : Promise.resolve(null),
+      savedSet().catch(() => null),
     ]);
     signal?.throwIfAborted();
-    if (!localResult.ok && !online) throw localResult.error;
+
+    const shouldLoadLocal = Boolean(
+      saved
+      || aiState === "available"
+      || hasLocalSearchAlias(queryText)
+      || online?.results?.some((item) => item?.relatedContactId)
+      || !onlineEnabled
+      || !online
+      || !online.results.length,
+    );
+
+    let localResult = { ok: false, data: null, error: null };
+    if (shouldLoadLocal) {
+      localResult = await loadRecords().then(
+        (data) => ({ ok: true, data, error: null }),
+        (error) => ({ ok: false, data: null, error }),
+      );
+      signal?.throwIfAborted();
+    }
+    if (!localResult.ok && !online) {
+      throw localResult.error ?? new Error("Search unavailable");
+    }
 
     const localData = localResult.ok ? localResult.data : null;
     const localFaqs = localData ? retrieveFaqs(localData.faqs, queryText) : [];
@@ -595,7 +624,7 @@ function mountChat(root) {
       : [];
     signal?.throwIfAborted();
 
-    const combined = combineChatRetrieval({
+    let combined = combineChatRetrieval({
       queryText,
       online,
       localFaqs,
@@ -603,10 +632,33 @@ function mountChat(root) {
       normalize,
     });
     if (!online) prioritizeOtherKind(combined.results, 8);
-    return combined;
+
+    let contacts = selectRelevantContacts({
+      results: combined.results,
+      extraContacts: [...(online?.results ?? []), ...localRelated],
+      byId: localData?.byId,
+      limit: 3,
+    });
+
+    if (!contacts.length && onlineEnabled && (hasContactIntent(queryText) || !combined.results.length)) {
+      const routed = await searchOnline(queryText, { mode: "contact-routing", signal }).catch(() => null);
+      signal?.throwIfAborted();
+      if (routed?.routing === "matched" && routed.results.length) {
+        contacts = dedupeRecords(routed.results).slice(0, 3);
+        if (!combined.results.length) {
+          combined = { results: contacts, source: "semantic-contact", strictPool: [] };
+        }
+      }
+    }
+
+    return {
+      ...combined,
+      contacts,
+      savedAt: !online ? (localData?.savedAt ?? null) : null,
+    };
   }
 
-  async function handleQuestion(rawText, { modeOverride, contactOnly, reuseRetrieval } = {}) {
+  async function handleQuestion(rawText, { modeOverride, reuseRetrieval } = {}) {
     const text = String(rawText ?? "").trim();
     if (!text) return;
 
@@ -617,9 +669,6 @@ function mountChat(root) {
     const mySeq = ++requestSeq;
 
     const activeMode = resolveChatMode(modeOverride ?? currentMode);
-
-    const isContactQuery = Boolean(contactOnly ?? contactMode);
-    if (contactMode) setContactMode(false);
 
     appendUserBubble(
       reuseRetrieval
@@ -632,7 +681,7 @@ function mountChat(root) {
     const thinkingEl = el("span", "chat-thinking");
     thinkingEl.setAttribute("aria-hidden", "true");
     thinkingEl.append(el("span"), el("span"), el("span"));
-    const statusEl = el("p", "chat-status", isContactQuery ? "相談窓口を探しています…" : "FAQと窓口を探しています…");
+    const statusEl = el("p", "chat-status", "FAQと窓口を探しています…");
     const stopBtn = el("button", "secondary chat-stop-btn", "中断");
     stopBtn.type = "button";
     function stopThinking() {
@@ -661,26 +710,21 @@ function mountChat(root) {
 
     let activeSummaryEl = null;
     let activeCitationsWrap = null;
+    let activeContactsWrap = null;
     let activePendingPreview = null;
     let streamedText = "";
 
     try {
+      const aiState = await updateAiStatus();
+      signal.throwIfAborted();
       let retrieval = reuseRetrieval;
-      let aiState;
       if (!retrieval) {
-        [aiState, retrieval] = await Promise.all([
-          updateAiStatus(),
-          retrieveForQuery(text, { isContact: isContactQuery, signal }),
-        ]);
-        signal.throwIfAborted();
-      } else {
-        aiState = await updateAiStatus();
+        retrieval = await retrieveForQuery(text, { aiState, signal });
         signal.throwIfAborted();
       }
 
       if (
         !reuseRetrieval
-        && !isContactQuery
         && aiState === "available"
         && retrieval.results.length < 2
         && !(retrieval.strictPool?.length)
@@ -692,14 +736,16 @@ function mountChat(root) {
         if (keywords.length) {
           const extraAll = [];
           const extraStrict = [];
+          const extraContacts = [];
           const usedKeywords = [];
           for (const kw of keywords.slice(0, 2)) {
-            const extra = await retrieveForQuery(kw, { isContact: false, signal });
+            const extra = await retrieveForQuery(kw, { aiState, signal });
             signal.throwIfAborted();
             if (extra.results.length) {
               usedKeywords.push(kw);
               extraAll.push(...extra.results);
               extraStrict.push(...(extra.strictPool ?? []));
+              extraContacts.push(...(extra.contacts ?? []));
             }
           }
           if (extraAll.length) {
@@ -707,6 +753,7 @@ function mountChat(root) {
               ...retrieval,
               results: mergeCandidateLists(retrieval.results, extraAll, 8),
               strictPool: mergeCandidateLists(retrieval.strictPool, extraStrict, 4),
+              contacts: mergeCandidateLists(retrieval.contacts, extraContacts, 3),
               expandedKeywords: usedKeywords,
             };
           }
@@ -718,31 +765,16 @@ function mountChat(root) {
         return;
       }
 
-      const retrievalLabel = (retrieval.source === "semantic" || retrieval.source === "semantic-contact")
-        ? "セマンティック検索"
-        : retrieval.source === "online"
-          ? "オンライン検索"
-          : "端末内検索";
+      const retrievalLabel = retrieval.savedAt
+        ? `端末の保存データで検索（${offlineDateFormat.format(new Date(retrieval.savedAt))}確認分）`
+        : (retrieval.source === "semantic" || retrieval.source === "semantic-contact")
+          ? "セマンティック検索"
+          : retrieval.source === "online"
+            ? "オンライン検索"
+            : "端末内検索";
 
       if (retrieval.expandedKeywords?.length) {
         bodyEl.append(el("p", "chat-expanded", `補足検索語: ${retrieval.expandedKeywords.join(" / ")}`));
-      }
-
-      if (isContactQuery) {
-        stopThinking();
-        clearStopBtn();
-        if (retrieval.results.length) {
-          hideStatusRow();
-          renderCandidateList(bodyEl, retrieval.results.slice(0, 5), { onPick: showFaqDetailBubble });
-          renderReplyFooter(bodyEl, `相談窓口 · ${retrievalLabel}`);
-        } else {
-          statusEl.textContent = "該当する相談窓口が見つかりませんでした。窓口一覧ページもご確認ください。";
-        }
-        renderChoiceButtons(bodyEl, [
-          { label: "窓口一覧ページを見る", href: "/#contacts" },
-          { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-        ], { layout: "inline" });
-        return;
       }
 
       if (!retrieval.results.length) {
@@ -751,7 +783,7 @@ function mountChat(root) {
         statusEl.textContent = "該当する公式FAQや窓口が見つかりませんでした。短いキーワードや制度名でお試しください。";
         renderChoiceButtons(bodyEl, [
           { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-          { label: "相談窓口を探す", onClick: () => startContactPrompt() },
+          { label: "窓口一覧を見る", href: "/#contacts" },
         ], { layout: "inline" });
         return;
       }
@@ -762,9 +794,15 @@ function mountChat(root) {
         statusEl.textContent = aiState === "unavailable"
           ? "関連する公式FAQ・窓口を表示します。"
           : "関連する公式FAQ・窓口を表示します（端末内AIを準備すると要約も行えます）。";
-        renderCandidateList(bodyEl, retrieval.results.slice(0, 5), {
+        const topResults = retrieval.results.slice(0, 5);
+        renderCandidateList(bodyEl, topResults, {
           onPick: showFaqDetailBubble,
         });
+        const shownUrls = new Set(topResults.map((item) => item.url));
+        const extraContacts = (retrieval.contacts ?? []).filter((item) => !shownUrls.has(item.url)).slice(0, 2);
+        if (extraContacts.length) {
+          renderRelatedContacts(bodyEl, extraContacts);
+        }
         const inlineChoices = [];
         if (aiState === "downloadable" || aiState === "downloading") {
           inlineChoices.push({
@@ -782,9 +820,23 @@ function mountChat(root) {
         return;
       }
 
+      const contacts = retrieval.contacts ?? [];
+      if (contacts.length && retrieval.results.every((item) => item.kind === "contact" || item.kind === "directory")) {
+        hideStatusRow();
+        renderRelatedContacts(bodyEl, contacts, { heading: "該当する相談窓口" });
+        renderReplyFooter(bodyEl, `相談窓口 · ${retrievalLabel}`);
+        return;
+      }
+
       if (activeMode === "strict") {
         const strictPool = (retrieval.strictPool ?? []).slice(0, 4);
         if (!strictPool.length) {
+          if (contacts.length) {
+            hideStatusRow();
+            renderRelatedContacts(bodyEl, contacts, { heading: "該当する相談窓口" });
+            renderReplyFooter(bodyEl, `相談窓口 · ${retrievalLabel}`);
+            return;
+          }
           stopThinking();
           clearStopBtn();
           statusEl.textContent = "回答を直接裏付ける公式FAQを確認できませんでした。関連候補をご確認ください。";
@@ -843,6 +895,15 @@ function mountChat(root) {
 
         hideStatusRow();
         renderFaqQuoteCard(bodyEl, matched);
+        const linkedContact = await resolveLinkedContact(matched);
+        if (mySeq !== requestSeq) return;
+        const matchedContacts = dedupeRecords([
+          ...(linkedContact ? [linkedContact] : []),
+          ...contacts,
+        ]).slice(0, 2);
+        if (matchedContacts.length) {
+          renderRelatedContacts(bodyEl, matchedContacts);
+        }
         const others = retrieval.results.filter((item) => item !== matched && item.url !== matched.url).slice(0, 3);
         if (others.length) {
           const more = el("details", "chat-more");
@@ -866,6 +927,9 @@ function mountChat(root) {
         renderCitations(citationsWrap, summarySources);
         activeCitationsWrap = citationsWrap;
         bodyEl.append(summaryEl, citationsWrap);
+        if (contacts.length) {
+          activeContactsWrap = renderRelatedContacts(bodyEl, contacts.slice(0, 2));
+        }
         scrollToLatest(bubble);
 
         let firstTokenSeen = false;
@@ -904,7 +968,9 @@ function mountChat(root) {
           clearStopBtn();
           summaryEl.remove();
           citationsWrap.remove();
+          activeContactsWrap?.remove();
           activeCitationsWrap = null;
+          activeContactsWrap = null;
           statusEl.textContent = "要約を生成できませんでした。下の候補をご確認ください。";
           renderCandidateList(bodyEl, retrieval.results.slice(0, 5), { onPick: showFaqDetailBubble });
           renderChoiceButtons(bodyEl, [
@@ -918,6 +984,7 @@ function mountChat(root) {
           hideStatusRow();
           summaryEl.textContent = summaryText;
           activeCitationsWrap = null;
+          activeContactsWrap = null;
           renderReplyFooter(bodyEl, `要約 · ${retrievalLabel}`, {
             label: "原文で確認",
             onClick: () => handleQuestion(text, { modeOverride: "strict", reuseRetrieval: retrieval }),
@@ -941,6 +1008,7 @@ function mountChat(root) {
           if (!streamedText) {
             activeSummaryEl?.remove();
             activeCitationsWrap?.remove();
+            activeContactsWrap?.remove();
           }
           statusEl.textContent = streamedText
             ? "回答の生成を中断しました（途中まで表示しています）。"
@@ -952,6 +1020,7 @@ function mountChat(root) {
         if (!streamedText) {
           activeSummaryEl?.remove();
           activeCitationsWrap?.remove();
+          activeContactsWrap?.remove();
         }
         statusEl.textContent = streamedText
           ? "回答の生成を中断しました（途中まで表示しています）。"
@@ -960,6 +1029,7 @@ function mountChat(root) {
       }
       activeSummaryEl?.remove();
       activeCitationsWrap?.remove();
+      activeContactsWrap?.remove();
       statusEl.textContent = "回答を完了できませんでした。時間をおくか、分野一覧からご確認ください。";
       renderChoiceButtons(bodyEl, [{ label: "分野一覧に戻る", onClick: () => renderWelcome() }], { layout: "inline" });
     } finally {
@@ -974,6 +1044,7 @@ function mountChat(root) {
     const text = input.value.trim();
     if (!text) return;
     input.value = "";
+    syncSubmitButton();
     handleQuestion(text);
   });
 
@@ -982,10 +1053,67 @@ function mountChat(root) {
     activeController = null;
     requestSeq += 1;
     recentUserQuestions = [];
-    setContactMode(false);
     logEl.replaceChildren();
     renderWelcome();
     input.focus();
+  });
+
+  registerContentTools(form, {
+    tokenizeQuery: (query) => normalize(query).split(/\s+/).filter(Boolean),
+    normalizeText: normalize,
+  });
+  registerSearchTool({
+    description: "Search Japanese government FAQs, contact offices and official guides. Returns results with source URLs and excerpts, plus published contact channels and hours when available. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. An official-referral answerStatus directs you to answerReferralUrl for the authoritative guidance. Verify that related matches cover the question before using them to answer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 120 },
+        kind: { type: "string", enum: ["faq", "contact", "source"], description: "Optional filter. Contact includes official directory links." },
+        limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    async execute(inputArgs, { signal } = {}) {
+      if (!inputArgs || typeof inputArgs !== "object" || Array.isArray(inputArgs) ||
+          Object.keys(inputArgs).some((key) => !["query", "kind", "limit"].includes(key))) {
+        throw new TypeError("Expected query, optional kind and limit");
+      }
+      const { query: text, kind, limit = 8 } = inputArgs;
+      if (typeof text !== "string" || !text.trim() || text.length > 120 ||
+          (kind !== undefined && !["faq", "contact", "source"].includes(kind)) ||
+          !Number.isInteger(limit) || limit < 1 || limit > 20) {
+        throw new TypeError("Invalid FAQ search input");
+      }
+      signal?.throwIfAborted();
+      const online = await searchOnline(text.trim(), { kind, signal }).catch(() => null);
+      signal?.throwIfAborted();
+      let matches;
+      if (online) {
+        matches = [...online.results];
+      } else {
+        const { all, loadRelated } = await loadRecords();
+        signal?.throwIfAborted();
+        matches = await searchWithRelated(all, text.trim(), kind, loadRelated);
+      }
+      if (!kind) prioritizeOtherKind(matches, 12);
+      return {
+        count: matches.length,
+        results: matches.slice(0, limit).map((result) => ({
+          kind: result.kind,
+          title: result.question,
+          detail: result.detail,
+          text: result.answer.slice(0, 1800),
+          url: new URL(result.url, document.baseURI).href,
+          ...(result.contact ? { contact: result.contact } : {}),
+          ...(result.related ? { match: "related" } : {}),
+          ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
+          ...(result.sourceRole ? { sourceRole: result.sourceRole, sourcePublisher: result.sourcePublisher } : {}),
+          ...(result.agency ? { agency: result.agency, agencyUrl: result.agencyUrl } : {}),
+          ...(result.answerStatus ? { answerStatus: result.answerStatus, answerReferralUrl: result.answerReferralUrl } : {}),
+        })),
+      };
+    },
   });
 
   function loadHashQuery() {
@@ -1000,20 +1128,10 @@ function mountChat(root) {
     }
   }
 
-  function clearSearchPreference() {
-    try {
-      sessionStorage.removeItem(ENTRY_VIEW_STORAGE_KEY);
-    } catch {
-      // Ignore storage restrictions.
-    }
-  }
-
   window.addEventListener("hashchange", loadHashQuery);
-  window.addEventListener("pageshow", clearSearchPreference);
   window.addEventListener("pagehide", () => provider.dispose?.());
-  clearSearchPreference();
   form.hidden = false;
-  if (submitBtn) submitBtn.disabled = false;
+  syncSubmitButton();
   updateAiStatus().catch(() => {});
   renderWelcome().then(loadHashQuery);
 }
