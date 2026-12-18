@@ -247,6 +247,7 @@ function mountChat(root) {
       } else {
         const button = el("button", "chat-choice", item.label);
         button.type = "button";
+        if (item.faqId) button.dataset.faqId = item.faqId;
         button.addEventListener("click", item.onClick);
         group.append(button);
       }
@@ -403,6 +404,7 @@ function mountChat(root) {
     );
     const items = samples.map((sample) => ({
       label: sample.question,
+      faqId: sample.id,
       onClick: () => handleSampleFaq(sample, topic),
     }));
     items.push({ label: `「${topic.label}」の全FAQを見る`, href: topic.url });
@@ -516,16 +518,25 @@ function mountChat(root) {
     signal?.throwIfAborted();
     const localFaqs = retrieveFaqs(faqs, queryText);
     const localRelated = await searchWithRelated(all, queryText, undefined, loadRelated);
-    const merged = mergeCandidateLists(online?.results, [...localFaqs, ...localRelated], 8);
+    const strictLocal = localFaqs.filter((record) => record.canAnswer);
+    const merged = mergeCandidateLists(
+      [...strictLocal, ...(online?.results ?? []), ...localFaqs, ...localRelated],
+      [],
+      8,
+    );
     if (!online) prioritizeOtherKind(merged, 8);
 
     const exactKey = normalize(queryText);
     const strictPool = mergeCandidateLists(
-      localFaqs.filter((record) => record.canAnswer),
+      strictLocal,
       (online?.results ?? []).filter((record) =>
         record.kind === "faq"
         && record.answer
-        && (normalize(record.id) === exactKey || normalize(record.question) === exactKey),
+        && (
+          (typeof record.id === "string" && normalize(record.id) === exactKey)
+          || (typeof record.question === "string" && normalize(record.question) === exactKey)
+          || (typeof record.url === "string" && record.url.toLowerCase() === `/${exactKey}.html`)
+        ),
       ),
       4,
     );

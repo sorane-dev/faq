@@ -665,9 +665,10 @@ async function checkChatView(origin, index) {
   await expect(page.locator("#chat-log .chat-msg--user").last()).toHaveText("子育て");
   const sampleChoice = page.locator("#chat-log .chat-msg--bot").last().locator("button.chat-choice").first();
   await expect(sampleChoice).toBeVisible();
+  const sampleId = await sampleChoice.getAttribute("data-faq-id");
   const sampleQuestion = (await sampleChoice.textContent()).trim();
   await sampleChoice.click();
-  const sampleEntry = index.find((item) => item.kind === "faq" && item.question === sampleQuestion);
+  const sampleEntry = index.find((item) => item.kind === "faq" && (sampleId ? item.id === sampleId : item.question === sampleQuestion));
   assert.ok(sampleEntry, "Clicked sample FAQ should exist in search index");
   await expect(page.locator("#chat-log blockquote.chat-quote").last()).toHaveText(sampleEntry.answer);
 
