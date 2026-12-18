@@ -17,8 +17,8 @@ import {
 test("resolveChatMode and normalizeAvailability handle valid and fallback values", () => {
   assert.equal(resolveChatMode("strict"), "strict");
   assert.equal(resolveChatMode("summary"), "summary");
-  assert.equal(resolveChatMode("unknown"), "strict");
-  assert.equal(resolveChatMode(undefined), "strict");
+  assert.equal(resolveChatMode("unknown"), "summary");
+  assert.equal(resolveChatMode(undefined), "summary");
 
   assert.equal(normalizeAvailability("available"), "available");
   assert.equal(normalizeAvailability("readily"), "available");
@@ -405,4 +405,138 @@ test("combineChatRetrieval merges strict local matches ahead of semantic results
   assert.equal(offlineLocal.source, "local");
   assert.deepEqual(offlineLocal.results.map(({ url }) => url), ["/a-b-26.html", "/a-b-27.html", "/a-b-1.html"]);
   assert.deepEqual(offlineLocal.strictPool.map(({ url }) => url), ["/a-b-26.html"]);
+});
+
+test("buildStrictSelectionPrompt trims passages to 450 chars and buildSummaryPrompt caps at 1800 chars by default", () => {
+  const longCandidate = {
+    question: "児童手当の手続",
+    detail: "子育て",
+    url: "/a-b-26.html",
+    answer: "あ".repeat(1200),
+  };
+  const strictPrompt = buildStrictSelectionPrompt("質問", [longCandidate]);
+  const parsedStrict = JSON.parse(strictPrompt.userPrompt);
+  assert.equal(parsedStrict.passages[0].text.length, 450);
+
+  const summaryPrompt = buildSummaryPrompt("質問", [
+    longCandidate,
+    { ...longCandidate, question: "別FAQ", url: "/a-b-27.html", answer: "い".repeat(1200) },
+  ]);
+  assert.ok(summaryPrompt.userPrompt.length <= 1800, `expected <= 1800 chars, got ${summaryPrompt.userPrompt.length}`);
+});
+
+test("createLocalAiProvider warms up once, clones base sessions, evicts on role change, and handles async streams", async () => {
+  let baseCreated = 0;
+  let cloneCount = 0;
+  let activeBases = 0;
+  let destroyedBases = 0;
+  let destroyedClones = 0;
+  const candidate = { id: "A-b-26", question: "転居したときの児童手当", answer: "15日以内に申請してください。" };
+
+  const languageModel = {
+    async availability() {
+      return "available";
+    },
+    async create() {
+      baseCreated += 1;
+      activeBases += 1;
+      const makeClone = () => ({
+        contextWindow: 6144,
+        async measureContextUsage() {
+          throw new Error("Should skip context measurement when prompt fits well under 50% of contextWindow");
+        },
+        destroy() {
+          destroyedClones += 1;
+        },
+        async prompt(input, promptOpts) {
+          if (promptOpts?.responseConstraint?.required?.[0] === "source") {
+            return JSON.stringify({ source: 1 });
+          }
+          return JSON.stringify({ keywords: [] });
+        },
+        promptStreaming() {
+          return Promise.resolve({
+            async *[Symbol.asyncIterator]() {
+              yield "転入先で";
+              yield "申請してください [1]。";
+            },
+          });
+        },
+      });
+      return {
+        async clone() {
+          cloneCount += 1;
+          return makeClone();
+        },
+        destroy() {
+          activeBases -= 1;
+          destroyedBases += 1;
+        },
+      };
+    },
+  };
+
+  const provider = createLocalAiProvider({ lang: "ja", bridge: undefined, languageModel });
+  assert.equal(await provider.warmUp("summary"), true);
+  assert.equal(await provider.warmUp("summary"), true);
+  assert.equal(baseCreated, 1);
+  assert.equal(activeBases, 1);
+
+  const chunks1 = [];
+  const res1 = await provider.summarizeAnswer("Q1", [candidate], { onChunk: (t) => chunks1.push(t) });
+  const res2 = await provider.summarizeAnswer("Q2", [candidate]);
+  assert.equal(baseCreated, 1);
+  assert.equal(cloneCount, 2);
+  assert.equal(destroyedClones, 2);
+  assert.deepEqual(chunks1, ["転入先で", "転入先で申請してください [1]。"]);
+  assert.equal(res1.text, "転入先で申請してください [1]。");
+  assert.equal(res2.text, "転入先で申請してください [1]。");
+
+  const strictRes = await provider.selectStrictAnswer("Q3", [candidate]);
+  assert.equal(strictRes.matched, candidate);
+  assert.equal(baseCreated, 2);
+  assert.equal(destroyedBases, 1);
+  assert.equal(activeBases, 1);
+  assert.equal(cloneCount, 3);
+  assert.equal(destroyedClones, 3);
+
+  provider.dispose();
+  assert.equal(destroyedBases, 2);
+  assert.equal(activeBases, 0);
+});
+
+test("summarizeAnswer measures context usage and shrinks prompt when contextWindow is small", async () => {
+  let measured = 0;
+  let streamedPromptLength = 0;
+  const largeCandidate = {
+    id: "A-b-26",
+    question: "転居したときの児童手当",
+    answer: "う".repeat(1200),
+  };
+
+  const languageModel = {
+    async availability() {
+      return "available";
+    },
+    async create() {
+      return {
+        contextWindow: 200,
+        async measureContextUsage() {
+          measured += 1;
+          return 400;
+        },
+        destroy() {},
+        async *promptStreaming(prompt) {
+          streamedPromptLength = prompt.length;
+          yield "短縮後応答 [1]。";
+        },
+      };
+    },
+  };
+
+  const provider = createLocalAiProvider({ lang: "ja", bridge: undefined, languageModel });
+  const result = await provider.summarizeAnswer("引っ越し後の児童手当について", [largeCandidate]);
+  assert.equal(measured, 1);
+  assert.ok(streamedPromptLength < 900, `expected shrunk prompt (< 900 chars), got ${streamedPromptLength}`);
+  assert.equal(result.text, "短縮後応答 [1]。");
 });

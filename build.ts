@@ -728,12 +728,12 @@ html(chatPath, "チャットで探す", `
     <fieldset class="chat-mode-switch">
       <legend>ローカルAIの回答方式</legend>
       <label class="chat-mode-option">
-        <input type="radio" name="chat-ai-mode" value="strict" checked>
-        <span>厳格（引用）</span>
+        <input type="radio" name="chat-ai-mode" value="summary" checked>
+        <span>要約（ストリーミング）</span>
       </label>
       <label class="chat-mode-option">
-        <input type="radio" name="chat-ai-mode" value="summary">
-        <span>要約（会話）</span>
+        <input type="radio" name="chat-ai-mode" value="strict">
+        <span>厳格（引用のみ）</span>
       </label>
     </fieldset>
     <label class="chat-online-option">
@@ -762,7 +762,7 @@ html(chatPath, "チャットで探す", `
   <details class="chat-about">
     <summary>このチャット画面とデータの出典について</summary>
     <p>この画面は総務省「国・地方共通相談チャットボット（Govbot）」の公開データおよび各府省庁等の公開FAQ（${entryCount}件・${topics.size}分野${contacts.length ? `・窓口${countFormat.format(contacts.length)}件` : ""}）を空音が整形して提供する非公式ビューです。</p>
-    <p>「厳格（引用）」モードでは端末内AIが該当する公式FAQ原文を選びます。「要約（会話）」モードでは検索結果をもとに端末内AIが要点をまとめます。手続きの前に必ず出典・公式ページをご確認ください。</p>
+    <p>「要約（ストリーミング）」モード（既定）では検索結果をもとに端末内AIが要点を逐次表示します。「厳格（引用のみ）」モードでは該当する公式FAQ原文を選びます。手続きの前に必ず出典・公式ページをご確認ください。</p>
   </details>
 </section>`, [
   '<link rel="manifest" href="/manifest.webmanifest">',

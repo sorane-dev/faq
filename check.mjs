@@ -723,8 +723,11 @@ async function checkChatView(origin, index) {
       create: async (options) => {
         if (!prepared && !navigator.userActivation.isActive) throw new Error("User activation needed");
         prepared = true;
-        return {
+        const makeSession = () => ({
           destroy() {},
+          async clone() {
+            return makeSession();
+          },
           async prompt(input, { responseConstraint } = {}) {
             if (responseConstraint?.required?.[0] === "source") {
               const parsed = JSON.parse(input);
@@ -740,11 +743,13 @@ async function checkChatView(origin, index) {
             yield "転入先の市区町村で";
             yield "15日以内に手続きが必要です [1]。";
           },
-        };
+        });
+        return makeSession();
       },
     };
   });
   await aiChat.goto(chatUrl, { waitUntil: "domcontentloaded" });
+  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="summary"]')).toBeChecked();
   await aiChat.getByRole("button", { name: "端末内AIを準備する" }).click();
   await expect(aiChat.locator("#chat-ai-status")).toContainText("端末内AIを利用できます");
 
@@ -752,13 +757,15 @@ async function checkChatView(origin, index) {
   await aiChat.locator("#chat-form").getByRole("button", { name: "送信" }).click();
   const expectedAnswer = index.find(({ id }) => id === "A-b-26").answer;
   await expect(aiChat.locator("#chat-log .chat-badges").last()).toContainText("セマンティック検索");
+  await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
+  await expect(aiChat.locator("#chat-log .chat-summary").last()).not.toHaveAttribute("data-streaming", "true");
+  await expect(aiChat.locator("#chat-log .chat-thinking")).toHaveCount(0);
+  await expect(aiChat.locator("#chat-log .chat-citations a[href='/a-b-26.html#answer']").last()).toBeVisible();
+
+  await aiChat.getByRole("button", { name: "厳格（引用）モードで見る" }).last().click();
+  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="strict"]')).toBeChecked();
   await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
   await expect(aiChat.locator("#chat-log .chat-card-links a[href='/a-b-26.html#answer']").last()).toBeVisible();
-
-  await aiChat.getByRole("button", { name: "要約（会話）モードで試す" }).last().click();
-  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="summary"]')).toBeChecked();
-  await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
-  await expect(aiChat.locator("#chat-log .chat-citations a[href='/a-b-26.html#answer']").last()).toBeVisible();
 
   const apiPosts = [];
   aiChat.on("request", (request) => {
@@ -769,7 +776,7 @@ async function checkChatView(origin, index) {
   await aiChat.locator("#chat-online-toggle").uncheck();
   await aiChat.locator("#chat-input").fill("A-b-26");
   await aiChat.locator("#chat-form").getByRole("button", { name: "送信" }).click();
-  await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
+  await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
   await expect(aiChat.locator("#chat-log .chat-badges").last()).toContainText("端末内検索");
   assert.deepEqual(apiPosts, []);
 
