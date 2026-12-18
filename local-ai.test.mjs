@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildStrictSelectionPrompt,
   buildSummaryPrompt,
+  combineChatRetrieval,
   createLocalAiProvider,
   dedupeRecords,
   mergeCandidateLists,
@@ -304,4 +305,104 @@ test("createLocalAiProvider falls back to session.prompt and cleans up on errors
   assert.equal(await noneProvider.availability(), "unavailable");
   assert.deepEqual(await noneProvider.selectStrictAnswer("Q", [candidate]), { matched: null, sourceIndex: 0 });
   assert.deepEqual(await noneProvider.summarizeAnswer("Q", [candidate]), { text: "", sources: [] });
+});
+
+test("dedupeRecords deduplicates by canonical URL and retains earlier full-text record", () => {
+  const fullLocal = {
+    id: "A-b-26",
+    kind: "faq",
+    question: "児童手当を受け取っている人が他の市区町村へ転出する時は、手続が必要でしょうか。",
+    answer: "A".repeat(2200),
+    url: "/a-b-26.html",
+    sourceRole: "distribution",
+  };
+  const truncatedOnline = {
+    kind: "faq",
+    question: "児童手当を受け取っている人が他の市区町村へ転出する時は、手続が必要でしょうか。",
+    answer: "A".repeat(1800),
+    url: "/A-B-26.html#answer",
+    sourceRole: "distribution",
+    related: true,
+  };
+
+  const deduped = dedupeRecords([fullLocal, truncatedOnline]);
+  assert.equal(deduped.length, 1);
+  assert.equal(deduped[0].answer.length, 2200);
+  assert.equal(deduped[0].id, "A-b-26");
+});
+
+test("combineChatRetrieval merges strict local matches ahead of semantic results and handles fallbacks", () => {
+  const normalize = (value) => String(value ?? "").normalize("NFKC").toLowerCase().trim();
+  const ab26 = {
+    id: "A-b-26",
+    kind: "faq",
+    question: "転出時の児童手当の手続",
+    answer: "15日以内に転入先の市区町村で申請が必要です。",
+    url: "/a-b-26.html",
+    canAnswer: true,
+  };
+  const ab27 = {
+    kind: "faq",
+    question: "単身赴任時の児童手当",
+    answer: "単身赴任等の場合の案内です。",
+    url: "/a-b-27.html",
+    related: true,
+  };
+  const ab1 = {
+    kind: "faq",
+    question: "児童手当の制度",
+    answer: "児童手当制度の概要です。",
+    url: "/a-b-1.html",
+    related: true,
+  };
+
+  const semanticWithLocal = combineChatRetrieval({
+    queryText: "引っ越すけど子ども手当はどうなる？",
+    online: { retrieval: "semantic", results: [ab27, ab1] },
+    localFaqs: [ab26],
+    normalize,
+  });
+  assert.equal(semanticWithLocal.source, "semantic");
+  assert.deepEqual(semanticWithLocal.results.map(({ url }) => url), ["/a-b-26.html", "/a-b-27.html", "/a-b-1.html"]);
+  assert.deepEqual(semanticWithLocal.strictPool.map(({ url }) => url), ["/a-b-26.html", "/a-b-27.html", "/a-b-1.html"]);
+
+  const semanticOnly = combineChatRetrieval({
+    queryText: "引っ越すけど子ども手当はどうなる？",
+    online: { retrieval: "semantic", results: [ab27, ab1] },
+    localFaqs: [{ ...ab26, id: "A-b-99", url: "/a-b-99.html", canAnswer: false }],
+    normalize,
+  });
+  assert.equal(semanticOnly.source, "semantic");
+  assert.equal(semanticOnly.results[0].url, "/a-b-27.html");
+  assert.equal(semanticOnly.strictPool[0].url, "/a-b-27.html");
+
+  const nonSemanticOnline = combineChatRetrieval({
+    queryText: "A-b-26",
+    online: { retrieval: "online", results: [{ ...ab26, id: undefined, canAnswer: undefined }, ab27] },
+    localFaqs: [],
+    normalize,
+  });
+  assert.equal(nonSemanticOnline.source, "online");
+  assert.deepEqual(nonSemanticOnline.strictPool.map(({ url }) => url), ["/a-b-26.html"]);
+
+  const nonSemanticPriority = combineChatRetrieval({
+    queryText: "子ども手当 引っ越し",
+    online: { retrieval: "online", results: [ab27] },
+    localFaqs: [ab26],
+    normalize,
+  });
+  assert.equal(nonSemanticPriority.source, "online");
+  assert.equal(nonSemanticPriority.results[0].url, "/a-b-26.html");
+  assert.deepEqual(nonSemanticPriority.strictPool.map(({ url }) => url), ["/a-b-26.html"]);
+
+  const offlineLocal = combineChatRetrieval({
+    queryText: "引っ越し",
+    online: null,
+    localFaqs: [ab26, { ...ab27, canAnswer: false }],
+    localRelated: [ab1],
+    normalize,
+  });
+  assert.equal(offlineLocal.source, "local");
+  assert.deepEqual(offlineLocal.results.map(({ url }) => url), ["/a-b-26.html", "/a-b-27.html", "/a-b-1.html"]);
+  assert.deepEqual(offlineLocal.strictPool.map(({ url }) => url), ["/a-b-26.html"]);
 });
