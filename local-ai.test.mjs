@@ -415,7 +415,7 @@ test("combineChatRetrieval merges strict local matches ahead of semantic results
   assert.deepEqual(offlineLocal.strictPool.map(({ url }) => url), ["/a-b-26.html"]);
 });
 
-test("buildStrictSelectionPrompt trims passages to 450 chars and buildSummaryPrompt caps at 1800 chars by default", () => {
+test("buildStrictSelectionPrompt trims passages to 450 chars and buildSummaryPrompt caps at 950 chars by default", () => {
   const longCandidate = {
     question: "児童手当の手続",
     detail: "子育て",
@@ -428,9 +428,16 @@ test("buildStrictSelectionPrompt trims passages to 450 chars and buildSummaryPro
 
   const summaryPrompt = buildSummaryPrompt("質問", [
     longCandidate,
-    { ...longCandidate, question: "別FAQ", url: "/a-b-27.html", answer: "い".repeat(1200) },
+    { ...longCandidate, question: "別FAQ2", url: "/a-b-27.html", answer: "い".repeat(1200) },
+    { ...longCandidate, question: "別FAQ3", url: "/a-b-28.html", answer: "う".repeat(1200) },
+    { ...longCandidate, question: "別FAQ4", url: "/a-b-29.html", answer: "え".repeat(1200) },
   ]);
-  assert.ok(summaryPrompt.userPrompt.length <= 1800, `expected <= 1800 chars, got ${summaryPrompt.userPrompt.length}`);
+  assert.ok(summaryPrompt.userPrompt.length <= 950, `expected <= 950 chars, got ${summaryPrompt.userPrompt.length}`);
+  assert.ok(summaryPrompt.userPrompt.includes("[1] "));
+  assert.ok(summaryPrompt.userPrompt.includes("[2] "));
+  assert.ok(summaryPrompt.userPrompt.includes("[3] "));
+  assert.ok(!summaryPrompt.userPrompt.includes("[4] "));
+  assert.ok(!summaryPrompt.userPrompt.includes("URL:"));
 });
 
 test("createLocalAiProvider warms up once, clones base sessions, evicts on role change, and handles async streams", async () => {
@@ -545,8 +552,93 @@ test("summarizeAnswer measures context usage and shrinks prompt when contextWind
   const provider = createLocalAiProvider({ lang: "ja", bridge: undefined, languageModel });
   const result = await provider.summarizeAnswer("引っ越し後の児童手当について", [largeCandidate]);
   assert.equal(measured, 1);
-  assert.ok(streamedPromptLength < 900, `expected shrunk prompt (< 900 chars), got ${streamedPromptLength}`);
+  assert.ok(streamedPromptLength < 600, `expected shrunk prompt (< 600 chars), got ${streamedPromptLength}`);
   assert.equal(result.text, "短縮後応答 [1]。");
+});
+
+test("summarizeAnswer consumes ReadableStream via getReader, deduplicates cumulative chunks, and cancels on abort", async () => {
+  const candidate = { id: "A-b-26", question: "転居したときの児童手当", answer: "15日以内に申請してください。" };
+  let destroyed = 0;
+  let canceled = 0;
+  let streamKind = "delta";
+  const encoder = (chunks, { holdAfter } = {}) => new ReadableStream({
+    async start(controller) {
+      for (let i = 0; i < chunks.length; i++) {
+        controller.enqueue(chunks[i]);
+        if (holdAfter === i) return;
+      }
+      controller.close();
+    },
+    cancel() {
+      canceled += 1;
+    },
+  });
+
+  const languageModel = {
+    async availability() {
+      return "available";
+    },
+    async create() {
+      return {
+        destroy() {
+          destroyed += 1;
+        },
+        promptStreaming() {
+          if (streamKind === "delta") {
+            return encoder(["転入先の市区町村で", "15日以内に申請が必要です [1]。"]);
+          }
+          if (streamKind === "cumulative") {
+            return encoder(["転入先の市区町村で", "転入先の市区町村で15日以内に", "転入先の市区町村で15日以内に申請が必要です [1]。"]);
+          }
+          return encoder(["最初のチャンク"], { holdAfter: 0 });
+        },
+      };
+    },
+  };
+
+  const provider = createLocalAiProvider({ lang: "ja", bridge: undefined, languageModel });
+  const deltaEvents = [];
+  const deltaResult = await provider.summarizeAnswer("引っ越し", [candidate], {
+    onChunk(full, delta) {
+      deltaEvents.push([full, delta]);
+    },
+  });
+  assert.deepEqual(deltaEvents, [
+    ["転入先の市区町村で", "転入先の市区町村で"],
+    ["転入先の市区町村で15日以内に申請が必要です [1]。", "15日以内に申請が必要です [1]。"],
+  ]);
+  assert.equal(deltaResult.text, "転入先の市区町村で15日以内に申請が必要です [1]。");
+
+  streamKind = "cumulative";
+  const cumEvents = [];
+  const cumResult = await provider.summarizeAnswer("引っ越し", [candidate], {
+    onChunk(full, delta) {
+      cumEvents.push([full, delta]);
+    },
+  });
+  assert.deepEqual(cumEvents, [
+    ["転入先の市区町村で", "転入先の市区町村で"],
+    ["転入先の市区町村で15日以内に", "15日以内に"],
+    ["転入先の市区町村で15日以内に申請が必要です [1]。", "申請が必要です [1]。"],
+  ]);
+  assert.equal(cumResult.text, "転入先の市区町村で15日以内に申請が必要です [1]。");
+
+  streamKind = "abort";
+  const abortController = new AbortController();
+  const abortEvents = [];
+  await assert.rejects(
+    provider.summarizeAnswer("引っ越し", [candidate], {
+      signal: abortController.signal,
+      onChunk(full, delta) {
+        abortEvents.push([full, delta]);
+        abortController.abort();
+      },
+    }),
+    (err) => err?.name === "AbortError",
+  );
+  assert.deepEqual(abortEvents, [["最初のチャンク", "最初のチャンク"]]);
+  assert.equal(canceled, 1);
+  assert.equal(destroyed, 3);
 });
 
 function createMemoryStorage(initial = {}) {

@@ -682,6 +682,7 @@ async function checkChatEntryRedirect(origin) {
   await available.locator(".site-nav").getByRole("link", { name: "チャットで探す" }).click();
   await expect(available).toHaveURL(chatUrl);
   await expect(available.getByRole("heading", { level: 1 })).toHaveText("くらしの行政FAQ チャット");
+  await expect(available.locator("#chat-form")).toBeVisible();
 
   await available.goto(origin, { waitUntil: "domcontentloaded" });
   await expect(available).toHaveURL(chatUrl);
@@ -853,6 +854,7 @@ async function checkChatView(origin, index) {
   await expect(aiChat.locator("#chat-log .chat-meta").last()).toContainText("セマンティック検索");
   await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
   await expect(aiChat.locator("#chat-log .chat-summary").last()).not.toHaveAttribute("data-streaming", "true");
+  await expect(aiChat.locator("#chat-log .chat-summary").last()).not.toHaveAttribute("aria-busy", "true");
   await expect(aiChat.locator("#chat-log .chat-thinking")).toHaveCount(0);
   await expect(aiChat.locator("#chat-log .chat-status-row").last()).toBeHidden();
   await expect(aiChat.locator("#chat-log .chat-citations a[href='/a-b-26.html#answer']").last()).toBeVisible();
@@ -868,6 +870,8 @@ async function checkChatView(origin, index) {
     }
   });
   await aiChat.getByRole("button", { name: "設定" }).click();
+  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="summary"]')).toBeChecked();
+  await aiChat.locator('.chat-app input[name="chat-ai-mode"][value="strict"]').check();
   await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="strict"]')).toBeChecked();
   await aiChat.locator("#chat-online-toggle").uncheck();
   await aiChat.getByRole("button", { name: "設定" }).click();
