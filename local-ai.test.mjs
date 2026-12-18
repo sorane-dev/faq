@@ -1,26 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ENTRY_VIEW_STORAGE_KEY,
   buildStrictSelectionPrompt,
   buildSummaryPrompt,
   combineChatRetrieval,
   createLocalAiProvider,
   dedupeRecords,
-  isLocalAiUsableState,
+  hasContactIntent,
   mergeCandidateLists,
   normalizeAvailability,
   parseExpandedKeywords,
   parseStrictSelection,
   resolveChatMode,
   safeHref,
-  shouldConsiderChatRedirect,
+  selectRelevantContacts,
 } from "./static/local-ai.mjs";
-import {
-  maybeRedirectToChat,
-  readStoredEntryView,
-  writeStoredEntryView,
-} from "./static/chat-entry.mjs";
 
 test("resolveChatMode and normalizeAvailability handle valid and fallback values", () => {
   assert.equal(resolveChatMode("strict"), "strict");
@@ -641,219 +635,62 @@ test("summarizeAnswer consumes ReadableStream via getReader, deduplicates cumula
   assert.equal(destroyed, 3);
 });
 
-function createMemoryStorage(initial = {}) {
-  const map = new Map(Object.entries(initial));
-  return {
-    getItem(key) {
-      return map.has(key) ? map.get(key) : null;
-    },
-    setItem(key, value) {
-      map.set(key, String(value));
-    },
-    removeItem(key) {
-      map.delete(key);
-    },
-  };
-}
-
-function createFakeDoc({ activeQuery = false, queryValue = "" } = {}) {
-  const attrs = new Map();
-  const queryInput = { value: queryValue };
-  const doc = {
-    activeElement: activeQuery ? queryInput : null,
-    documentElement: {
-      setAttribute(name, value) {
-        attrs.set(name, String(value));
-      },
-      removeAttribute(name) {
-        attrs.delete(name);
-      },
-      getAttribute(name) {
-        return attrs.get(name) ?? null;
-      },
-    },
-    querySelector(selector) {
-      return selector === "#query" ? queryInput : null;
-    },
-  };
-  return { doc, attrs, queryInput };
-}
-
-test("isLocalAiUsableState and shouldConsiderChatRedirect validate entry conditions", () => {
-  for (const usable of ["available", "readily", "downloadable", "after-download", "downloading"]) {
-    assert.equal(isLocalAiUsableState(usable), true, usable);
+test("hasContactIntent detects phone numbers and consultation wording", () => {
+  for (const query of ["03-3580-4111", "0335804111", "#8000", "188", "年金の相談窓口", "法務省の電話番号", "問い合わせ先を教えて", "受付時間"]) {
+    assert.equal(hasContactIntent(query), true, query);
   }
-  for (const unusable of ["unavailable", "no", undefined, null, "invalid"]) {
-    assert.equal(isLocalAiUsableState(unusable), false, String(unusable));
+  for (const query of ["", "児童手当 引っ越し", "高額療養費制度とは何ですか", "マイナンバーカード 更新"]) {
+    assert.equal(hasContactIntent(query), false, query);
   }
-
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/", search: "", hash: "" }), true);
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/index.html", search: "", hash: "" }), true);
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/index.html", search: "", hash: "#" }), true);
-
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/chat.html", search: "", hash: "" }), false);
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/", search: "?view=search", hash: "" }), false);
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/", search: "", hash: "#topics" }), false);
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/", search: "", hash: "#contacts" }), false);
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/", search: "", hash: "#q=test" }), false);
-  assert.equal(shouldConsiderChatRedirect({ pathname: "/", search: "", hash: "", storedPreference: "search" }), false);
 });
 
-test("maybeRedirectToChat redirects when local AI is usable and skips when unavailable or opted out", async () => {
-  for (const availabilityState of ["available", "downloadable"]) {
-    const replaced = [];
-    const { doc, attrs } = createFakeDoc();
-    const storage = createMemoryStorage();
-    const loc = {
-      pathname: "/",
-      search: "",
-      hash: "",
-      replace(url) {
-        replaced.push(url);
-      },
-    };
-    const redirected = await maybeRedirectToChat({
-      loc,
-      doc,
-      storage,
-      provider: { id: "web-prompt-api", availability: async () => availabilityState },
-      revealDelayMs: 50,
-      maxRedirectWaitMs: 500,
-    });
-    assert.equal(redirected, true);
-    assert.deepEqual(replaced, ["/chat.html"]);
-    assert.equal(attrs.get("data-chat-redirect"), "pending");
-  }
-
-  const optedOutLoc = {
-    pathname: "/",
-    search: "?view=search",
-    hash: "",
-    replace() {
-      throw new Error("Should not redirect on ?view=search");
-    },
+test("selectRelevantContacts ranks matched contacts, resolves relatedContactId, dedupes, and limits", () => {
+  const nenkinDial = {
+    id: "U-15",
+    kind: "contact",
+    url: "/contacts/u-15.html",
+    question: "ねんきんダイヤル",
+    answer: "年金に関するご相談",
   };
-  const optOutStorage = createMemoryStorage();
-  const { doc: optOutDoc, attrs: optOutAttrs } = createFakeDoc();
-  const optOutResult = await maybeRedirectToChat({
-    loc: optedOutLoc,
-    doc: optOutDoc,
-    storage: optOutStorage,
-    provider: { id: "web-prompt-api", availability: async () => "available" },
-  });
-  assert.equal(optOutResult, false);
-  assert.equal(readStoredEntryView(optOutStorage), "search");
-  assert.equal(optOutStorage.getItem(ENTRY_VIEW_STORAGE_KEY), "search");
-  assert.equal(optOutAttrs.has("data-chat-redirect"), false);
+  const houmu = {
+    id: "P-20",
+    kind: "contact",
+    url: "/contacts/p-20.html",
+    question: "法務省代表電話番号",
+    answer: "法務省全般のお問い合わせ",
+  };
+  const directory = {
+    id: "source-1",
+    kind: "directory",
+    url: "https://www.nenkin.go.jp/section/tel/index.html",
+    question: "全国の相談窓口一覧",
+    answer: "一覧ページ",
+  };
+  const faq = {
+    id: "D-e-03",
+    kind: "faq",
+    url: "/d-e-03.html",
+    question: "年金の相談先",
+    answer: "ねんきんダイヤルへご連絡ください。",
+    relatedContactId: "U-15",
+  };
+  const byId = new Map([["u-15", nenkinDial], ["p-20", houmu]]);
 
-  const storedStorage = createMemoryStorage();
-  writeStoredEntryView("search", storedStorage);
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "", replace() { throw new Error("unexpected"); } },
-    doc: createFakeDoc().doc,
-    storage: storedStorage,
-    provider: { id: "web-prompt-api", availability: async () => "available" },
-  }), false);
-
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "#topics", replace() { throw new Error("unexpected"); } },
-    doc: createFakeDoc().doc,
-    storage: createMemoryStorage(),
-    provider: { id: "web-prompt-api", availability: async () => "available" },
-  }), false);
-
-  const noneDoc = createFakeDoc();
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "", replace() { throw new Error("unexpected"); } },
-    doc: noneDoc.doc,
-    storage: createMemoryStorage(),
-    provider: createLocalAiProvider({ lang: "ja", bridge: undefined, languageModel: undefined }),
-  }), false);
-  assert.equal(noneDoc.attrs.has("data-chat-redirect"), false);
-
-  const unavailableDoc = createFakeDoc();
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "", replace() { throw new Error("unexpected"); } },
-    doc: unavailableDoc.doc,
-    storage: createMemoryStorage(),
-    provider: { id: "web-prompt-api", availability: async () => "unavailable" },
-  }), false);
-  assert.equal(unavailableDoc.attrs.has("data-chat-redirect"), false);
-});
-
-test("maybeRedirectToChat aborts on query interaction, timeout, or error, and supports native bridge", async () => {
-  const focusDoc = createFakeDoc({ activeQuery: false });
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "", replace() { throw new Error("unexpected"); } },
-    doc: focusDoc.doc,
-    storage: createMemoryStorage(),
-    provider: {
-      id: "web-prompt-api",
-      async availability() {
-        focusDoc.doc.activeElement = focusDoc.queryInput;
-        return "available";
-      },
-    },
-  }), false);
-  assert.equal(focusDoc.attrs.has("data-chat-redirect"), false);
-
-  const typedDoc = createFakeDoc({ queryValue: "" });
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "", replace() { throw new Error("unexpected"); } },
-    doc: typedDoc.doc,
-    storage: createMemoryStorage(),
-    provider: {
-      id: "web-prompt-api",
-      async availability() {
-        typedDoc.queryInput.value = "児童手当";
-        return "available";
-      },
-    },
-  }), false);
-  assert.equal(typedDoc.attrs.has("data-chat-redirect"), false);
-
-  const timeoutDoc = createFakeDoc();
-  let resolveSlow;
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "", replace() { throw new Error("unexpected"); } },
-    doc: timeoutDoc.doc,
-    storage: createMemoryStorage(),
-    provider: {
-      id: "web-prompt-api",
-      availability: () => new Promise((resolve) => { resolveSlow = resolve; }),
-    },
-    revealDelayMs: 5,
-    maxRedirectWaitMs: 15,
-  }), false);
-  assert.equal(timeoutDoc.attrs.has("data-chat-redirect"), false);
-  resolveSlow?.("unavailable");
-
-  const errorDoc = createFakeDoc();
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/", search: "", hash: "", replace() { throw new Error("unexpected"); } },
-    doc: errorDoc.doc,
-    storage: createMemoryStorage(),
-    provider: {
-      id: "web-prompt-api",
-      async availability() {
-        throw new Error("boom");
-      },
-    },
-  }), false);
-  assert.equal(errorDoc.attrs.has("data-chat-redirect"), false);
-
-  const nativeReplaced = [];
-  const nativeProvider = createLocalAiProvider({
-    lang: "ja",
-    bridge: { label: "Apple Foundation Models", availability: async () => "available" },
-    languageModel: undefined,
-  });
-  assert.equal(await maybeRedirectToChat({
-    loc: { pathname: "/index.html", search: "", hash: "", replace(url) { nativeReplaced.push(url); } },
-    doc: createFakeDoc().doc,
-    storage: createMemoryStorage(),
-    provider: nativeProvider,
-  }), true);
-  assert.deepEqual(nativeReplaced, ["/chat.html"]);
+  assert.deepEqual(
+    selectRelevantContacts({ results: [faq], extraContacts: [houmu], byId, limit: 2 }),
+    [houmu, nenkinDial],
+  );
+  assert.deepEqual(
+    selectRelevantContacts({ results: [nenkinDial, faq], extraContacts: [nenkinDial, directory, houmu], byId, limit: 2 }),
+    [nenkinDial, directory],
+  );
+  assert.deepEqual(
+    selectRelevantContacts({ results: [faq], extraContacts: [], byId, limit: 2 }),
+    [nenkinDial],
+  );
+  assert.deepEqual(
+    selectRelevantContacts({ results: [{ id: "X-1", kind: "faq", url: "/x-1.html", question: "q", answer: "a" }], byId }),
+    [],
+  );
 });
 

@@ -1,9 +1,4 @@
-import { registerContentTools, registerSearchTool } from "@sorane/search/assets/webmcp.mjs";
-import { setupAiAnswer } from "@sorane/search/assets/ai-answer.mjs";
 import { questionEvidence, rankRelated, relatedTerms } from "./related-search.mjs";
-import { readSaved, savedSet } from "./offline-data.mjs";
-
-const kinds = { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" };
 
 const aliases = new Map([
   ["引っ越し", "転居"], ["引越し", "転居"], ["引越", "転居"],
@@ -11,12 +6,33 @@ const aliases = new Map([
 ]);
 const aliasPattern = new RegExp([...aliases.keys()].sort((a, b) => b.length - a.length).join("|"), "g");
 const stopWords = new Set(["する", "した", "ある", "たい", "について", "ください", "知り", "どう", "でき", "ます", "です", "教え", "方法", "どこ", "でも"]);
+const searchAliases = {
+  子ども手当: "児童手当", 子供手当: "児童手当",
+  マイナカード: "マイナンバーカード", マイナ保険証: "マイナンバーカード 保険証",
+  なくし: "紛失し", 取り下げ: "取下げ", 健康保険証: "保険証", 育休: "育児休業",
+};
+const qaAliasPattern = new RegExp(Object.keys(searchAliases).join("|"), "g");
+const qaStopWords = new Set([
+  "いつ", "どこ", "いくら", "なに", "もの", "こと", "あと", "ため", "教え", "知り", "方法",
+  "場合", "必要", "手続き", "手続", "できる", "する", "した", "なっ", "なり", "なる",
+  "でき", "あり", "ある", "いい", "どう", "たい", "ます", "です", "ください", "でしょう",
+  "くだ", "さい", "質問", "この", "自分", "したら", "から", "まで", "しまっ", "けど", "申請",
+  "何", "方", "連絡",
+]);
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
 
 export function normalize(value, foldKana = true) {
   const text = value.normalize("NFKC").toLowerCase().replace(aliasPattern, (match) => aliases.get(match))
     .replace(/\s+/g, " ").trim();
   return foldKana ? text.replace(/[ァ-ヶ]/g, (match) => String.fromCharCode(match.charCodeAt(0) - 0x60)) : text;
+}
+
+export function hasLocalSearchAlias(rawQuery) {
+  const raw = String(rawQuery ?? "");
+  const normalized = raw.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  aliasPattern.lastIndex = 0;
+  qaAliasPattern.lastIndex = 0;
+  return aliasPattern.test(normalized) || qaAliasPattern.test(normalize(raw, false));
 }
 
 function queryTerms(value, rawValue) {
@@ -123,341 +139,66 @@ export async function searchWithRelated(index, text, kind, loadRelated) {
   return limit(distinctRecords([...matches, ...related]));
 }
 
-function contactDetails(contact) {
-  const content = document.createDocumentFragment();
-  const channels = document.createElement("p");
-  channels.className = "result-contact-links";
-  for (const channel of contact.channels ?? []) {
-    const phone = channel.kind === "phone";
-    const url = phone
-      ? URL.parse(`tel:${channel.number.replace("#", "%23")}`)
-      : URL.parse(channel.url);
-    if (!url || url.username || url.password || (!phone && !["http:", "https:"].includes(url.protocol))) continue;
-    const link = document.createElement("a");
-    link.href = url.href;
-    link.textContent = channel.label;
-    channels.append(link);
-  }
-  if (channels.childElementCount) content.append(channels);
-
-  const fields = document.createElement("dl");
-  fields.className = "result-contact-details";
-  for (const [label, value] of [
-    ["電話・連絡方法", contact.phone], ["受付時間", contact.hours], ["所在地", contact.address],
-    ["メール", contact.email], ["FAX", contact.fax],
-  ]) {
-    if (!value) continue;
-    const name = document.createElement("dt");
-    name.textContent = label;
-    const text = document.createElement("dd");
-    text.textContent = value;
-    fields.append(name, text);
-  }
-  if (fields.childElementCount) content.append(fields);
-  return content;
+export function prepareFaqs(records) {
+  return prepareIndex(records.filter(({ kind, answer }) => kind === "faq" && answer));
 }
 
-function safeHref(raw) {
-  if (typeof raw !== "string") return "#";
-  const trimmed = raw.trim();
-  if (/[\x00-\x1f\x7f]/.test(trimmed) || trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.startsWith("\\")) {
-    return "#";
-  }
-  if (trimmed.startsWith("/")) return trimmed;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
-  } catch {
-    return "#";
-  }
+function questionSubject(question) {
+  return normalize(question).replace(/[。!?]+$/, "")
+    .replace(/(?:とは|って)(?:何|なん|なに)(?:ですか)?$|について(?:教えて(?:ください)?|知りたい)?$/, "").trim();
 }
 
-function mountSearch(form) {
-  const query = form.querySelector("#query");
-  const results = document.querySelector("#search-results");
-  const status = document.querySelector("#search-status");
-  const searchMode = document.querySelector("#search-mode");
-  const hits = document.querySelector("#hits");
-  const more = document.querySelector("#more-results");
-  const help = document.querySelector("#search-help");
-  const heading = document.querySelector("#results-heading");
-  const routingButton = form.querySelector("#contact-routing");
-  const routingHelp = document.querySelector("#contact-routing-help");
-  const aiAnswer = setupAiAnswer(results, { lang: "ja", maxSources: 5, queryExpansion: true });
-  const toAiSources = (list) => list.map((record) => ({
-    title: record.question,
-    heading: [kinds[record.kind], record.detail].filter(Boolean).join(" · "),
-    url: safeHref(record.url),
-    text: record.answer,
-  }));
-  const pageSize = 12;
-  let index;
-  let relatedIndex;
-  let request = 0;
-  let toolRequest = 0;
-  let matches = [];
-  let rendered = 0;
-  let activeSearch;
-  let offline;
+export function retrieveFaqs(index, question) {
+  const text = normalize(question, false).replace(qaAliasPattern, (match) => searchAliases[match]);
+  const query = normalize(text).replace(/[。、!?]+$/, "");
+  const exactId = index.find(({ normalizedId }) => normalizedId === query);
+  if (exactId) return [{ ...exactId, canAnswer: true }];
+  if (!segmenter) return searchEntries(index, text).slice(0, 4);
 
-  function addResults() {
-    const fragment = document.createDocumentFragment();
-    for (const record of matches.slice(rendered, rendered + pageSize)) {
-      const item = document.createElement("li");
-      item.dataset.kind = record.kind;
-      const label = document.createElement("span");
-      label.className = "result-topic";
-      const kind = document.createElement("span");
-      kind.className = "result-kind";
-      kind.textContent = kinds[record.kind];
-      label.append(kind);
-      if (record.related) label.append(" · 関連候補");
-      if (record.detail) label.append(" · " + record.detail);
-      const link = document.createElement("a");
-      link.href = safeHref(record.url);
-      link.textContent = record.question;
-      const snippet = document.createElement("p");
-      snippet.textContent = record.answer.length > 150 ? record.answer.slice(0, 150) + "…" : record.answer;
-      item.append(label, link, snippet);
-      if (record.contact) item.append(contactDetails(record.contact));
-      fragment.append(item);
-    }
-    hits.append(fragment);
-    rendered = hits.children.length;
-    more.hidden = rendered >= matches.length;
-    status.textContent = matches.length.toLocaleString("ja-JP") + "件（" +
-      rendered.toLocaleString("ja-JP") + "件表示）";
+  const terms = [...new Set([...segmenter.segment(text)]
+    .filter(({ segment, isWordLike }) => isWordLike && (segment.length > 1 || /\p{Script=Han}/u.test(segment))
+      && !qaStopWords.has(segment))
+    .map(({ segment }) => normalize(segment)))];
+  if (!terms.length) {
+    // The Japanese segmenter can split names written in hiragana into single characters.
+    const subject = questionSubject(text);
+    if (subject.length < 2 || qaStopWords.has(subject)) return [];
+    terms.push(subject);
   }
+  const asksDeadline = /いつまで|期限/.test(query);
 
-  function loadIndex(url) {
-    return fetch(url).then((response) => {
-      if (!response.ok) throw new Error("Search index unavailable");
-      return response.json();
-    });
-  }
-
-  function loadRelated() {
-    relatedIndex ??= loadIndex(form.dataset.related).catch(() => {
-      relatedIndex = undefined;
-      return null;
-    });
-    return relatedIndex;
-  }
-
-  async function searchLocally(text, kind) {
-    const saved = await savedSet().catch(() => null);
-    if (saved) {
-      if (offline?.name !== saved.cacheName) offline = { name: saved.cacheName };
-      const data = offline;
-      data.index ??= readSaved(saved, "index").then(prepareIndex).catch(() => null);
-      const records = await data.index;
-      if (records) {
-        const load = () => data.related ??= readSaved(saved, "related").catch(() => null);
-        return { matches: await searchWithRelated(records, text, kind, load), savedAt: saved.checkedAt };
-      }
-    }
-    index ??= loadIndex(form.dataset.index).then(prepareIndex).catch((error) => {
-      index = undefined;
-      throw error;
-    });
-    return { matches: await searchWithRelated(await index, text, kind, loadRelated), local: true };
-  }
-
-  async function searchOnline(text, kind, signal, mode) {
-    if (!navigator.onLine) return null;
-    const response = await fetch("/api/search", {
-      method: "POST", cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: text, kind, mode }),
-      signal: AbortSignal.any([AbortSignal.timeout(4000), ...(signal ? [signal] : [])]),
-    });
-    if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return null;
-    const result = await response.json();
-    return Array.isArray(result.results) ? { matches: result.results, routing: result.routing } : null;
-  }
-
-  async function findMatches(text, kind, signal) {
-    const online = await searchOnline(text, kind, signal).catch(() => null);
-    signal?.throwIfAborted();
-    const result = online ?? await searchLocally(text, kind);
-    if (!kind) prioritizeOtherKind(result.matches, pageSize);
-    return result;
-  }
-
-  function showMatches(found) {
-    matches = found.matches;
-    rendered = 0;
-    if (found.routing) {
-      if (matches.length) {
-        searchMode.textContent = "取扱業務と連絡先を確認してから、お問い合わせください。";
-        searchMode.hidden = false;
-        addResults();
-      } else {
-        status.textContent = found.routing === "no-match"
-          ? "収録データから案内できる窓口が見つかりませんでした。手続き名や制度名を加えてお試しください。"
-          : "オンラインで窓口候補を探せませんでした。「検索」からキーワードでお探しください。";
-        routingHelp.hidden = false;
-      }
-      return;
-    }
-    if (found.savedAt) {
-      const date = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
-      searchMode.textContent = `端末の保存データで検索しています（${date.format(new Date(found.savedAt))}確認分）。`;
-    } else {
-      searchMode.textContent = found.local ? "キーワードで検索しています。" : "";
-    }
-    searchMode.hidden = !searchMode.textContent;
-    if (matches.length) addResults();
-    else {
-      status.textContent = "一致するFAQ・窓口はありません。短いキーワードでお試しください。";
-      help.hidden = false;
+  // Rare terms in FAQ titles carry more weight than mentions in answer text.
+  const scores = new Float64Array(index.length);
+  const matched = new Uint8Array(index.length);
+  const titleMatch = new Uint8Array(index.length);
+  for (const term of terms) {
+    const points = index.map(({ questionKey, answerKey }) => questionKey.includes(term) ? 3 : answerKey.includes(term) ? 1 : 0);
+    const frequency = points.reduce((count, point) => count + Number(point > 0), 0);
+    const weight = Math.log1p(index.length / (frequency + 1)) * (term.length === 1 ? 0.3 : 1);
+    for (let i = 0; i < points.length; i++) {
+      scores[i] += points[i] * weight;
+      if (points[i]) matched[i]++;
+      if (points[i] === 3) titleMatch[i] = 1;
     }
   }
 
-  async function refresh(scroll = false, routeContact = false) {
-    aiAnswer.cancel();
-    activeSearch?.abort();
-    const controller = new AbortController();
-    activeSearch = controller;
-    const revision = ++request;
-    const text = query.value.trim();
-    hits.replaceChildren();
-    more.hidden = true;
-    help.hidden = true;
-    if (routingHelp) routingHelp.hidden = true;
-    heading.textContent = routeContact ? "問い合わせ先の候補" : "検索結果";
-    searchMode.hidden = true;
-    results.hidden = !text;
-    if (!text) {
-      aiAnswer.clear();
-      results.removeAttribute("aria-busy");
-      return;
-    }
-    if (routeContact) aiAnswer.clear();
-    status.textContent = routeContact ? "問い合わせ先を探しています。" : "FAQと窓口を検索しています。";
-    results.setAttribute("aria-busy", "true");
-    try {
-      const found = routeContact
-        ? await searchOnline(text, undefined, controller.signal, "contact-routing").catch(() => null)
-        : await findMatches(text, undefined, controller.signal);
-      if (revision !== request) return;
-      if (routeContact && !found?.routing) showMatches({ matches: [], routing: "unavailable" });
-      else {
-        showMatches(found);
-        if (!routeContact) {
-          aiAnswer.onSearch({
-            query: text,
-            results: toAiSources(found.matches),
-            runSearch: async (expandedQuery, sig) => toAiSources((await findMatches(expandedQuery, undefined, sig)).matches),
-          }).catch(() => {});
-        }
-      }
-    } catch {
-      if (revision !== request) return;
-      aiAnswer.clear();
-      status.textContent = "検索用データを読み込めませんでした。下の一覧からお探しください。";
-      help.hidden = false;
-    } finally {
-      if (revision === request) {
-        results.removeAttribute("aria-busy");
-        if (scroll) results.scrollIntoView({ block: "start" });
-      }
-    }
-  }
-
-  function loadAddress(scroll = false) {
-    const params = new URLSearchParams(location.hash.slice(1));
-    query.value = (params.get("q") ?? "").slice(0, 120);
-    refresh(scroll && !!query.value, Boolean(routingButton && params.get("mode") === "contact"));
-  }
-
-  function updateAddress(term, routeContact = false) {
-    const params = new URLSearchParams({ q: term });
-    if (routeContact) params.set("mode", "contact");
-    const address = term ? "#" + params : `${location.pathname}${location.search}`;
-    history.replaceState(null, "", address);
-  }
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const term = query.value.trim();
-    const routeContact = Boolean(routingButton && event.submitter === routingButton);
-    updateAddress(term, routeContact);
-    refresh(!!term, routeContact);
-  });
-  more.addEventListener("click", () => {
-    const firstNewIndex = rendered;
-    addResults();
-    hits.children[firstNewIndex]?.querySelector("a").focus();
-  });
-  registerContentTools(form, {
-    tokenizeQuery: (query) => normalize(query).split(/\s+/).filter(Boolean),
-    normalizeText: normalize,
-  });
-  registerSearchTool({
-    description: "Search Japanese government FAQs, contact offices and official guides. Returns results with source URLs and excerpts, plus published contact channels and hours when available. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. An official-referral answerStatus directs you to answerReferralUrl for the authoritative guidance. Verify that related matches cover the question before using them to answer.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: { type: "string", minLength: 1, maxLength: 120 },
-        kind: { type: "string", enum: ["faq", "contact", "source"], description: "Optional filter. Contact includes official directory links." },
-        limit: { type: "integer", minimum: 1, maximum: 20, default: 8 },
-      },
-      required: ["query"], additionalProperties: false,
-    },
-    async execute(input, { signal } = {}) {
-      if (!input || typeof input !== "object" || Array.isArray(input) ||
-          Object.keys(input).some((key) => !["query", "kind", "limit"].includes(key))) {
-        throw new TypeError("Expected query, optional kind and limit");
-      }
-      const { query: text, kind, limit = 8 } = input;
-      if (typeof text !== "string" || !text.trim() || text.length > 120 ||
-          (kind !== undefined && !["faq", "contact", "source"].includes(kind)) ||
-          !Number.isInteger(limit) || limit < 1 || limit > 20) {
-        throw new TypeError("Invalid FAQ search input");
-      }
-      signal?.throwIfAborted();
-      const revision = request;
-      const toolRevision = ++toolRequest;
-      const found = await findMatches(text.trim(), kind, signal);
-      signal?.throwIfAborted();
-      if (revision === request && toolRevision === toolRequest) {
-        activeSearch?.abort();
-        aiAnswer.clear();
-        ++request;
-        query.value = text.trim();
-        updateAddress(query.value);
-        hits.replaceChildren();
-        more.hidden = true;
-        help.hidden = true;
-        if (routingHelp) routingHelp.hidden = true;
-        heading.textContent = "検索結果";
-        results.hidden = false;
-        results.removeAttribute("aria-busy");
-        showMatches(found);
-      }
-      return {
-        count: found.matches.length,
-        results: found.matches.slice(0, limit).map((result) => ({
-          kind: result.kind, title: result.question, detail: result.detail,
-          text: result.answer.slice(0, 1800), url: new URL(result.url, document.baseURI).href,
-          ...(result.contact ? { contact: result.contact } : {}),
-          ...(result.related ? { match: "related" } : {}),
-          ...(result.sourceUrl ? { sourceUrl: result.sourceUrl } : {}),
-          ...(result.sourceRole ? { sourceRole: result.sourceRole, sourcePublisher: result.sourcePublisher } : {}),
-          ...(result.agency ? { agency: result.agency, agencyUrl: result.agencyUrl } : {}),
-          ...(result.answerStatus ? { answerStatus: result.answerStatus, answerReferralUrl: result.answerReferralUrl } : {}),
-        })),
-      };
-    },
-  });
-  window.addEventListener("hashchange", () => loadAddress(true));
-  document.querySelector(".search-examples").hidden = false;
-  form.hidden = false;
-  loadAddress();
-}
-
-if (typeof document !== "undefined") {
-  const form = document.querySelector("#faq-search");
-  if (form) mountSearch(form);
+  const seen = new Set();
+  return index.map((record, i) => {
+    const deadline = /いつまで|期限/.test(record.questionKey);
+    return {
+      record,
+      score: scores[i] + (record.questionKey.includes(query) ? 16 : 0) + (asksDeadline && deadline ? 5 : 0),
+      matched: matched[i],
+      // Partial matches can be shown as links. Generation needs coverage of the whole question.
+      canAnswer: titleMatch[i] === 1 && matched[i] === terms.length && (!asksDeadline || deadline),
+    };
+  }).filter(({ matched, score }) => matched >= Math.min(terms.length, 2) && score >= 5)
+    .sort((a, b) => b.score - a.score || a.record.order - b.record.order)
+    .filter(({ record }) => {
+      const key = record.question + "\0" + record.answer;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 4).map(({ record, canAnswer }) => ({ ...record, canAnswer }));
 }

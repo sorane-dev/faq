@@ -6,23 +6,32 @@ const errors = {
   "no-speech": "音声を聞き取れませんでした。もう一度お試しください。",
 };
 
-function mountVoice(container) {
+function mountVoice(button) {
   const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
   if (!Recognition || !("processLocally" in Recognition.prototype) ||
       typeof Recognition.available !== "function") return;
 
-  const form = container.closest("form");
-  const input = form.querySelector("input[type=search]");
-  const button = container.querySelector("button");
-  const status = container.querySelector('[role="status"]');
+  const form = button.closest("form");
+  const input = form?.querySelector("input[type=search]");
+  const status = form?.querySelector('#voice-status, [role="status"]');
+  if (!form || !input || !status) return;
+
   const readyLabel = "音声で入力";
   const setupLabel = "日本語の音声入力を準備";
+  const recordingLabel = "音声入力を終了";
   let active;
   let available;
 
+  function setState(state, label) {
+    button.dataset.voiceState = state;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.setAttribute("aria-pressed", state === "recording" ? "true" : "false");
+  }
+
   function reset() {
     active = undefined;
-    button.textContent = readyLabel;
+    setState("idle", readyLabel);
     button.removeAttribute("aria-disabled");
   }
 
@@ -54,10 +63,11 @@ function mountVoice(container) {
       const value = text.slice(0, input.maxLength).replace(/[\uD800-\uDBFF]$/u, "").trimEnd();
       if (value === draft) return;
       input.value = value;
+      input.dispatchEvent(new CustomEvent("voiceinput", { bubbles: true }));
       complete = true;
       status.textContent = text.length > input.maxLength
         ? "文字数の上限まで入力しました。内容を確認してください。"
-        : "入力しました。内容を確認してから検索できます。";
+        : "入力しました。内容を確認してから送信できます。";
     };
     recognition.onerror = ({ error }) => {
       if (active !== recognition) return;
@@ -71,7 +81,7 @@ function mountVoice(container) {
     };
 
     active = recognition;
-    button.textContent = "音声入力を終了";
+    setState("recording", recordingLabel);
     status.textContent = "端末内で音声を認識します。検索したい言葉を話してください。";
     try {
       recognition.start();
@@ -81,8 +91,8 @@ function mountVoice(container) {
     }
   }
 
-  button.textContent = readyLabel;
-  container.hidden = false;
+  setState("idle", readyLabel);
+  button.hidden = false;
   button.addEventListener("click", async () => {
     if (button.getAttribute("aria-disabled") === "true") return;
     if (active) {
@@ -103,7 +113,7 @@ function mountVoice(container) {
           start();
         } else if (["downloadable", "downloading"].includes(support) && typeof Recognition.install === "function") {
           available = support;
-          button.textContent = setupLabel;
+          setState("setup", setupLabel);
           status.textContent = "初回は日本語の認識データをダウンロードします。";
         } else {
           status.textContent = "このブラウザーでは日本語の端末内音声認識を利用できません。";
@@ -128,8 +138,8 @@ function mountVoice(container) {
     }
     if (installed) {
       available = "available";
-      button.textContent = readyLabel;
-      status.textContent = "準備ができました。「音声で入力」を押すとマイクを使います。";
+      setState("idle", readyLabel);
+      status.textContent = "準備ができました。マイクボタンを押すと音声で入力できます。";
     } else {
       status.textContent = "音声入力を準備できませんでした。キーボードで入力できます。";
     }
@@ -143,5 +153,5 @@ function mountVoice(container) {
   });
 }
 
-const container = document.querySelector(".voice-input");
-if (container) void mountVoice(container);
+const button = document.querySelector(".chat-voice-btn");
+if (button) mountVoice(button);
