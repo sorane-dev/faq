@@ -67,7 +67,7 @@ Govbotの原本で「種苗法」に誤分類された質問は、公式案内�
 
 ## 定期更新
 
-GitHub Actions の [Refresh government FAQ](.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。公開前に、前回20件以上収録し、引き続き対象となる資料で収録件数が半数未満に落ちていないか、原典URLごとと掲載機関ごとに確認します。該当する場合は公開を保留し、原典の移転・掲載終了・取得失敗を確認します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
+GitHub Actions の [Refresh government FAQ](.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。公開時は依存関係のインストールや収集の前に `node cloudflare-auth.mjs` が `CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` の書式・有効性・Workers AI / Worker 参照権限を確認し、不備があれば即座に停止します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。公開前に、前回20件以上収録し、引き続き対象となる資料で収録件数が半数未満に落ちていないか、原典URLごとと掲載機関ごとに確認します。該当する場合は公開を保留し、原典の移転・掲載終了・取得失敗を確認します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` には、対象アカウントに絞った `Account > Workers AI: Read`（または `Edit`）と `Account > Workers Scripts: Edit`（カスタムドメインの更新を伴う場合は対象ゾーンの `Zone > Workers Routes: Edit`）の権限が必要です。シークレット単体の疎通確認は [Cloudflare auth diagnostics](.github/workflows/cloudflare-auth.yml) を手動実行するとデプロイせずに数秒で確認できます。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
 
 ## AWS サーバーレス構成（ISMAP・国内リージョン向け）
 
