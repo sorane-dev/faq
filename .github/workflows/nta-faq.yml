@@ -3,11 +3,11 @@ name: Refresh National Tax Agency FAQ database
 on:
   pull_request:
     paths:
-      - "faq/nta/**"
-      - "faq/crawl.ts"
-      - "faq/fetch-government.ts"
-      - "faq/model.ts"
-      - "faq/package*.json"
+      - "nta/**"
+      - "crawl.ts"
+      - "fetch-government.ts"
+      - "model.ts"
+      - "package*.json"
       - ".github/workflows/nta-faq.yml"
   schedule:
     # Thursday at 05:41 JST
@@ -34,12 +34,12 @@ jobs:
         with:
           node-version: "26"
           cache: npm
-          cache-dependency-path: faq/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Check extraction and database transactions
         run: |
-          npm ci --prefix faq
-          node --test faq/nta/nta.test.ts
+          npm ci
+          node --test nta/nta.test.ts
 
       - name: Install PDF text extraction
         run: |
@@ -51,8 +51,8 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import assert from "node:assert/strict";
-          import { extract, invoiceGuideNumbers, invoiceNumber } from "./faq/nta/extract.ts";
-          import { discover, fetchNta } from "./faq/nta/sources.ts";
+          import { extract, invoiceGuideNumbers, invoiceNumber } from "./nta/extract.ts";
+          import { discover, fetchNta } from "./nta/sources.ts";
 
           const targets = await discover();
           const guide = targets.find(({ document, edition }) => document && edition);
@@ -67,13 +67,13 @@ jobs:
 
       - name: Crawl all four official indexes and write the snapshot
         if: github.event_name != 'pull_request'
-        run: node faq/nta/crawl.ts faq/.sorane/nta-faq.sqlite3
+        run: node nta/crawl.ts .sorane/nta-faq.sqlite3
 
       - name: Preserve the validated SQLite database
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nta-faq-sqlite
-          path: faq/.sorane/nta-faq.sqlite3
+          path: .sorane/nta-faq.sqlite3
           if-no-files-found: error
           retention-days: 90

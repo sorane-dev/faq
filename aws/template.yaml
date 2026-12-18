@@ -38,7 +38,7 @@ Parameters:
     AllowedValues:
       - bedrock-amazon
       - bedrock-cohere
-    Description: Semantic AI profile configured in faq/semantic.mjs.
+    Description: Semantic AI profile configured in semantic.mjs.
   EmbeddingModelId:
     Type: String
     Default: amazon.titan-embed-text-v2:0

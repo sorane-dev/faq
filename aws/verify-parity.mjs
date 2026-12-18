@@ -188,7 +188,7 @@ async function main() {
     const bundleDir = path.join(tempRoot, "bundle");
     fs.writeFileSync(collectionPath, JSON.stringify(createSyntheticCollection(), null, 2), "utf8");
 
-    execFileSync(process.execPath, [path.join(FAQ_DIR, "build.ts"), "--collection", collectionPath], {
+    execFileSync(process.execPath, ["--import", "tsx", path.join(FAQ_DIR, "build.ts"), "--collection", collectionPath], {
       cwd: FAQ_DIR,
       env: {
         ...process.env,

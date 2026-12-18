@@ -12,17 +12,16 @@
 
 ```sh
 npm ci
-npm ci --prefix faq
 python3 -m pip install lxml==6.1.1
-node faq/crawl.ts
-node faq/build.ts --collection
-npm run dev --prefix faq -- --local --infer-origin-from-routes false --port 4187
+node crawl.ts
+node --import tsx build.ts --collection
+npm run dev -- --local --infer-origin-from-routes false --port 4187
 # 別のターミナルで実行します。
-node faq/check.mjs http://localhost:4187 --multi-source --expanded --webmcp
-node faq/check-pwa.mjs http://localhost:4187
+node check.mjs http://localhost:4187 --multi-source --expanded --webmcp
+node check-pwa.mjs http://localhost:4187
 ```
 
-取得したデータは `faq/.sorane/collection.json`、ビルドしたサイトは `faq/dist/` に生成されます。静的ファイルと検索APIを同じWorkerで配信します。収集せずに既存の Govbot 原本だけを使う場合は `node faq/build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。ローカルのプレビューではキーワード検索とオフライン動作を確認できます。
+取得したデータは `.sorane/collection.json`、ビルドしたサイトは `dist/` に生成されます。静的ファイルと検索APIを同じWorkerで配信します。収集せずに既存の Govbot 原本だけを使う場合は `node --import tsx build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。ローカルのプレビューではキーワード検索とオフライン動作を確認できます。
 
 ## 文字サイズと音声入力
 
@@ -40,7 +39,7 @@ node faq/check-pwa.mjs http://localhost:4187
 
 ## FAQデータの点検
 
-`node faq/audit-data.mjs faq/dist/data` は、生成済みの公開FAQと窓口データをWorkers AIで点検します。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を使い、候補と今回のAPI使用量を `faq/.sorane/data-audit/` に書きます。参照したIDと原文の引用を記録し、同じ入力の完了済みバッチは再利用します。
+`node audit-data.mjs dist/data` は、生成済みの公開FAQと窓口データをWorkers AIで点検します。`CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を使い、候補と今回のAPI使用量を `.sorane/data-audit/` に書きます。参照したIDと原文の引用を記録し、同じ入力の完了済みバッチは再利用します。
 
 質問と無関係な回答や数値の不整合を原典で確認した場合は、掲載ページに注記と所管機関の案内を出します。該当レコードは現行JSON・検索API・WebMCPで `answerStatus: "official-referral"` と、案内先の `answerReferralUrl` を持ちます。配布元や出典URLと元の質問IDも収録します。Govbotの元の回答は版別データで確認できます。
 
@@ -64,11 +63,11 @@ Govbotの原本で「種苗法」に誤分類された質問は、公式案内�
 
 [`/labs/qa.html`](https://faq.sorane.dev/labs/qa.html) は「FAQデータ」の下部から開けます。既存の静的検索インデックスから関連FAQを最大4件取得し、質問中の用語と対応する候補をChromeの [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) に渡します。モデルは質問に直接答えるFAQを最大1件選びます。回答欄には選ばれたFAQの掲載本文とリンクを表示します。質問や回答の送信・保存は行いません。日本語のモデルを利用できないブラウザーでは関連FAQを表示します。
 
-`node faq/eval-qa.mjs http://localhost:4187` で、例題14件について通常検索と実験ページの上位4件を比較できます。AIが選んだFAQも記録する場合は、モデルの準備が済んだ検証用ChromeのCDP URLを `FAQ_CHROME_CDP` に指定します。
+`node eval-qa.mjs http://localhost:4187` で、例題14件について通常検索と実験ページの上位4件を比較できます。AIが選んだFAQも記録する場合は、モデルの準備が済んだ検証用ChromeのCDP URLを `FAQ_CHROME_CDP` に指定します。
 
 ## 定期更新
 
-GitHub Actions の [Refresh government FAQ](../.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node faq/prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。公開前に、前回20件以上収録し、引き続き対象となる資料で収録件数が半数未満に落ちていないか、原典URLごとと掲載機関ごとに確認します。該当する場合は公開を保留し、原典の移転・掲載終了・取得失敗を確認します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
+GitHub Actions の [Refresh government FAQ](.github/workflows/faq.yml) は既定ブランチで毎週月曜 06:23 JST に実行する設定です。手動実行では `publish` を選んだ場合に公開します。収集、ビルド、ブラウザー検証、デプロイの dry run が成功した後、`node prepare-semantic.mjs` が公開データの埋め込みを作成します。埋め込みと対応するFAQ・窓口データは同じデプロイで公開します。公開前に、前回20件以上収録し、引き続き対象となる資料で収録件数が半数未満に落ちていないか、原典URLごとと掲載機関ごとに確認します。該当する場合は公開を保留し、原典の移転・掲載終了・取得失敗を確認します。前回の公開版は、新しい版の準備が完了するまで検索できます。公開ステップの `CLOUDFLARE_API_TOKEN` にはWorkers AIでの埋め込み生成と `sorane-faq` の更新の権限が必要です。公開後の確認では、今回の収集日時と、意味検索とオフライン検索の動作を照合します。
 
 ## AWS サーバーレス構成（ISMAP・国内リージョン向け）
 
@@ -78,14 +77,14 @@ Cloudflare Workers 向けの本番構成を変更せず、Amazon Bedrock・API G
 
 [タックスアンサーコード一覧](https://www.nta.go.jp/taxes/shiraberu/taxanswer/code/index.htm)、[確定申告期のQ&A](https://www.nta.go.jp/taxes/shiraberu/shinkoku/qa/01.htm)、[質疑応答事例](https://www.nta.go.jp/law/shitsugi/01.htm)の全税目別一覧と新規掲載一覧、[インボイス制度Q&Aの目次](https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/qa_invoice_mokuji.htm)を起点に、現行の目次に載る本文を収集します。インボイス制度の一括版・別冊もPDF原本と抽出テキストを保存し、現行の一括版と目次の問番号を照合します。再利用条件は[国税庁の利用規約](https://www.nta.go.jp/chuijiko/copy.htm)を参照してください。
 
-GitHub Actionsの [Refresh National Tax Agency FAQ database](../.github/workflows/nta-faq.yml) は毎週木曜05:41 JSTに起動する設定で、手動実行にも対応します。完了した回の成果物 `nta-faq-sqlite` に `nta-faq.sqlite3` が入り、90日間取得できます。初回・再実行とも目次を読み直します。取得・抽出に失敗した回は、データベースの更新と成果物の公開を止めます。
+GitHub Actionsの [Refresh National Tax Agency FAQ database](.github/workflows/nta-faq.yml) は毎週木曜05:41 JSTに起動する設定で、手動実行にも対応します。完了した回の成果物 `nta-faq-sqlite` に `nta-faq.sqlite3` が入り、90日間取得できます。初回・再実行とも目次を読み直します。取得・抽出に失敗した回は、データベースの更新と成果物の公開を止めます。
 
 Node.js 26とPopplerの `pdftotext` がある環境で、リポジトリ直下から実行します。
 
 ```sh
-npm ci --prefix faq
-node faq/nta/crawl.ts faq/.sorane/nta-faq.sqlite3
-sqlite3 faq/.sorane/nta-faq.sqlite3 \
+npm ci
+node nta/crawl.ts .sorane/nta-faq.sqlite3
+sqlite3 .sorane/nta-faq.sqlite3 \
   'SELECT collection, count(*) FROM nta_faq GROUP BY collection;'
 ```
 

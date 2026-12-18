@@ -1,6 +1,6 @@
 # `faq.sorane.dev` AWS サーバーレス構成ガイド
 
-`faq/` を ISMAP 対象・日本国内リージョン（東京 `ap-northeast-1` / 大阪 `ap-northeast-3`）完結の AWS 構成へデプロイするためのアダプター・パッケージャ・AWS SAM テンプレート群です。既存の Cloudflare Workers (`faq/wrangler.jsonc`) 向け実装・本番デプロイ経路と完全に併存でき、追加の npm 依存は不要です。
+本リポジトリを ISMAP 対象・日本国内リージョン（東京 `ap-northeast-1` / 大阪 `ap-northeast-3`）完結の AWS 構成へデプロイするためのアダプター・パッケージャ・AWS SAM テンプレート群です。既存の Cloudflare Workers (`wrangler.jsonc`) 向け実装・本番デプロイ経路と完全に併存でき、追加の npm 依存は不要です。
 
 ## アーキテクチャ構成
 
@@ -39,55 +39,55 @@ flowchart LR
 
 ### 1. サイトビルド（`offline.json` を Bedrock 用に生成）
 
-`FAQ_AI_PROFILE=bedrock-amazon` を指定して `faq/build.ts` を実行します（環境変数を付けない通常の `faq/build.ts` は Cloudflare 向け出力をそのまま維持します）。
+`FAQ_AI_PROFILE=bedrock-amazon` を指定して `build.ts` を実行します（環境変数を付けない通常の `build.ts` は Cloudflare 向け出力をそのまま維持します）。
 
 ```sh
-FAQ_AI_PROFILE=bedrock-amazon FAQ_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 FAQ_EMBEDDING_DIMENSIONS=256 node faq/build.ts
+FAQ_AI_PROFILE=bedrock-amazon FAQ_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 FAQ_EMBEDDING_DIMENSIONS=256 node --import tsx build.ts
 ```
 
 ### 2. セマンティックベクトルの生成（Amazon Bedrock）
 
-ローカルの AWS 認証情報（環境変数、`AWS_BEARER_TOKEN_BEDROCK`、または `aws sso login` 済みプロファイル）を使って `faq/dist` にベクトルを生成します。既存の Cloudflare 用 `.f32` ファイルとは別名で出力されるため上書きされません。
+ローカルの AWS 認証情報（環境変数、`AWS_BEARER_TOKEN_BEDROCK`、または `aws sso login` 済みプロファイル）を使って `dist` にベクトルを生成します。既存の Cloudflare 用 `.f32` ファイルとは別名で出力されるため上書きされません。
 
 ```sh
-AWS_REGION=ap-northeast-1 node faq/prepare-semantic.mjs --profile bedrock-amazon --dimensions 256
+AWS_REGION=ap-northeast-1 node prepare-semantic.mjs --profile bedrock-amazon --dimensions 256
 ```
 
 ### 3. ローカル Lambda エミュレータでの動作確認（Playwright E2E 含む）
 
-`faq/aws/dev-server.mjs` は HTTP リクエストを API Gateway REST (v1) プロキシイベントへ変換し、`handler.mjs` をローカルで実行します。
+`aws/dev-server.mjs` は HTTP リクエストを API Gateway REST (v1) プロキシイベントへ変換し、`handler.mjs` をローカルで実行します。
 
 AI 呼び出しを無効化して静的配信（`_headers` / `_redirects` / `ETag` / WebMCP）・キーワード検索・窓口案内フォールバック（`routing: "unavailable"`）を確認する場合は `--no-ai` を指定します。
 
 ```sh
-node faq/aws/dev-server.mjs --no-ai
+node aws/dev-server.mjs --no-ai
 ```
 
 別ターミナルから既存の Playwright スモークテスト一式をそのまま実行し、Cloudflare Workers 版と同等の動作をローカルで検証できます。
 
 ```sh
-node faq/check.mjs http://127.0.0.1:4187 --multi-source --expect-current --expanded --webmcp
-node faq/check-pwa.mjs http://127.0.0.1:4187
+node check.mjs http://127.0.0.1:4187 --multi-source --expect-current --expanded --webmcp
+node check-pwa.mjs http://127.0.0.1:4187
 ```
 
 実際の Amazon Bedrock 呼び出し（`POST /api/search` の意味検索・再ランキング・窓口ルーティング）を検証する場合は `--no-ai` を外します。環境変数の認証情報だけでなく `aws sso login` / `AWS_PROFILE`（`aws configure export-credentials --format process`）も自動で利用します。
 
 ```sh
-AWS_REGION=ap-northeast-1 node faq/aws/dev-server.mjs
+AWS_REGION=ap-northeast-1 node aws/dev-server.mjs
 ```
 
 また、外部サイトのクロール結果や AWS 実認証情報に依存せず、合成コーパスでのサイトビルド・`package.mjs` バンドル化・単体 Lambda ハンドラの挙動・SigV4 署名付きモック Bedrock 推論・Playwright PWA／セマンティック E2E（[check-pwa.mjs](../check-pwa.mjs)）を一括検証したい場合は [verify-parity.mjs](./verify-parity.mjs) を実行します。
 
 ```sh
-node faq/aws/verify-parity.mjs
+node aws/verify-parity.mjs
 ```
 
 ### 4. Lambda デプロイバンドルの作成
 
-実行に必要な `.mjs` ファイル群・ワークスペース共通スクリプト（`@sorane/search/assets/webmcp.mjs`・`ai-answer.mjs` へのパッケージ参照も単体動作向けに書き換え済み）・`faq/dist/` を `faq/aws/build/` にステージングし、`offline.json` / `index` / `related` / `vectors` の整合性と解凍サイズ（200 MB 上限警告）を検証します。
+実行に必要な `.mjs` ファイル群・ワークスペース共通スクリプト（`@sorane/search/assets/webmcp.mjs`・`ai-answer.mjs` へのパッケージ参照も単体動作向けに書き換え済み）・`dist/` を `aws/build/` にステージングし、`offline.json` / `index` / `related` / `vectors` の整合性と解凍サイズ（200 MB 上限警告）を検証します。
 
 ```sh
-node faq/aws/package.mjs
+node aws/package.mjs
 ```
 
 ## SAM パラメータと Lambda 環境変数リファレンス
@@ -138,10 +138,10 @@ aws apigateway get-account --region ap-northeast-1 --query cloudwatchRoleArn
 
 ### ビルド・デプロイ
 
-`node faq/aws/package.mjs` で `faq/aws/build/` を生成したあと、SAM でビルド・デプロイします。
+`node aws/package.mjs` で `aws/build/` を生成したあと、SAM でビルド・デプロイします。
 
 ```sh
-sam build --template-file faq/aws/template.yaml
+sam build --template-file aws/template.yaml
 sam deploy --guided --region ap-northeast-1 --capabilities CAPABILITY_IAM
 ```
 
@@ -174,13 +174,13 @@ sam delete --region ap-northeast-1
 静的アセットやベクトルデータの増加により Lambda ZIP の解凍サイズ上限（250 MB、パッケージャ警告しきい値 200 MB）を超える場合は、[Dockerfile](./Dockerfile) で `public.ecr.aws/lambda/nodejs:24-arm64` ベースのコンテナイメージとしてビルド・デプロイできます。
 
 ```sh
-node faq/aws/package.mjs
-docker build -f faq/aws/Dockerfile faq/aws/build -t sorane-faq-aws
+node aws/package.mjs
+docker build -f aws/Dockerfile aws/build -t sorane-faq-aws
 ```
 
 ## Cloudflare Workers 版との差分・運用上の注意
 
-| 項目 | Cloudflare Workers | AWS 構成 (`faq/aws/`) |
+| 項目 | Cloudflare Workers | AWS 構成 (`aws/`) |
 | --- | --- | --- |
 | 埋め込み・再ランキングモデル | Workers AI (`embeddinggemma-2` + `bge-reranker-base`) | Amazon Bedrock (`titan-embed-text-v2:0` + `rerank-v1:0` 等)。モデル特性に応じて [質問検索ベンチマーク](../question-relevance/README.md) と [窓口検索ベンチマーク](../contact-routing/README.md) でしきい値を校正してください |
 | ペイロードサイズ上限 | Worker メモリ・アセット配信上限に準拠 | REST API Gateway 上限 10 MB / Lambda 同期応答上限 6 MB。静的 HTML・JSON・ベクトル本体は分割配信しつつ、巨大な単一応答を避けてください |

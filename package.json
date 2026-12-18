@@ -2,16 +2,40 @@
   "name": "sorane-faq",
   "private": true,
   "type": "module",
-  "dependencies": {
-    "rehype-parse": "9.0.1",
-    "robots-parser": "3.1.2",
-    "unified": "11.0.5"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sorane-dev/faq.git"
+  },
+  "homepage": "https://faq.sorane.dev",
+  "bugs": "https://github.com/sorane-dev/faq/issues",
+  "engines": {
+    "node": ">=26"
   },
   "scripts": {
+    "crawl": "node crawl.ts",
+    "build": "node --import tsx build.ts --collection",
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test": "node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs nta/nta.test.ts",
+    "verify:aws": "node aws/verify-parity.mjs"
+  },
+  "dependencies": {
+    "@sorane/core": "0.7.0",
+    "@sorane/okf": "0.7.0",
+    "@sorane/search": "0.7.0",
+    "rehype-parse": "9.0.1",
+    "robots-parser": "3.1.2",
+    "tsx": "^4.23.15",
+    "unified": "11.0.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "wrangler": "4.171.1"
+  },
+  "allowScripts": {
+    "better-sqlite3": true,
+    "esbuild": true,
+    "workerd": true
   }
 }

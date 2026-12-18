@@ -152,7 +152,7 @@ export function packageAwsLambda({
   if (overZipLimit) {
     const mb = (totalBytes / (1024 * 1024)).toFixed(1);
     console.warn(
-      `Warning: Lambda bundle unzipped size is ${mb} MB (> 200 MB); consider container image deployment via faq/aws/Dockerfile.`,
+      `Warning: Lambda bundle unzipped size is ${mb} MB (> 200 MB); consider container image deployment via aws/Dockerfile.`,
     );
   }
 
@@ -169,7 +169,7 @@ export function packageAwsLambda({
 function main() {
   const args = parsePackageArgs();
   if (args.help) {
-    console.log("Usage: node faq/aws/package.mjs [--dist <dir>] [--out <dir>]");
+    console.log("Usage: node aws/package.mjs [--dist <dir>] [--out <dir>]");
     return;
   }
 

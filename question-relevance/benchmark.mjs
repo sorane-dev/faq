@@ -19,7 +19,7 @@ const {
 } = parseSemanticCliArgs(process.argv.slice(2));
 const [command, assetDir, policyPath, reportPath] = positional;
 assert.ok(["tune", "verify"].includes(command) && assetDir && policyPath && reportPath,
-  "Usage: node faq/question-relevance/benchmark.mjs <tune|verify> <asset-dir> <policy.json> <report.json> [--profile <name>] [--dimensions <n>]");
+  "Usage: node question-relevance/benchmark.mjs <tune|verify> <asset-dir> <policy.json> <report.json> [--profile <name>] [--dimensions <n>]");
 
 const defaultCloudflare = isDefaultCloudflareProfile(profile);
 const previous = defaultCloudflare ? { minCosine: 0.72, minReranker: 0.10, strongCosine: 0.79 } : questionThresholds;

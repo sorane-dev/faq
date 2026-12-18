@@ -253,7 +253,7 @@ export function createDevServer({
 async function main() {
   const args = parseDevServerArgs();
   if (args.help) {
-    console.log("Usage: node faq/aws/dev-server.mjs [--dist <dir>] [--host <ip>] [--port <n>] [--no-ai]");
+    console.log("Usage: node aws/dev-server.mjs [--dist <dir>] [--host <ip>] [--port <n>] [--no-ai]");
     return;
   }
 

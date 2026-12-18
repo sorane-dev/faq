@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.sorane/
+.wrangler/
+.env
+.dev.vars
+.dev.vars.*
+.DS_Store
+*.log
+aws/build/
+aws/.aws-sam/
+test-results/
+playwright-report/

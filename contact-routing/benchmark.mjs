@@ -19,7 +19,7 @@ const {
 } = parseSemanticCliArgs(process.argv.slice(2));
 const [assetDir, reportFile, split = "holdout"] = positional;
 assert.ok(assetDir && reportFile && ["dev", "holdout"].includes(split),
-  "Usage: node faq/contact-routing/benchmark.mjs <asset-dir> <report.json> [dev|holdout] [--profile <name>] [--dimensions <n>]");
+  "Usage: node contact-routing/benchmark.mjs <asset-dir> <report.json> [dev|holdout] [--profile <name>] [--dimensions <n>]");
 const cache = join(assetDir, "ai-cache");
 const files = JSON.parse(await readFile(join(assetDir, "offline.json"), "utf8"));
 const resolvedVectorsPath = resolveVectorsPath(assetDir, files, profile, vectorsPath);
