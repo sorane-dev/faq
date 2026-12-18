@@ -453,6 +453,47 @@ const relatedHash = createHash("sha256").update(indexHash).update(relatedJson).d
 const relatedUrl = `/data/related-${relatedHash}.json`;
 write(join(dist, relatedUrl), relatedJson);
 
+const webmcpPages = [
+  ...faqIndex.map((entry) => ({
+    url: entry.url.replace(/^\//, ""), title: entry.question, doc_type: "faq", lang: "ja",
+    tags: [], body: entry.answer, body_format: "text", sections: [],
+    sources: entry.sourceUrl ? [{ title: entry.sourcePublisher ?? entry.sourceUrl, resource: entry.sourceUrl }] : [],
+    verified: [],
+    passages: [{ id: entry.id, heading_id: null, heading: [entry.question], text: entry.answer,
+      sources: entry.sourceUrl ? [{ title: entry.sourcePublisher ?? entry.sourceUrl, resource: entry.sourceUrl }] : [] }],
+  })),
+  ...contactIndex.map((contact) => ({
+    url: contact.url.replace(/^\//, ""), title: contact.question, doc_type: "reference", lang: "ja",
+    tags: [], body: contact.answer, body_format: "text", sections: [],
+    sources: [{ title: contact.sourcePublisher, resource: contact.sourceUrl }], verified: [],
+    passages: [{ id: contact.id, heading_id: null, heading: [contact.question], text: contact.answer,
+      sources: [{ title: contact.sourcePublisher, resource: contact.sourceUrl }] }],
+  })),
+  ...(contacts.length ? [{
+    url: "contact-data.html", title: "窓口データ", doc_type: "dataset", lang: "ja", tags: [],
+    body: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(contacts.length)}件の窓口データです。`,
+    body_format: "text", sections: [],
+    sources: [{ title: sourceLabel, resource: snapshot.source, license: sourceTerms }], verified: [],
+    passages: [],
+    dataset: {
+      description: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(contacts.length)}件の窓口データです。`,
+      license: { id: sourceTerms },
+      publisher: { name: "空音", url: "https://sorane.dev" },
+      distributions: [{ title: "窓口データ", format: "JSON", accessURL: contactsData, media_type: "application/json" }],
+    },
+  }] : []),
+];
+write(join(dist, "assets/webmcp-content.json"), JSON.stringify({
+  schema_version: 1,
+  features: { find_passages: true, read_page: true, datasets: true, knowledge_packs: true },
+  pages: webmcpPages,
+  packs: orderedTopics.map((topic) => ({
+    id: topic.key, path: `okf/units/${topic.key}.okfc`, title: topic.label,
+    concept_count: topic.entries.length,
+    pages: topic.entries.map((entry) => entryUrl(entry).replace(/^\//, "")),
+  })),
+}));
+
 function hashedModule(name: string, source: string): string {
   const url = `/static/${name}-${createHash("sha256").update(source).digest("hex").slice(0, 16)}.mjs`;
   write(join(dist, url), source);
@@ -522,7 +563,7 @@ html("index.html", site.title, `
 <section class="hero" aria-labelledby="hero-heading">
   <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
   <h1 id="hero-heading">暮らしの手続きを、<br>用件から探す。</h1>
-  <form id="faq-search" data-index="${indexUrl}" data-related="${relatedUrl}" hidden>
+  <form id="faq-search" data-index="${indexUrl}" data-related="${relatedUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack" hidden>
     <label for="query">FAQ・窓口を検索</label>
     <div class="search-row">
       <input type="search" id="query" name="query" placeholder="例：児童手当 引っ越し" maxlength="120" autocomplete="off">
