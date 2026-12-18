@@ -502,6 +502,7 @@ try {
   assert.deepEqual(requests, [{ url: qaIndex, method: "GET" }]);
   await checkVoiceInput(qaUrl);
   await checkHomeAiAnswer(origin);
+  await checkChatView(origin, index);
   assert.deepEqual(errors, []);
   console.log("FAQ smoke checks passed for " + origin);
 } finally {
@@ -536,7 +537,7 @@ async function checkVoiceInput(qaUrl) {
     globalThis.SpeechRecognition = Recognition;
   });
 
-  for (const path of ["/", "/index.html", "/labs/qa.html", "/a-b-26.html"]) {
+  for (const path of ["/", "/index.html", "/chat.html", "/labs/qa.html", "/a-b-26.html"]) {
     const url = new URL(path, origin).href;
     const response = await page.request.get(url);
     assert.ok(response.ok());
@@ -646,4 +647,100 @@ async function checkHomeAiAnswer(origin) {
   await expect(panel.locator("[data-search-ai-sources] a").first()).toHaveAttribute("href", new URL("/a-b-26.html", origin).href);
   assert.deepEqual(pageErrors, []);
   await available.close();
+}
+
+async function checkChatView(origin, index) {
+  const chatUrl = new URL("/chat.html", origin).href;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.addInitScript(() => { delete globalThis.LanguageModel; });
+  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  await page.locator(".site-nav").getByRole("link", { name: "チャットで探す" }).click();
+  await expect(page).toHaveURL(chatUrl);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("くらしの行政FAQ チャット");
+  await expect(page.locator("#chat-log .chat-choice", { hasText: "子育て" }).first()).toBeVisible();
+
+  await page.locator("#chat-log .chat-choice", { hasText: "子育て" }).first().click();
+  await expect(page.locator("#chat-log .chat-msg--user").last()).toHaveText("子育て");
+  const sampleChoice = page.locator("#chat-log .chat-msg--bot").last().locator("button.chat-choice").first();
+  await expect(sampleChoice).toBeVisible();
+  const sampleId = await sampleChoice.getAttribute("data-faq-id");
+  const sampleQuestion = (await sampleChoice.textContent()).trim();
+  await sampleChoice.click();
+  const sampleEntry = index.find((item) => item.kind === "faq" && (sampleId ? item.id === sampleId : item.question === sampleQuestion));
+  assert.ok(sampleEntry, "Clicked sample FAQ should exist in search index");
+  await expect(page.locator("#chat-log blockquote.chat-quote").last()).toHaveText(sampleEntry.answer);
+
+  await expect(page.locator("#chat-ai-status")).toContainText("検索結果と選択肢で案内します");
+  await page.locator("#chat-input").fill("引っ越すけど子ども手当はどうなる？");
+  await page.locator("#chat-form").getByRole("button", { name: "送信" }).click();
+  await expect(page.locator("#chat-log a[href='/a-b-26.html#answer']").first()).toBeVisible();
+  assert.deepEqual(pageErrors, []);
+  await page.close();
+
+  const aiChat = await browser.newPage();
+  const aiErrors = [];
+  aiChat.on("pageerror", (error) => aiErrors.push(error.message));
+  await aiChat.addInitScript(() => {
+    let prepared = false;
+    globalThis.LanguageModel = {
+      availability: async () => (prepared ? "available" : "downloadable"),
+      create: async (options) => {
+        if (!prepared && !navigator.userActivation.isActive) throw new Error("User activation needed");
+        prepared = true;
+        return {
+          destroy() {},
+          async prompt(input, { responseConstraint } = {}) {
+            if (responseConstraint?.required?.[0] === "source") {
+              const parsed = JSON.parse(input);
+              if (!parsed.passages?.length || options.expectedOutputs[0].languages[0] !== "ja") {
+                throw new Error("Expected Japanese strict selection input");
+              }
+              return JSON.stringify({ source: 1 });
+            }
+            return JSON.stringify({ keywords: [] });
+          },
+          async *promptStreaming(input) {
+            if (!input.includes("<sources>")) throw new Error("Expected grounded summary prompt");
+            yield "転入先の市区町村で";
+            yield "15日以内に手続きが必要です [1]。";
+          },
+        };
+      },
+    };
+  });
+  await aiChat.goto(chatUrl, { waitUntil: "domcontentloaded" });
+  await aiChat.getByRole("button", { name: "端末内AIを準備する" }).click();
+  await expect(aiChat.locator("#chat-ai-status")).toContainText("端末内AIを利用できます");
+
+  await aiChat.locator("#chat-input").fill("引っ越すけど子ども手当はどうなる？");
+  await aiChat.locator("#chat-form").getByRole("button", { name: "送信" }).click();
+  const expectedAnswer = index.find(({ id }) => id === "A-b-26").answer;
+  await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
+  await expect(aiChat.locator("#chat-log .chat-card-links a[href='/a-b-26.html#answer']").last()).toBeVisible();
+
+  await aiChat.getByRole("button", { name: "要約（会話）モードで試す" }).last().click();
+  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="summary"]')).toBeChecked();
+  await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
+  await expect(aiChat.locator("#chat-log .chat-citations a[href='/a-b-26.html#answer']").last()).toBeVisible();
+
+  const apiPosts = [];
+  aiChat.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/search") {
+      apiPosts.push(request.url());
+    }
+  });
+  await aiChat.locator("#chat-online-toggle").uncheck();
+  await aiChat.locator("#chat-input").fill("A-b-26");
+  await aiChat.locator("#chat-form").getByRole("button", { name: "送信" }).click();
+  await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
+  await expect(aiChat.locator("#chat-log .chat-badges").last()).toContainText("端末内検索");
+  assert.deepEqual(apiPosts, []);
+
+  await aiChat.getByRole("button", { name: "はじめから" }).click();
+  await expect(aiChat.locator("#chat-log .chat-msg")).toHaveCount(1);
+  await expect(aiChat.locator("#chat-log .chat-choice", { hasText: "子育て" }).first()).toBeVisible();
+  assert.deepEqual(aiErrors, []);
+  await aiChat.close();
 }

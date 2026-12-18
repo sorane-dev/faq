@@ -59,6 +59,17 @@ Govbotは総務省が配布するデータです。現行JSONとWebMCPの `sourc
 
 Govbotの原本で「種苗法」に誤分類された質問は、公式案内と照合し、食品ロス削減、食品リサイクル、容器包装の識別表示の分野に掲載します。質問と回答は元のIDのページと整形済みデータに収録し、農林水産省・経済産業省の案内も掲載します。原本のExcelは配布元から取得できます。
 
+## チャットビューとローカル推論（`/chat.html`）
+
+[`/chat.html`](https://faq.sorane.dev/chat.html) は、選択肢ボタンと自由入力・音声入力を併用できる Govbot 風の対話ビューです。オンライン時は「オンライン検索を併用」を有効にすることで `/api/search`（セマンティック検索・窓口検索）と端末内インデックス検索を組み合わせ、オフライン時やトグル無効時は端末内の保存データ／静的インデックスだけで動作します。
+
+端末内AI（Chrome Web Prompt API `LanguageModel`）が利用できる環境では、画面上で回答方式を切り替えられます。
+
+- **厳格（引用）モード（`strict`）**: 検索結果から質問に直接答える公式FAQ原文を1件選び、引用カードと出典リンクを表示します。
+- **要約（会話）モード（`summary`）**: 検索結果の上位候補をもとに端末内で要点をまとめ、出典番号付きで表示します。
+
+推論プロバイダーは [`static/local-ai.mjs`](static/local-ai.mjs) に分離しており、将来の iOS（Apple Foundation Models）/ Android（ML Kit GenAI Prompt API）アプリ化に向けて `globalThis.__soraneLocalAi` ブリッジを最優先で差し替えられる設計です。
+
 ## ChromeのAIでFAQを探す実験
 
 [`/labs/qa.html`](https://faq.sorane.dev/labs/qa.html) は「FAQデータ」の下部から開けます。既存の静的検索インデックスから関連FAQを最大4件取得し、質問中の用語と対応する候補をChromeの [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) に渡します。モデルは質問に直接答えるFAQを最大1件選びます。回答欄には選ばれたFAQの掲載本文とリンクを表示します。質問や回答の送信・保存は行いません。日本語のモデルを利用できないブラウザーでは関連FAQを表示します。

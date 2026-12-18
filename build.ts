@@ -83,6 +83,7 @@ const themeVersion = createHash("sha256").update(readFileSync(
 )).digest("hex").slice(0, 12);
 const pageSize = 40;
 const qaPath = "labs/qa.html";
+const chatPath = "chat.html";
 
 const exampleQueries = [
   ["児童手当・引っ越し", "児童手当 引っ越し"],
@@ -197,7 +198,7 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     lang: "ja",
     pageKind: "website",
     faviconUrl: site.favicon,
-    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/data.html">FAQデータ</a>${
+    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a><a href="/chat.html">チャットで探す</a><a href="/data.html">FAQデータ</a>${
       collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
     }</nav>`,
     extraHead,
@@ -529,6 +530,43 @@ const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", 
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 const qaScriptUrl = hashedModule("qa", readFileSync(join(cwd, "static", "qa.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl)));
+const chatMenuPayload = {
+  checkedAt: collection?.checkedAt ?? snapshot.date,
+  totalFaqs: entries.length,
+  totalContacts: contacts.length,
+  majorTopics: orderedTopics.slice(0, 8).map((topic) => ({
+    key: topic.key,
+    label: topic.label,
+    count: topic.entries.length,
+    url: topicUrl(topic),
+    samples: topic.entries.slice(0, 6).map((entry) => ({
+      id: entry.id,
+      question: entry.question.replace(/\s+/g, " "),
+      url: entryUrl(entry),
+    })),
+  })),
+  otherTopics: orderedTopics.slice(8).map((topic) => ({
+    key: topic.key,
+    label: topic.label,
+    count: topic.entries.length,
+    url: topicUrl(topic),
+    samples: topic.entries.slice(0, 6).map((entry) => ({
+      id: entry.id,
+      question: entry.question.replace(/\s+/g, " "),
+      url: entryUrl(entry),
+    })),
+  })),
+};
+const chatMenuJson = JSON.stringify(chatMenuPayload);
+const chatMenuHash = createHash("sha256").update(chatMenuJson).digest("hex").slice(0, 16);
+const chatMenuUrl = `/data/chat-menu-${chatMenuHash}.json`;
+write(join(dist, chatMenuUrl), chatMenuJson);
+const localAiScriptUrl = hashedModule("local-ai", readFileSync(join(cwd, "static", "local-ai.mjs"), "utf8"));
+const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "chat.mjs"), "utf8")
+  .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
+  .replace('"./qa.mjs"', JSON.stringify(qaScriptUrl))
+  .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl))
+  .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 
 const searchExamples = exampleQueries.map(([label, query]) =>
   `<a href="/#q=${encodeURIComponent(query)}">${escapeHtml(label)}</a>`).join("\n");
@@ -673,6 +711,66 @@ html(qaPath, "AIでFAQを探す（実験）", `
   </section>
 </article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`, voiceScript]);
 
+html(chatPath, "チャットで探す", `
+<p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / チャットで探す</p>
+<section class="chat-app" aria-labelledby="chat-heading">
+  <header class="chat-bar">
+    <div class="chat-bar-brand">
+      <span class="chat-avatar" aria-hidden="true">FAQ</span>
+      <div>
+        <h1 id="chat-heading">くらしの行政FAQ チャット</h1>
+        <p class="chat-subtitle">分野の選択と質問入力で公的FAQ・窓口を探せます（端末内AI対応・非公式ビュー）</p>
+      </div>
+    </div>
+    <button type="button" id="chat-reset" class="secondary">はじめから</button>
+  </header>
+  <div class="chat-controls">
+    <fieldset class="chat-mode-switch">
+      <legend>ローカルAIの回答方式</legend>
+      <label class="chat-mode-option">
+        <input type="radio" name="chat-ai-mode" value="strict" checked>
+        <span>厳格（引用）</span>
+      </label>
+      <label class="chat-mode-option">
+        <input type="radio" name="chat-ai-mode" value="summary">
+        <span>要約（会話）</span>
+      </label>
+    </fieldset>
+    <label class="chat-online-option">
+      <input type="checkbox" id="chat-online-toggle" checked>
+      <span>オンライン検索を併用</span>
+    </label>
+  </div>
+  <div class="chat-ai-strip">
+    <p id="chat-ai-status" role="status"></p>
+    <button type="button" id="chat-ai-setup" class="secondary" hidden>端末内AIを準備する</button>
+  </div>
+  <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
+  <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" hidden>
+    <label for="chat-input" class="sr-only">質問や手続き名を入力</label>
+    <div class="search-row">
+      <input id="chat-input" type="search" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
+      <button type="submit">送信</button>
+    </div>
+    <div class="chat-composer-tools">
+      ${contacts.length ? '<button type="button" id="chat-contact-btn" class="secondary" aria-pressed="false">相談窓口を探す</button>' : ""}
+      ${voiceControls()}
+    </div>
+    <p class="chat-composer-note">「オンライン検索を併用」が有効で接続中の場合は検索語を <code>/api/search</code> へ送ります。端末内AIの処理は端末内で完結します。</p>
+  </form>
+  <noscript><p>チャット画面を使うにはJavaScriptを有効にしてください。<a href="/#topics">分野別のFAQ</a>や<a href="/#contacts">窓口一覧</a>も閲覧できます。</p></noscript>
+  <details class="chat-about">
+    <summary>このチャット画面とデータの出典について</summary>
+    <p>この画面は総務省「国・地方共通相談チャットボット（Govbot）」の公開データおよび各府省庁等の公開FAQ（${entryCount}件・${topics.size}分野${contacts.length ? `・窓口${countFormat.format(contacts.length)}件` : ""}）を空音が整形して提供する非公式ビューです。</p>
+    <p>「厳格（引用）」モードでは端末内AIが該当する公式FAQ原文を選びます。「要約（会話）」モードでは検索結果をもとに端末内AIが要点をまとめます。手続きの前に必ず出典・公式ページをご確認ください。</p>
+  </details>
+</section>`, [
+  '<link rel="manifest" href="/manifest.webmanifest">',
+  '<meta name="theme-color" content="#174755">',
+  `<script type="module" src="${chatScriptUrl}"></script>`,
+  voiceScript,
+]);
+
 for (const topic of orderedTopics) {
   const pages = Math.ceil(topic.entries.length / pageSize);
   for (let page = 1; page <= pages; page++) {
@@ -743,6 +841,7 @@ const pack = {
   checkedAt: collection?.checkedAt ?? snapshot.date,
   home: snapshotAsset("index.html", "static/offline-home", "html"),
   detail: snapshotAsset(offlineDetail, "static/offline-detail", "html"),
+  chat: snapshotAsset(chatPath, "static/offline-chat", "html"),
   index: indexUrl,
   related: relatedUrl,
   contacts: snapshotAsset(contactsData, "data/offline-contacts", "json", '{"entries":[]}'),
@@ -756,6 +855,7 @@ const pack = {
   }),
   assets: [
     searchScriptUrl, webmcpScriptUrl, aiAnswerScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
+    chatMenuUrl, localAiScriptUrl, chatScriptUrl, qaScriptUrl, voiceScriptUrl, readingScriptUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };
@@ -791,7 +891,7 @@ const headers = join(dist, "_headers");
 const baseHeaders = readFileSync(headers, "utf8").replace(
   "Cache-Control: public, max-age=31536000, immutable",
   "Cache-Control: public, max-age=300",
-) + "\n/sw.js\n  Cache-Control: no-cache\n/offline.json\n  Cache-Control: no-cache\n/static/offline-home-*\n  X-Robots-Tag: noindex\n";
+) + "\n/sw.js\n  Cache-Control: no-cache\n/offline.json\n  Cache-Control: no-cache\n/static/offline-home-*\n  X-Robots-Tag: noindex\n/static/offline-chat-*\n  X-Robots-Tag: noindex\n";
 const policy = baseHeaders.match(/^  Permissions-Policy: (.+)$/m)?.[1];
 if (!policy?.includes("microphone=()")) throw new Error("Missing default microphone policy");
 const speechPolicy = policy.replace("microphone=()", "microphone=(self)") + ", on-device-speech-recognition=(self)";
@@ -799,6 +899,6 @@ const speechPolicy = policy.replace("microphone=()", "microphone=(self)") + ", o
 write(headers, baseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
   ["/:page", "/:directory/*"].map((path) =>
     `\n${path}\n  Permissions-Policy: ${policy}\n`).join("") +
-  ["/", "/index.html", `/${qaPath}`].map((path) =>
+  ["/", "/index.html", `/${chatPath}`, `/${qaPath}`].map((path) =>
     `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join(""));
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);

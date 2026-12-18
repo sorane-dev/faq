@@ -124,6 +124,13 @@ function verifyPackagedBundleStandalone(bundleDir) {
     assert.match(qaPage.headers["permissions-policy"], /microphone=\\(self\\)/);
     assert.doesNotMatch(qaPage.headers["permissions-policy"], /microphone=\\(\\)/);
 
+    const chatPage = await handler(v1Event("GET", "/chat.html"));
+    assert.equal(chatPage.statusCode, 200);
+    assert.match(chatPage.body, /くらしの行政FAQ チャット/);
+    assert.match(chatPage.headers["permissions-policy"], /microphone=\\(self\\)/);
+    assert.match(chatPage.headers["permissions-policy"], /on-device-speech-recognition=\\(self\\)/);
+    assert.doesNotMatch(chatPage.headers["permissions-policy"], /microphone=\\(\\)/);
+
     const favicon = await handler(v1Event("GET", "/favicon.ico"));
     assert.equal(favicon.statusCode, 200);
     assert.equal(favicon.isBase64Encoded, true);
@@ -334,7 +341,7 @@ async function main() {
     });
     assert.equal(oversizedRes.status, 413);
 
-    for (const checkPath of ["/", "/index.html", "/labs/qa.html", "/a-b-26.html"]) {
+    for (const checkPath of ["/", "/index.html", "/chat.html", "/labs/qa.html", "/a-b-26.html"]) {
       const res = await fetch(`${origin}${checkPath}`);
       assert.equal(res.status, 200, `Expected 200 for ${checkPath}`);
       const policy = res.headers.get("permissions-policy") ?? "";
