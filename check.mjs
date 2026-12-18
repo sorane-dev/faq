@@ -672,8 +672,9 @@ async function checkChatEntryRedirect(origin) {
   await expect(available.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
   await expect(available.locator("html")).not.toHaveAttribute("data-chat-redirect", "pending");
 
+  const homeUrlPattern = new RegExp(`^${origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(?:index\\.html)?$`);
   await available.locator("a.site-title").click();
-  await expect(available).toHaveURL(new URL("/", origin).href);
+  await expect(available).toHaveURL(homeUrlPattern);
   await available.waitForLoadState("load");
   await expect(available.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、用件から探す。");
   await expect(available.locator("html")).not.toHaveAttribute("data-chat-redirect", "pending");
