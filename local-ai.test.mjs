@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildStrictSelectionPrompt,
+  buildSummaryPrompt,
+  createLocalAiProvider,
+  dedupeRecords,
+  mergeCandidateLists,
+  normalizeAvailability,
+  parseExpandedKeywords,
+  parseStrictSelection,
+  resolveChatMode,
+  safeHref,
+} from "./static/local-ai.mjs";
+
+test("resolveChatMode and normalizeAvailability handle valid and fallback values", () => {
+  assert.equal(resolveChatMode("strict"), "strict");
+  assert.equal(resolveChatMode("summary"), "summary");
+  assert.equal(resolveChatMode("unknown"), "strict");
+  assert.equal(resolveChatMode(undefined), "strict");
+
+  assert.equal(normalizeAvailability("available"), "available");
+  assert.equal(normalizeAvailability("readily"), "available");
+  assert.equal(normalizeAvailability("downloadable"), "downloadable");
+  assert.equal(normalizeAvailability("after-download"), "downloadable");
+  assert.equal(normalizeAvailability("downloading"), "downloading");
+  assert.equal(normalizeAvailability("no"), "unavailable");
+  assert.equal(normalizeAvailability(undefined), "unavailable");
+});
+
+test("safeHref permits safe links and blocks unsafe protocols or traversal", () => {
+  assert.equal(safeHref("/a-b-26.html#answer"), "/a-b-26.html#answer");
+  assert.equal(safeHref("https://www.soumu.go.jp/"), "https://www.soumu.go.jp/");
+  assert.equal(safeHref("javascript:alert(1)"), "#");
+  assert.equal(safeHref("//evil.example/a"), "#");
+  assert.equal(safeHref("/\\evil.example"), "#");
+  assert.equal(safeHref("https://user:pass@example.com/"), "#");
+  assert.equal(safeHref("/foo\nbar"), "#");
+  assert.equal(safeHref("tel:0335804111"), "#");
+  assert.equal(safeHref("tel:0335804111", { allowTel: true }), "tel:0335804111");
+});
+
+test("dedupeRecords prefers original over distribution and mergeCandidateLists preserves order", () => {
+  const dist = {
+    id: "A-b-26",
+    kind: "faq",
+    question: "児童手当の申請",
+    answer: "転入先の市区町村で申請します。",
+    sourceRole: "distribution",
+  };
+  const orig = {
+    id: "orig-1",
+    kind: "faq",
+    question: "児童手当の申請",
+    answer: "転入先の市区町村で申請します。",
+    sourceRole: "original",
+  };
+  const contact = {
+    id: "P-20",
+    kind: "contact",
+    question: "法務省代表電話番号",
+    answer: "法務省全般のお問い合わせ",
+  };
+
+  const deduped = dedupeRecords([dist, orig, contact]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].id, "orig-1");
+  assert.equal(deduped[1].id, "P-20");
+
+  const merged = mergeCandidateLists([contact], [dist, orig], 2);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].id, "P-20");
+  assert.equal(merged[1].id, "orig-1");
+});
+
+test("buildStrictSelectionPrompt and parseStrictSelection validate JSON selection", () => {
+  const candidates = [
+    { question: "Q1", detail: "子育て", answer: "A1" },
+    { question: "Q2", detail: "税", answer: "A2" },
+  ];
+  const { systemPrompt, userPrompt, schema } = buildStrictSelectionPrompt("Q1?", candidates);
+  assert.match(systemPrompt, /sourceは0/);
+  assert.equal(schema.properties.source.type, "integer");
+  const parsedPrompt = JSON.parse(userPrompt);
+  assert.equal(parsedPrompt.passages.length, 2);
+  assert.equal(parsedPrompt.passages[0].source, 1);
+
+  assert.deepEqual(parseStrictSelection('{"source": 2}', candidates), { matched: candidates[1], sourceIndex: 2 });
+  assert.deepEqual(parseStrictSelection({ source: 0 }, candidates), { matched: null, sourceIndex: 0 });
+  assert.deepEqual(parseStrictSelection('{"source": 99}', candidates), { matched: null, sourceIndex: 0 });
+  assert.deepEqual(parseStrictSelection("not-json", candidates), { matched: null, sourceIndex: 0 });
+});
+
+test("buildSummaryPrompt caps history, numbers sources, and respects maxChars", () => {
+  const candidates = [
+    { question: "児童手当について", detail: "子育て", url: "/a-b-26.html", answer: "ア".repeat(2000) },
+    { question: "届出期限", detail: "子育て", url: "/a-b-27.html", answer: "イ".repeat(2000) },
+  ];
+  const { systemPrompt, userPrompt } = buildSummaryPrompt("手続きはいつまで？", candidates, {
+    history: ["最初の質問", "二つ目の質問", "直近の質問"],
+    maxChars: 900,
+  });
+  assert.match(systemPrompt, /\[1\]/);
+  assert.ok(!userPrompt.includes("最初の質問"), "should keep only last 2 turns");
+  assert.ok(userPrompt.includes("二つ目の質問"));
+  assert.ok(userPrompt.includes("直近の質問"));
+  assert.ok(userPrompt.includes("[1] 児童手当について"));
+  assert.ok(userPrompt.length <= 900, `expected <= 900 chars, got ${userPrompt.length}`);
+
+  const empty = buildSummaryPrompt("質問", [], {});
+  assert.match(empty.userPrompt, /参照できる出典がありません/);
+});
+
+test("parseExpandedKeywords dedupes, filters exact query, and caps at 4", () => {
+  const keywords = parseExpandedKeywords(
+    JSON.stringify({ keywords: ["児童手当", "児童手当", "転居 手続き", "転居 手続き", "支給要件", "申請期限", "届出窓口", "余分"] }),
+    "児童手当",
+  );
+  assert.deepEqual(keywords, ["転居 手続き", "支給要件", "申請期限", "届出窓口"]);
+  assert.deepEqual(parseExpandedKeywords("invalid", "q"), []);
+});
+
+test("createLocalAiProvider prefers native mobile bridge over Web Prompt API", async () => {
+  let bridgeCalls = 0;
+  let webCalls = 0;
+  const candidate = { id: "A-b-26", question: "転居したときの児童手当", answer: "15日以内に申請してください。" };
+  const provider = createLocalAiProvider({
+    lang: "ja",
+    bridge: {
+      label: "Apple Foundation Models",
+      async availability() {
+        bridgeCalls += 1;
+        return "available";
+      },
+      async expandKeywords() {
+        return ["児童手当", "転居"];
+      },
+      async selectStrictAnswer(question, candidates) {
+        assert.equal(question, "引っ越したら？");
+        return { source: candidates.length };
+      },
+      async summarizeAnswer(question, candidates, { onChunk }) {
+        onChunk?.("15日以内に申請してください [1]。");
+        return { text: "15日以内に申請してください [1]。", sources: candidates };
+      },
+    },
+    languageModel: {
+      async availability() {
+        webCalls += 1;
+        return "available";
+      },
+      async create() {
+        webCalls += 1;
+        throw new Error("Should not use Web Prompt API when bridge is present");
+      },
+    },
+  });
+
+  assert.equal(provider.id, "native-bridge");
+  assert.equal(provider.label, "Apple Foundation Models");
+  assert.equal(await provider.availability(), "available");
+  assert.deepEqual(await provider.expandKeywords("引っ越したら？"), ["児童手当", "転居"]);
+  assert.deepEqual(await provider.selectStrictAnswer("引っ越したら？", [candidate]), {
+    matched: candidate,
+    sourceIndex: 1,
+  });
+  let streamed = "";
+  const summary = await provider.summarizeAnswer("引っ越したら？", [candidate], {
+    onChunk(text) {
+      streamed = text;
+    },
+  });
+  assert.equal(streamed, "15日以内に申請してください [1]。");
+  assert.equal(summary.text, "15日以内に申請してください [1]。");
+  assert.equal(bridgeCalls, 1);
+  assert.equal(webCalls, 0);
+});
+
+test("createLocalAiProvider runs Web Prompt API prepare, strict selection, streaming summary, and destroys sessions", async () => {
+  let state = "downloadable";
+  let destroyed = 0;
+  let lastUsageCheck = false;
+  const candidate = { id: "A-b-26", question: "転居したときの児童手当", answer: "15日以内に申請してください。" };
+
+  const languageModel = {
+    async availability() {
+      return state;
+    },
+    async create(options) {
+      if (options.monitor) {
+        const listeners = [];
+        options.monitor({
+          addEventListener(name, fn) {
+            if (name === "downloadprogress") listeners.push(fn);
+          },
+        });
+        for (const fn of listeners) fn({ loaded: 0.5 });
+        for (const fn of listeners) fn({ loaded: 1 });
+        state = "available";
+      }
+      return {
+        inputQuota: 100,
+        async measureInputUsage() {
+          lastUsageCheck = true;
+          return 120;
+        },
+        destroy() {
+          destroyed += 1;
+        },
+        async prompt(input, promptOpts) {
+          if (promptOpts?.responseConstraint?.required?.[0] === "keywords") {
+            return JSON.stringify({ keywords: ["児童手当", "認定請求"] });
+          }
+          if (promptOpts?.responseConstraint?.required?.[0] === "source") {
+            return JSON.stringify({ source: 1 });
+          }
+          return "fallback response";
+        },
+        async *promptStreaming() {
+          yield "転入先の市区町村で";
+          yield "15日以内に申請が必要です [1]。";
+        },
+      };
+    },
+  };
+
+  const provider = createLocalAiProvider({ lang: "ja", bridge: undefined, languageModel });
+  assert.equal(provider.id, "web-prompt-api");
+  assert.equal(await provider.availability(), "downloadable");
+
+  const progressEvents = [];
+  assert.equal(await provider.prepare({ onProgress: (v) => progressEvents.push(v) }), "available");
+  assert.deepEqual(progressEvents, [0.5, 1]);
+  assert.equal(await provider.availability(), "available");
+
+  assert.deepEqual(await provider.expandKeywords("引っ越ししたら？"), ["児童手当", "認定請求"]);
+  assert.deepEqual(await provider.selectStrictAnswer("引っ越ししたら？", [candidate]), {
+    matched: candidate,
+    sourceIndex: 1,
+  });
+
+  const chunks = [];
+  const summary = await provider.summarizeAnswer("引っ越ししたら？", [candidate], {
+    onChunk: (partial) => chunks.push(partial),
+  });
+  assert.equal(lastUsageCheck, true);
+  assert.deepEqual(chunks, [
+    "転入先の市区町村で",
+    "転入先の市区町村で15日以内に申請が必要です [1]。",
+  ]);
+  assert.equal(summary.text, "転入先の市区町村で15日以内に申請が必要です [1]。");
+  assert.equal(destroyed, 4);
+});
+
+test("createLocalAiProvider falls back to session.prompt and cleans up on errors or unavailable API", async () => {
+  let destroyed = 0;
+  const candidate = { question: "Q", answer: "A" };
+  const promptOnlyProvider = createLocalAiProvider({
+    bridge: undefined,
+    languageModel: {
+      async availability() {
+        return "available";
+      },
+      async create() {
+        return {
+          destroy() {
+            destroyed += 1;
+          },
+          async prompt() {
+            return "要約テスト [1]。";
+          },
+        };
+      },
+    },
+  });
+
+  const result = await promptOnlyProvider.summarizeAnswer("Q", [candidate]);
+  assert.equal(result.text, "要約テスト [1]。");
+  assert.equal(destroyed, 1);
+
+  const errorProvider = createLocalAiProvider({
+    bridge: undefined,
+    languageModel: {
+      async availability() {
+        return "available";
+      },
+      async create() {
+        return {
+          destroy() {
+            destroyed += 1;
+          },
+          async prompt() {
+            throw new Error("Inference failed");
+          },
+        };
+      },
+    },
+  });
+  await assert.rejects(() => errorProvider.selectStrictAnswer("Q", [candidate]), /Inference failed/);
+  assert.equal(destroyed, 2);
+
+  const noneProvider = createLocalAiProvider({ bridge: undefined, languageModel: undefined });
+  assert.equal(noneProvider.id, "none");
+  assert.equal(await noneProvider.availability(), "unavailable");
+  assert.deepEqual(await noneProvider.selectStrictAnswer("Q", [candidate]), { matched: null, sourceIndex: 0 });
+  assert.deepEqual(await noneProvider.summarizeAnswer("Q", [candidate]), { text: "", sources: [] });
+});

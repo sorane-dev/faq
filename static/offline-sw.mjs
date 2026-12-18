@@ -8,7 +8,15 @@ async function prepare() {
   const response = await fetch(updatesUrl, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (!response.ok) throw new Error("Offline manifest unavailable");
   const pack = await response.json();
-  const files = [pack.home, pack.detail, pack.index, pack.related, pack.contacts, ...pack.assets];
+  const files = [
+    pack.home,
+    pack.detail,
+    ...(pack.chat ? [pack.chat] : []),
+    pack.index,
+    pack.related,
+    pack.contacts,
+    ...pack.assets,
+  ];
   if (!/^[a-f0-9]{16}$/.test(pack.version) || files.some((file) =>
     typeof file !== "string" || !file.startsWith("/") || new URL(file, self.location.origin).origin !== self.location.origin)) {
     throw new Error("Invalid offline manifest");
@@ -55,7 +63,11 @@ async function navigation(request, pathname) {
   }
   const pack = await savedSet();
   if (pack) {
-    const file = pathname === "/" || pathname === "/index.html" ? pack.home : pack.detail;
+    const file = pathname === "/" || pathname === "/index.html"
+      ? pack.home
+      : (pathname === "/chat.html" || pathname === "/chat") && pack.chat
+        ? pack.chat
+        : pack.detail;
     const response = await savedAsset(pack, file);
     if (response) return response;
   }
