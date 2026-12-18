@@ -659,6 +659,8 @@ async function checkChatView(origin, index) {
   await page.locator(".site-nav").getByRole("link", { name: "チャットで探す" }).click();
   await expect(page).toHaveURL(chatUrl);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("くらしの行政FAQ チャット");
+  await expect(page.locator("#chat-settings")).toBeHidden();
+  await expect(page.locator("#chat-ai-banner")).toBeHidden();
   await expect(page.locator("#chat-log .chat-choice", { hasText: "子育て" }).first()).toBeVisible();
 
   await page.locator("#chat-log .chat-choice", { hasText: "子育て" }).first().click();
@@ -672,10 +674,18 @@ async function checkChatView(origin, index) {
   assert.ok(sampleEntry, "Clicked sample FAQ should exist in search index");
   await expect(page.locator("#chat-log blockquote.chat-quote").last()).toHaveText(sampleEntry.answer);
 
+  await page.getByRole("button", { name: "設定" }).click();
+  await expect(page.locator("#chat-settings")).toBeVisible();
   await expect(page.locator("#chat-ai-status")).toContainText("検索結果と選択肢で案内します");
+  await page.getByRole("button", { name: "設定" }).click();
+  await expect(page.locator("#chat-settings")).toBeHidden();
+
   await page.locator("#chat-input").fill("引っ越すけど子ども手当はどうなる？");
   await page.locator("#chat-form").getByRole("button", { name: "送信" }).click();
   await expect(page.locator("#chat-log a[href='/a-b-26.html#answer']").first()).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "chat.html should fit 390px viewport");
   assert.deepEqual(pageErrors, []);
   await page.close();
 
@@ -749,21 +759,21 @@ async function checkChatView(origin, index) {
     };
   });
   await aiChat.goto(chatUrl, { waitUntil: "domcontentloaded" });
-  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="summary"]')).toBeChecked();
+  await expect(aiChat.locator("#chat-ai-banner")).toBeVisible();
   await aiChat.getByRole("button", { name: "端末内AIを準備する" }).click();
-  await expect(aiChat.locator("#chat-ai-status")).toContainText("端末内AIを利用できます");
+  await expect(aiChat.locator("#chat-ai-banner")).toBeHidden();
 
   await aiChat.locator("#chat-input").fill("引っ越すけど子ども手当はどうなる？");
   await aiChat.locator("#chat-form").getByRole("button", { name: "送信" }).click();
   const expectedAnswer = index.find(({ id }) => id === "A-b-26").answer;
-  await expect(aiChat.locator("#chat-log .chat-badges").last()).toContainText("セマンティック検索");
+  await expect(aiChat.locator("#chat-log .chat-meta").last()).toContainText("セマンティック検索");
   await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
   await expect(aiChat.locator("#chat-log .chat-summary").last()).not.toHaveAttribute("data-streaming", "true");
   await expect(aiChat.locator("#chat-log .chat-thinking")).toHaveCount(0);
+  await expect(aiChat.locator("#chat-log .chat-status-row").last()).toBeHidden();
   await expect(aiChat.locator("#chat-log .chat-citations a[href='/a-b-26.html#answer']").last()).toBeVisible();
 
-  await aiChat.getByRole("button", { name: "厳格（引用）モードで見る" }).last().click();
-  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="strict"]')).toBeChecked();
+  await aiChat.getByRole("button", { name: "原文で確認" }).last().click();
   await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
   await expect(aiChat.locator("#chat-log .chat-card-links a[href='/a-b-26.html#answer']").last()).toBeVisible();
 
@@ -773,11 +783,14 @@ async function checkChatView(origin, index) {
       apiPosts.push(request.url());
     }
   });
+  await aiChat.getByRole("button", { name: "設定" }).click();
+  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="strict"]')).toBeChecked();
   await aiChat.locator("#chat-online-toggle").uncheck();
+  await aiChat.getByRole("button", { name: "設定" }).click();
   await aiChat.locator("#chat-input").fill("A-b-26");
   await aiChat.locator("#chat-form").getByRole("button", { name: "送信" }).click();
   await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
-  await expect(aiChat.locator("#chat-log .chat-badges").last()).toContainText("端末内検索");
+  await expect(aiChat.locator("#chat-log .chat-meta").last()).toContainText("端末内検索");
   assert.deepEqual(apiPosts, []);
 
   await aiChat.getByRole("button", { name: "はじめから" }).click();

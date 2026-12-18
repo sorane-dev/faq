@@ -56,9 +56,14 @@ function buildContactDetails(contact) {
   return content;
 }
 
-function buildMetaLine(record) {
+function buildMetaLine(record, { short = false } = {}) {
+  if (short) {
+    const parts = [];
+    if (record.kind !== "faq") parts.push(kinds[record.kind] ?? "案内");
+    if (record.detail) parts.push(record.detail);
+    return parts.join(" · ");
+  }
   const parts = [kinds[record.kind] ?? "案内"];
-  if (record.related) parts.push("関連候補");
   if (record.detail) parts.push(record.detail);
   return parts.join(" · ");
 }
@@ -87,9 +92,12 @@ function mountChat(root) {
   const form = root.querySelector("#chat-form");
   const input = root.querySelector("#chat-input");
   const submitBtn = form?.querySelector('button[type="submit"]');
-  const contactBtn = root.querySelector("#chat-contact-btn");
   const logEl = root.querySelector("#chat-log");
   const resetBtn = root.querySelector("#chat-reset");
+  const settingsToggle = root.querySelector("#chat-settings-toggle");
+  const settingsEl = root.querySelector("#chat-settings");
+  const aiBannerEl = root.querySelector("#chat-ai-banner");
+  const aiBannerTextEl = root.querySelector("#chat-ai-banner-text");
   const aiStatusEl = root.querySelector("#chat-ai-status");
   const aiSetupBtn = root.querySelector("#chat-ai-setup");
   const onlineToggle = root.querySelector("#chat-online-toggle");
@@ -106,6 +114,24 @@ function mountChat(root) {
   let dataPromise;
   let offlineCache;
   let recentUserQuestions = [];
+
+  function setSettingsOpen(open) {
+    if (!settingsEl || !settingsToggle) return;
+    settingsEl.hidden = !open;
+    settingsToggle.setAttribute("aria-expanded", String(Boolean(open)));
+  }
+
+  settingsToggle?.addEventListener("click", () => {
+    if (!settingsEl) return;
+    setSettingsOpen(settingsEl.hidden);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !settingsEl || settingsEl.hidden) return;
+    const focusInside = settingsEl.contains(document.activeElement);
+    setSettingsOpen(false);
+    if (focusInside) settingsToggle?.focus();
+  });
 
   for (const radio of modeInputs) {
     radio.checked = radio.value === currentMode;
@@ -135,9 +161,6 @@ function mountChat(root) {
     input.placeholder = contactMode
       ? "例：法務省の代表電話、年金の相談窓口"
       : "例：引っ越すと児童手当はどうなりますか？";
-    if (contactBtn) {
-      contactBtn.setAttribute("aria-pressed", String(contactMode));
-    }
   }
 
   function scrollToLatest(node, { onlyIfNearBottom = false } = {}) {
@@ -217,12 +240,15 @@ function mountChat(root) {
   async function updateAiStatus() {
     const state = await provider.availability();
     lastAiState = state;
-    aiSetupBtn.hidden = state !== "downloadable" && state !== "downloading";
+    const needsDownload = state === "downloadable" || state === "downloading";
+    if (aiBannerEl) aiBannerEl.hidden = !needsDownload;
+    aiSetupBtn.hidden = !needsDownload;
     if (state === "available") {
       aiStatusEl.textContent = `端末内AIを利用できます（${provider.label}）。`;
       provider.warmUp?.(currentMode).catch(() => {});
-    } else if (!aiSetupBtn.hidden) {
-      aiStatusEl.textContent = "端末内AIの準備が必要です（初回のみモデル取得、未準備でも検索は利用できます）。";
+    } else if (needsDownload) {
+      aiStatusEl.textContent = "端末内AIの準備が必要です（初回のみモデル取得、未準備でも検索できます）。";
+      if (aiBannerTextEl) aiBannerTextEl.textContent = "端末内AIを準備すると、要約や該当FAQの選定を行えます。";
     } else {
       aiStatusEl.textContent = "このブラウザーでは端末内AIを利用できないため、検索結果と選択肢で案内します。";
     }
@@ -231,17 +257,22 @@ function mountChat(root) {
 
   async function prepareAi() {
     aiSetupBtn.disabled = true;
+    if (aiBannerTextEl) aiBannerTextEl.textContent = "端末内AIを準備しています…";
     aiStatusEl.textContent = "端末内AIを準備しています…";
     try {
       await provider.prepare({
         onProgress(loaded) {
           const pct = Math.max(0, Math.min(100, Math.round(loaded * 100)));
-          aiStatusEl.textContent = `端末内AIを準備しています（${pct}%）…`;
+          const msg = `端末内AIを準備しています（${pct}%）…`;
+          if (aiBannerTextEl) aiBannerTextEl.textContent = msg;
+          aiStatusEl.textContent = msg;
         },
       });
       return await updateAiStatus();
     } catch {
-      aiStatusEl.textContent = "端末内AIを準備できませんでした。検索結果と選択肢はそのまま使えます。";
+      const msg = "端末内AIを準備できませんでした。検索結果と選択肢はそのまま使えます。";
+      if (aiBannerTextEl) aiBannerTextEl.textContent = msg;
+      aiStatusEl.textContent = msg;
       return "unavailable";
     } finally {
       aiSetupBtn.disabled = false;
@@ -252,15 +283,22 @@ function mountChat(root) {
     prepareAi().catch(() => {});
   });
 
-  function renderChoiceButtons(container, items) {
-    const group = el("div", "chat-choices");
+  function renderChoiceButtons(container, items, { layout = "grid" } = {}) {
+    if (!items.length) return;
+    const classMap = {
+      grid: "chat-choices chat-topic-grid",
+      list: "chat-choices chat-question-list",
+      inline: "chat-subactions",
+    };
+    const group = el("div", classMap[layout] ?? classMap.grid);
+    const itemClass = layout === "inline" ? "chat-subaction" : "chat-choice";
     for (const item of items) {
       if (item.href) {
-        const link = el("a", "chat-choice chat-choice--link", item.label);
+        const link = el("a", layout === "inline" ? itemClass : `${itemClass} chat-choice--link`, item.label);
         link.href = safeHref(item.href);
         group.append(link);
       } else {
-        const button = el("button", "chat-choice", item.label);
+        const button = el("button", itemClass, item.label);
         button.type = "button";
         if (item.faqId) button.dataset.faqId = item.faqId;
         button.addEventListener("click", item.onClick);
@@ -272,7 +310,8 @@ function mountChat(root) {
 
   function renderFaqQuoteCard(container, record) {
     const card = el("div", "chat-card");
-    card.append(el("p", "chat-card-meta", buildMetaLine(record)));
+    const metaText = buildMetaLine(record);
+    if (metaText) card.append(el("p", "chat-card-meta", metaText));
     card.append(el("p", "chat-card-title", record.question));
 
     if (record.answerStatus === "official-referral" && record.answerReferralUrl) {
@@ -304,34 +343,41 @@ function mountChat(root) {
     container.append(card);
   }
 
-  function renderCandidateList(container, records, { heading, onPick } = {}) {
+  function renderCandidateList(container, records, { heading, onPick, compact = false } = {}) {
     if (!records.length) return;
     if (heading) container.append(el("p", "chat-subhead", heading));
     const list = el("ul", "chat-candidate-list");
     for (const record of records) {
       const item = el("li", "chat-candidate-item");
-      item.append(el("span", "chat-candidate-meta", buildMetaLine(record)));
+      if (!compact) {
+        const meta = buildMetaLine(record, { short: true });
+        if (meta) item.append(el("span", "chat-candidate-meta", meta));
+      }
 
       if (record.kind === "faq" && onPick) {
         const pickBtn = el("button", "chat-candidate-btn", record.question);
         pickBtn.type = "button";
         pickBtn.addEventListener("click", () => onPick(record));
         item.append(pickBtn);
-        const link = el("a", "chat-candidate-link", "回答ページ");
-        link.href = recordLinkHref(record);
-        item.append(link);
+        if (!compact) {
+          const link = el("a", "chat-candidate-link", "回答ページ");
+          link.href = recordLinkHref(record);
+          item.append(link);
+        }
       } else {
         const link = el("a", "chat-candidate-link", record.question);
         link.href = recordLinkHref(record);
         item.append(link);
       }
 
-      if (record.answer) {
-        const excerpt = record.answer.length > 120 ? `${record.answer.slice(0, 120)}…` : record.answer;
-        item.append(el("p", "chat-candidate-snippet", excerpt));
-      }
-      if (record.contact) {
-        item.append(buildContactDetails(record.contact));
+      if (!compact) {
+        if (record.answer) {
+          const excerpt = record.answer.length > 100 ? `${record.answer.slice(0, 100)}…` : record.answer;
+          item.append(el("p", "chat-candidate-snippet", excerpt));
+        }
+        if (record.contact) {
+          item.append(buildContactDetails(record.contact));
+        }
       }
       list.append(item);
     }
@@ -346,28 +392,31 @@ function mountChat(root) {
       const link = el("a", undefined, record.question);
       link.href = recordLinkHref(record);
       li.append(link);
-      if (record.detail) {
-        li.append(el("span", "chat-citation-detail", `（${record.detail}）`));
-      }
-      if (record.contact) {
-        li.append(buildContactDetails(record.contact));
-      }
       list.append(li);
     }
     container.append(list);
   }
 
+  function renderReplyFooter(container, metaText, action) {
+    const footer = el("div", "chat-footer");
+    footer.append(el("span", "chat-meta", metaText));
+    if (action) {
+      const btn = el("button", "chat-footer-action", action.label);
+      btn.type = "button";
+      btn.addEventListener("click", action.onClick);
+      footer.append(btn);
+    }
+    container.append(footer);
+  }
+
   function showFaqDetailBubble(record) {
     appendUserBubble(record.question);
     const { bubble } = appendBotBubble();
-    const badges = el("div", "chat-badges");
-    badges.append(el("span", "chat-badge", "公式FAQ原文"));
-    bubble.append(badges);
     renderFaqQuoteCard(bubble, record);
     renderChoiceButtons(bubble, [
       { label: "分野一覧に戻る", onClick: () => renderWelcome() },
       { label: "相談窓口を探す", onClick: () => startContactPrompt() },
-    ]);
+    ], { layout: "inline" });
     scrollToLatest(bubble);
   }
 
@@ -386,7 +435,7 @@ function mountChat(root) {
         },
       },
       { label: "窓口一覧ページを見る", href: "/#contacts" },
-    ]);
+    ], { layout: "inline" });
     input.focus();
   }
 
@@ -403,10 +452,11 @@ function mountChat(root) {
           label: topic.label,
           onClick: () => handleTopicSelect(topic),
         })),
+        { layout: "grid" },
       );
     } catch {
       bubble.append(el("p", "chat-text", "分野一覧を読み込めませんでした。下の入力欄から検索できます。"));
-      renderChoiceButtons(bubble, [{ label: "分野一覧ページを開く", href: "/#topics" }]);
+      renderChoiceButtons(bubble, [{ label: "分野一覧ページを開く", href: "/#topics" }], { layout: "inline" });
     }
   }
 
@@ -415,16 +465,21 @@ function mountChat(root) {
     const { bubble } = appendBotBubble();
     const samples = Array.isArray(topic.samples) ? topic.samples : [];
     bubble.append(
-      el("p", "chat-text", `「${topic.label}」（${Number(topic.count ?? 0).toLocaleString("ja-JP")}件）の代表的な質問です。項目を選ぶか、下の入力欄から具体的に質問してください。`),
+      el("p", "chat-text", `「${topic.label}」（${Number(topic.count ?? 0).toLocaleString("ja-JP")}件）の代表的な質問です。`),
     );
-    const items = samples.map((sample) => ({
-      label: sample.question,
-      faqId: sample.id,
-      onClick: () => handleSampleFaq(sample, topic),
-    }));
-    items.push({ label: `「${topic.label}」の全FAQを見る`, href: topic.url });
-    items.push({ label: "分野一覧に戻る", onClick: () => renderWelcome() });
-    renderChoiceButtons(bubble, items);
+    renderChoiceButtons(
+      bubble,
+      samples.map((sample) => ({
+        label: sample.question,
+        faqId: sample.id,
+        onClick: () => handleSampleFaq(sample, topic),
+      })),
+      { layout: "list" },
+    );
+    renderChoiceButtons(bubble, [
+      { label: `「${topic.label}」の全FAQを見る`, href: topic.url },
+      { label: "分野一覧に戻る", onClick: () => renderWelcome() },
+    ], { layout: "inline" });
     scrollToLatest(bubble);
   }
 
@@ -438,22 +493,19 @@ function mountChat(root) {
       const record = byId.get(String(sample.id).toLowerCase());
       if (!record) {
         status.textContent = "詳細ページでご確認ください。";
-        renderChoiceButtons(bubble, [{ label: sample.question, href: sample.url }]);
+        renderChoiceButtons(bubble, [{ label: sample.question, href: sample.url }], { layout: "inline" });
         return;
       }
       status.remove();
-      const badges = el("div", "chat-badges");
-      badges.append(el("span", "chat-badge", "公式FAQ原文"));
-      bubble.append(badges);
       renderFaqQuoteCard(bubble, record);
       renderChoiceButtons(bubble, [
         ...(topic ? [{ label: `「${topic.label}」の質問に戻る`, onClick: () => handleTopicSelect(topic) }] : []),
         { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-      ]);
+      ], { layout: "inline" });
       scrollToLatest(bubble);
     } catch {
       status.textContent = "FAQ本文を読み込めませんでした。ページリンクからご確認ください。";
-      renderChoiceButtons(bubble, [{ label: sample.question, href: sample.url }]);
+      renderChoiceButtons(bubble, [{ label: sample.question, href: sample.url }], { layout: "inline" });
     }
   }
 
@@ -461,27 +513,29 @@ function mountChat(root) {
     if (announce) appendUserBubble("分野一覧に戻る");
     const { bubble } = appendBotBubble();
     bubble.append(
-      el("p", "chat-text", "こんにちは。暮らしの行政手続きや制度について案内します。下の分野を選ぶか、入力欄に質問を入力してください。"),
+      el("p", "chat-text", "こんにちは。暮らしの手続きや制度をご案内します。分野を選ぶか、下の入力欄から質問してください。"),
     );
     try {
       const menu = await loadMenu();
-      const items = (menu.majorTopics ?? []).map((topic) => ({
+      const topicItems = (menu.majorTopics ?? []).map((topic) => ({
         label: topic.label,
         onClick: () => handleTopicSelect(topic),
       }));
+      renderChoiceButtons(bubble, topicItems, { layout: "grid" });
+      const subItems = [];
       if (menu.otherTopics?.length) {
-        items.push({ label: "すべての分野を見る", onClick: () => renderAllTopics() });
+        subItems.push({ label: "すべての分野を見る", onClick: () => renderAllTopics() });
       }
       if (menu.totalContacts) {
-        items.push({ label: "相談窓口を探す", onClick: () => startContactPrompt() });
+        subItems.push({ label: "相談窓口を探す", onClick: () => startContactPrompt() });
       }
-      renderChoiceButtons(bubble, items);
+      renderChoiceButtons(bubble, subItems, { layout: "inline" });
     } catch {
       bubble.append(el("p", "chat-text", "メニューを読み込めませんでした。下の入力欄から検索するか、分野一覧ページをご利用ください。"));
       renderChoiceButtons(bubble, [
         { label: "分野一覧を見る", href: "/#topics" },
         { label: "相談窓口を見る", href: "/#contacts" },
-      ]);
+      ], { layout: "inline" });
     }
     scrollToLatest(bubble);
   }
@@ -565,39 +619,40 @@ function mountChat(root) {
 
     appendUserBubble(
       reuseRetrieval
-        ? (activeMode === "summary" ? "要約（ストリーミング）モードで再確認" : "厳格（引用）モードで確認")
+        ? (activeMode === "summary" ? "要約でみる" : "原文で確認")
         : text,
     );
 
     const { bubble } = appendBotBubble();
-    const badges = el("div", "chat-badges");
-    badges.hidden = true;
     const statusRow = el("div", "chat-status-row");
     const thinkingEl = el("span", "chat-thinking");
     thinkingEl.setAttribute("aria-hidden", "true");
     thinkingEl.append(el("span"), el("span"), el("span"));
-    const statusEl = el("p", "chat-status", isContactQuery ? "相談窓口を探しています…" : "公開FAQと窓口を探しています…");
-    statusRow.append(thinkingEl, statusEl);
-    const inlineActions = el("div", "chat-inline-actions");
+    const statusEl = el("p", "chat-status", isContactQuery ? "相談窓口を探しています…" : "FAQと窓口を探しています…");
     const stopBtn = el("button", "secondary chat-stop-btn", "中断");
     stopBtn.type = "button";
     function stopThinking() {
       thinkingEl.remove();
     }
-    function clearInlineActions() {
-      if (inlineActions.contains(document.activeElement)) {
+    function clearStopBtn() {
+      if (document.activeElement === stopBtn) {
         input.focus();
       }
-      inlineActions.replaceChildren();
+      stopBtn.remove();
+    }
+    function hideStatusRow() {
+      stopThinking();
+      clearStopBtn();
+      statusRow.hidden = true;
     }
     stopBtn.addEventListener("click", () => {
       if (mySeq === requestSeq && activeController === controller) {
         controller.abort();
       }
     });
-    inlineActions.append(stopBtn);
+    statusRow.append(thinkingEl, statusEl, stopBtn);
     const bodyEl = el("div", "chat-answer-body");
-    bubble.append(badges, statusRow, inlineActions, bodyEl);
+    bubble.append(statusRow, bodyEl);
     scrollToLatest(bubble);
 
     let activeSummaryEl = null;
@@ -650,29 +705,15 @@ function mountChat(root) {
       }
 
       if (mySeq !== requestSeq) {
-        stopThinking();
-        clearInlineActions();
+        hideStatusRow();
         return;
       }
 
-      const badgeItems = [];
-      if (isContactQuery) {
-        badgeItems.push("相談窓口案内");
-      } else {
-        badgeItems.push(activeMode === "summary" ? "要約（ストリーミング）" : "厳格（引用のみ）");
-      }
-      if (retrieval.source === "semantic" || retrieval.source === "semantic-contact") {
-        badgeItems.push("セマンティック検索");
-      } else if (retrieval.source === "online") {
-        badgeItems.push("オンライン検索");
-      } else {
-        badgeItems.push("端末内検索");
-      }
-      if (aiState === "available" && !isContactQuery) {
-        badgeItems.push(provider.label);
-      }
-      badges.replaceChildren(...badgeItems.map((label) => el("span", "chat-badge", label)));
-      badges.hidden = false;
+      const retrievalLabel = (retrieval.source === "semantic" || retrieval.source === "semantic-contact")
+        ? "セマンティック検索"
+        : retrieval.source === "online"
+          ? "オンライン検索"
+          : "端末内検索";
 
       if (retrieval.expandedKeywords?.length) {
         bodyEl.append(el("p", "chat-expanded", `補足検索語: ${retrieval.expandedKeywords.join(" / ")}`));
@@ -680,44 +721,44 @@ function mountChat(root) {
 
       if (isContactQuery) {
         stopThinking();
-        clearInlineActions();
+        clearStopBtn();
         if (retrieval.results.length) {
-          statusEl.textContent = "相談窓口の候補が見つかりました。連絡先・受付時間をご確認ください。";
+          hideStatusRow();
           renderCandidateList(bodyEl, retrieval.results.slice(0, 5), { onPick: showFaqDetailBubble });
+          renderReplyFooter(bodyEl, `相談窓口 · ${retrievalLabel}`);
         } else {
           statusEl.textContent = "該当する相談窓口が見つかりませんでした。窓口一覧ページもご確認ください。";
         }
         renderChoiceButtons(bodyEl, [
           { label: "窓口一覧ページを見る", href: "/#contacts" },
           { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-        ]);
+        ], { layout: "inline" });
         return;
       }
 
       if (!retrieval.results.length) {
         stopThinking();
-        clearInlineActions();
+        clearStopBtn();
         statusEl.textContent = "該当する公式FAQや窓口が見つかりませんでした。短いキーワードや制度名でお試しください。";
         renderChoiceButtons(bodyEl, [
           { label: "分野一覧に戻る", onClick: () => renderWelcome() },
           { label: "相談窓口を探す", onClick: () => startContactPrompt() },
-        ]);
+        ], { layout: "inline" });
         return;
       }
 
       if (aiState !== "available") {
         stopThinking();
-        clearInlineActions();
+        clearStopBtn();
         statusEl.textContent = aiState === "unavailable"
-          ? "関連する公式FAQ・窓口を表示します（このブラウザーでは端末内AIは未対応です）。"
-          : "関連する公式FAQ・窓口を表示します。端末内AIを準備すると回答の選定・要約も行えます。";
+          ? "関連する公式FAQ・窓口を表示します。"
+          : "関連する公式FAQ・窓口を表示します（端末内AIを準備すると要約も行えます）。";
         renderCandidateList(bodyEl, retrieval.results.slice(0, 5), {
-          heading: "関連する公式FAQ・窓口（項目を選ぶと本文を表示します）",
           onPick: showFaqDetailBubble,
         });
-        const choices = [{ label: "分野一覧に戻る", onClick: () => renderWelcome() }];
+        const inlineChoices = [];
         if (aiState === "downloadable" || aiState === "downloading") {
-          choices.unshift({
+          inlineChoices.push({
             label: "端末内AIを準備して回答する",
             onClick: async () => {
               const ready = await prepareAi();
@@ -727,7 +768,8 @@ function mountChat(root) {
             },
           });
         }
-        renderChoiceButtons(bodyEl, choices);
+        renderChoiceButtons(bodyEl, inlineChoices, { layout: "inline" });
+        renderReplyFooter(bodyEl, retrievalLabel);
         return;
       }
 
@@ -735,28 +777,28 @@ function mountChat(root) {
         const strictPool = (retrieval.strictPool ?? []).slice(0, 4);
         if (!strictPool.length) {
           stopThinking();
-          clearInlineActions();
-          statusEl.textContent = "回答を直接裏付ける公式FAQを確認できませんでした。関連する候補・公式案内をご確認ください。";
+          clearStopBtn();
+          statusEl.textContent = "回答を直接裏付ける公式FAQを確認できませんでした。関連候補をご確認ください。";
           renderCandidateList(bodyEl, retrieval.results.slice(0, 5), {
-            heading: "関連する候補",
             onPick: showFaqDetailBubble,
           });
           renderChoiceButtons(bodyEl, [
             {
-              label: "要約（ストリーミング）モードで試す",
+              label: "要約でみる",
               onClick: () => handleQuestion(text, { modeOverride: "summary", reuseRetrieval: retrieval }),
             },
             { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-          ]);
+          ], { layout: "inline" });
           return;
         }
 
-        statusEl.textContent = "端末内AIが該当する公式FAQを選定しています…";
+        statusEl.textContent = "公式FAQを確認しています…";
         const pendingPreview = el("div", "chat-pending-preview");
         activePendingPreview = pendingPreview;
         renderCandidateList(pendingPreview, strictPool, {
-          heading: "確認中の公式FAQ候補（先に開くこともできます）",
+          heading: "確認中のFAQ候補",
           onPick: showFaqDetailBubble,
+          compact: true,
         });
         bodyEl.append(pendingPreview);
         scrollToLatest(bubble);
@@ -769,53 +811,48 @@ function mountChat(root) {
           if (activePendingPreview === pendingPreview) activePendingPreview = null;
         }
         if (mySeq !== requestSeq) {
-          stopThinking();
-          clearInlineActions();
+          hideStatusRow();
           return;
         }
-        stopThinking();
-        clearInlineActions();
 
         if (!matched) {
-          statusEl.textContent = "質問に直接答える公式FAQを特定できませんでした。関連候補からご確認ください。";
+          stopThinking();
+          clearStopBtn();
+          statusEl.textContent = "質問に直接答える公式FAQを特定できませんでした。関連候補をご確認ください。";
           renderCandidateList(bodyEl, retrieval.results.slice(0, 5), {
-            heading: "関連する候補",
             onPick: showFaqDetailBubble,
           });
           renderChoiceButtons(bodyEl, [
             {
-              label: "要約（ストリーミング）モードで試す",
+              label: "要約でみる",
               onClick: () => handleQuestion(text, { modeOverride: "summary", reuseRetrieval: retrieval }),
             },
             { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-          ]);
+          ], { layout: "inline" });
           return;
         }
 
-        statusEl.textContent = "根拠となる公式FAQが見つかりました。";
+        hideStatusRow();
         renderFaqQuoteCard(bodyEl, matched);
         const others = retrieval.results.filter((item) => item !== matched && item.url !== matched.url).slice(0, 3);
         if (others.length) {
-          renderCandidateList(bodyEl, others, {
-            heading: "あわせて確認できる候補",
-            onPick: showFaqDetailBubble,
-          });
+          const more = el("details", "chat-more");
+          more.append(el("summary", undefined, `その他の関連候補（${others.length}件）`));
+          renderCandidateList(more, others, { onPick: showFaqDetailBubble });
+          bodyEl.append(more);
         }
-        renderChoiceButtons(bodyEl, [
-          {
-            label: "要約（ストリーミング）モードで試す",
-            onClick: () => handleQuestion(text, { modeOverride: "summary", reuseRetrieval: retrieval }),
-          },
-          { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-        ]);
+        renderReplyFooter(bodyEl, `公式FAQ引用 · ${retrievalLabel}`, {
+          label: "要約でみる",
+          onClick: () => handleQuestion(text, { modeOverride: "summary", reuseRetrieval: retrieval }),
+        });
       } else {
         const summarySources = retrieval.results.slice(0, 4);
-        statusEl.textContent = "端末内AIが回答を準備しています…";
+        statusEl.textContent = "回答を準備しています…";
         const summaryEl = el("p", "chat-summary");
         summaryEl.dataset.streaming = "true";
         activeSummaryEl = summaryEl;
         const citationsWrap = el("div", "chat-citations-wrap");
-        citationsWrap.append(el("p", "chat-subhead", "参照している公式FAQ"));
+        citationsWrap.append(el("p", "chat-subhead", "参考FAQ"));
         renderCitations(citationsWrap, summarySources);
         activeCitationsWrap = citationsWrap;
         bodyEl.append(summaryEl, citationsWrap);
@@ -830,7 +867,7 @@ function mountChat(root) {
             if (!firstTokenSeen) {
               firstTokenSeen = true;
               stopThinking();
-              statusEl.textContent = "端末内AIが回答を生成しています…";
+              statusEl.textContent = "回答を生成しています…";
             }
             streamedText = partial;
             summaryEl.textContent = partial;
@@ -838,36 +875,38 @@ function mountChat(root) {
           },
         });
         if (mySeq !== requestSeq) {
-          stopThinking();
+          hideStatusRow();
           delete summaryEl.dataset.streaming;
           activeSummaryEl = null;
-          clearInlineActions();
           return;
         }
-        stopThinking();
         delete summaryEl.dataset.streaming;
         activeSummaryEl = null;
-        clearInlineActions();
 
         if (!summaryText) {
+          stopThinking();
+          clearStopBtn();
           summaryEl.remove();
           citationsWrap.remove();
           activeCitationsWrap = null;
           statusEl.textContent = "要約を生成できませんでした。下の候補をご確認ください。";
           renderCandidateList(bodyEl, retrieval.results.slice(0, 5), { onPick: showFaqDetailBubble });
+          renderChoiceButtons(bodyEl, [
+            {
+              label: "原文で確認",
+              onClick: () => handleQuestion(text, { modeOverride: "strict", reuseRetrieval: retrieval }),
+            },
+            { label: "分野一覧に戻る", onClick: () => renderWelcome() },
+          ], { layout: "inline" });
         } else {
+          hideStatusRow();
           summaryEl.textContent = summaryText;
-          statusEl.textContent = "端末内AIが検索結果をもとにまとめました。";
-          bodyEl.append(el("p", "chat-note", "端末内AIによる参考要約です。手続きの前に上の出典・公式ページをご確認ください。"));
           activeCitationsWrap = null;
-        }
-        renderChoiceButtons(bodyEl, [
-          {
-            label: "厳格（引用）モードで見る",
+          renderReplyFooter(bodyEl, `要約 · ${retrievalLabel}`, {
+            label: "原文で確認",
             onClick: () => handleQuestion(text, { modeOverride: "strict", reuseRetrieval: retrieval }),
-          },
-          { label: "分野一覧に戻る", onClick: () => renderWelcome() },
-        ]);
+          });
+        }
       }
 
       if (!reuseRetrieval) {
@@ -877,7 +916,7 @@ function mountChat(root) {
       stopThinking();
       activePendingPreview?.remove();
       if (activeSummaryEl) delete activeSummaryEl.dataset.streaming;
-      clearInlineActions();
+      clearStopBtn();
       if (mySeq !== requestSeq) {
         if (isAbortError(error)) {
           if (!streamedText) {
@@ -903,7 +942,7 @@ function mountChat(root) {
       activeSummaryEl?.remove();
       activeCitationsWrap?.remove();
       statusEl.textContent = "回答を完了できませんでした。時間をおくか、分野一覧からご確認ください。";
-      renderChoiceButtons(bodyEl, [{ label: "分野一覧に戻る", onClick: () => renderWelcome() }]);
+      renderChoiceButtons(bodyEl, [{ label: "分野一覧に戻る", onClick: () => renderWelcome() }], { layout: "inline" });
     } finally {
       if (activeController === controller) {
         activeController = null;
@@ -917,16 +956,6 @@ function mountChat(root) {
     if (!text) return;
     input.value = "";
     handleQuestion(text);
-  });
-
-  contactBtn?.addEventListener("click", () => {
-    const text = input.value.trim();
-    if (!text) {
-      startContactPrompt();
-      return;
-    }
-    input.value = "";
-    handleQuestion(text, { contactOnly: true });
   });
 
   resetBtn?.addEventListener("click", () => {
