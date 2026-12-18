@@ -35,15 +35,27 @@ function recordKey(record) {
     .join("\0");
 }
 
+function canonicalRecordUrl(record) {
+  if (typeof record?.url !== "string") return "";
+  const trimmed = record.url.trim();
+  if (!trimmed) return "";
+  return trimmed.split("#")[0].toLowerCase();
+}
+
 export function dedupeRecords(records) {
-  const positions = new Map();
+  const byContent = new Map();
+  const byUrl = new Map();
   const distinct = [];
   for (const record of Array.isArray(records) ? records : []) {
     if (!record || typeof record !== "object") continue;
     const key = recordKey(record);
-    const position = positions.get(key);
+    const urlPath = canonicalRecordUrl(record);
+    const urlKey = urlPath ? `${record.kind ?? ""}\0${urlPath}` : "";
+    const position = byContent.get(key) ?? (urlKey ? byUrl.get(urlKey) : undefined);
     if (position === undefined) {
-      positions.set(key, distinct.length);
+      const nextIndex = distinct.length;
+      byContent.set(key, nextIndex);
+      if (urlKey) byUrl.set(urlKey, nextIndex);
       distinct.push(record);
       continue;
     }
@@ -55,6 +67,8 @@ export function dedupeRecords(records) {
       && (!record.related || earlier.related)
     ) {
       distinct[position] = record;
+      byContent.set(key, position);
+      if (urlKey) byUrl.set(urlKey, position);
     }
   }
   return distinct;
@@ -62,6 +76,56 @@ export function dedupeRecords(records) {
 
 export function mergeCandidateLists(primary, extra, limit = 6) {
   return dedupeRecords([...(Array.isArray(primary) ? primary : []), ...(Array.isArray(extra) ? extra : [])]).slice(0, limit);
+}
+
+export function combineChatRetrieval({
+  queryText,
+  online,
+  localFaqs = [],
+  localRelated = [],
+  normalize,
+  limit = 8,
+  strictLimit = 4,
+} = {}) {
+  const safeLocalFaqs = Array.isArray(localFaqs) ? localFaqs : [];
+  const safeLocalRelated = Array.isArray(localRelated) ? localRelated : [];
+  const strictLocal = safeLocalFaqs.filter((record) => record?.canAnswer);
+  const onlineResults = Array.isArray(online?.results) ? online.results : [];
+
+  if (online?.retrieval === "semantic" && onlineResults.length) {
+    return {
+      results: mergeCandidateLists([...strictLocal, ...onlineResults], safeLocalFaqs, limit),
+      source: "semantic",
+      strictPool: mergeCandidateLists(
+        strictLocal,
+        onlineResults.filter((record) => record?.kind === "faq" && record.answer),
+        strictLimit,
+      ),
+    };
+  }
+
+  const results = mergeCandidateLists(
+    [...strictLocal, ...onlineResults, ...safeLocalFaqs, ...safeLocalRelated],
+    [],
+    limit,
+  );
+  const exactKey = typeof normalize === "function" ? normalize(queryText) : "";
+  const exactOnlineFaqs = exactKey
+    ? onlineResults.filter((record) =>
+        record?.kind === "faq"
+        && record.answer
+        && (
+          (typeof record.id === "string" && normalize(record.id) === exactKey)
+          || (typeof record.question === "string" && normalize(record.question) === exactKey)
+          || (typeof record.url === "string" && record.url.toLowerCase() === `/${exactKey}.html`)
+        ))
+    : [];
+
+  return {
+    results,
+    source: online ? "online" : "local",
+    strictPool: mergeCandidateLists(strictLocal, exactOnlineFaqs, strictLimit),
+  };
 }
 
 const STRICT_SCHEMA = {

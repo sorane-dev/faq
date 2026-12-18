@@ -1,8 +1,8 @@
 import { normalize, prepareIndex, prioritizeOtherKind, searchWithRelated } from "./search.mjs";
 import { prepareFaqs, retrieveFaqs } from "./qa.mjs";
 import {
+  combineChatRetrieval,
   createLocalAiProvider,
-  dedupeRecords,
   mergeCandidateLists,
   resolveChatMode,
   safeHref,
@@ -503,49 +503,33 @@ function mountChat(root) {
       return { results: localContacts, source: "local" };
     }
 
-    const online = await searchOnline(queryText, { signal }).catch(() => null);
-    signal?.throwIfAborted();
-
-    if (online?.retrieval === "semantic" && online.results.length) {
-      return {
-        results: dedupeRecords(online.results),
-        source: "semantic",
-        strictPool: online.results.filter((record) => record.kind === "faq" && record.answer).slice(0, 4),
-      };
-    }
-
-    const { all, faqs, loadRelated } = await loadRecords();
-    signal?.throwIfAborted();
-    const localFaqs = retrieveFaqs(faqs, queryText);
-    const localRelated = await searchWithRelated(all, queryText, undefined, loadRelated);
-    const strictLocal = localFaqs.filter((record) => record.canAnswer);
-    const merged = mergeCandidateLists(
-      [...strictLocal, ...(online?.results ?? []), ...localFaqs, ...localRelated],
-      [],
-      8,
-    );
-    if (!online) prioritizeOtherKind(merged, 8);
-
-    const exactKey = normalize(queryText);
-    const strictPool = mergeCandidateLists(
-      strictLocal,
-      (online?.results ?? []).filter((record) =>
-        record.kind === "faq"
-        && record.answer
-        && (
-          (typeof record.id === "string" && normalize(record.id) === exactKey)
-          || (typeof record.question === "string" && normalize(record.question) === exactKey)
-          || (typeof record.url === "string" && record.url.toLowerCase() === `/${exactKey}.html`)
-        ),
+    const [online, localResult] = await Promise.all([
+      searchOnline(queryText, { signal }).catch(() => null),
+      loadRecords().then(
+        (data) => ({ ok: true, data }),
+        (error) => ({ ok: false, error }),
       ),
-      4,
-    );
+    ]);
+    signal?.throwIfAborted();
+    if (!localResult.ok && !online) throw localResult.error;
 
-    return {
-      results: merged,
-      source: online ? "online" : "local",
-      strictPool,
-    };
+    const localData = localResult.ok ? localResult.data : null;
+    const localFaqs = localData ? retrieveFaqs(localData.faqs, queryText) : [];
+    const needsLocalRelated = !(online?.retrieval === "semantic" && online.results.length) && Boolean(localData);
+    const localRelated = needsLocalRelated
+      ? await searchWithRelated(localData.all, queryText, undefined, localData.loadRelated)
+      : [];
+    signal?.throwIfAborted();
+
+    const combined = combineChatRetrieval({
+      queryText,
+      online,
+      localFaqs,
+      localRelated,
+      normalize,
+    });
+    if (!online) prioritizeOtherKind(combined.results, 8);
+    return combined;
   }
 
   async function handleQuestion(rawText, { modeOverride, contactOnly, reuseRetrieval } = {}) {

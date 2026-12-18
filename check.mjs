@@ -682,6 +682,40 @@ async function checkChatView(origin, index) {
   const aiChat = await browser.newPage();
   const aiErrors = [];
   aiChat.on("pageerror", (error) => aiErrors.push(error.message));
+  const semanticFixtures = [
+    index.find(({ id }) => id === "A-b-27"),
+    index.find(({ id }) => id === "A-b-1"),
+    ...index.filter(({ kind, id }) => kind === "faq" && id !== "A-b-26" && id !== "A-b-27" && id !== "A-b-1"),
+  ]
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(({ kind, question, answer, detail, url, contact, sourceUrl, sourceRole, sourcePublisher, agency, agencyUrl, answerStatus, answerReferralUrl }) => ({
+      kind,
+      question,
+      answer: String(answer ?? "").slice(0, 1800),
+      detail,
+      url,
+      contact,
+      sourceUrl,
+      related: true,
+      sourceRole,
+      sourcePublisher,
+      agency,
+      agencyUrl,
+      answerStatus,
+      answerReferralUrl,
+    }));
+  await aiChat.route("**/api/search", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ retrieval: "semantic", results: semanticFixtures }),
+      });
+      return;
+    }
+    await route.continue();
+  });
   await aiChat.addInitScript(() => {
     let prepared = false;
     globalThis.LanguageModel = {
@@ -717,6 +751,7 @@ async function checkChatView(origin, index) {
   await aiChat.locator("#chat-input").fill("引っ越すけど子ども手当はどうなる？");
   await aiChat.locator("#chat-form").getByRole("button", { name: "送信" }).click();
   const expectedAnswer = index.find(({ id }) => id === "A-b-26").answer;
+  await expect(aiChat.locator("#chat-log .chat-badges").last()).toContainText("セマンティック検索");
   await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
   await expect(aiChat.locator("#chat-log .chat-card-links a[href='/a-b-26.html#answer']").last()).toBeVisible();
 
