@@ -1,4 +1,4 @@
-import { registerSearchTool } from "@sorane/search/assets/webmcp.mjs";
+import { registerContentTools, registerSearchTool } from "@sorane/search/assets/webmcp.mjs";
 import { setupAiAnswer } from "@sorane/search/assets/ai-answer.mjs";
 import { questionEvidence, rankRelated, relatedTerms } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
@@ -389,6 +389,10 @@ function mountSearch(form) {
     const firstNewIndex = rendered;
     addResults();
     hits.children[firstNewIndex]?.querySelector("a").focus();
+  });
+  registerContentTools(form, {
+    tokenizeQuery: (query) => normalize(query).split(/\s+/).filter(Boolean),
+    normalizeText: normalize,
   });
   registerSearchTool({
     description: "Search Japanese government FAQs, contact offices and official guides. Returns results with source URLs and excerpts, plus published contact channels and hours when available. When sourceRole is distribution, sourcePublisher identifies the data distributor. When present, agency and agencyUrl identify the institution and its official guide for the subject. An official-referral answerStatus directs you to answerReferralUrl for the authoritative guidance. Verify that related matches cover the question before using them to answer.",
