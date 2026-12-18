@@ -1,22 +1,18 @@
 import { registerContentTools, registerSearchTool } from "@sorane/search/assets/webmcp.mjs";
+import { executeChatRetrieval } from "./chat-retrieval.mjs";
 import {
-  hasLocalSearchAlias,
   normalize,
   prepareFaqs,
   prepareIndex,
   prioritizeOtherKind,
-  retrieveFaqs,
   searchWithRelated,
 } from "./search.mjs";
 import {
-  combineChatRetrieval,
   createLocalAiProvider,
   dedupeRecords,
-  hasContactIntent,
   mergeCandidateLists,
   resolveChatMode,
   safeHref,
-  selectRelevantContacts,
 } from "./local-ai.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
@@ -587,75 +583,17 @@ function mountChat(root) {
   }
 
   async function retrieveForQuery(queryText, { aiState, signal } = {}) {
-    const onlineEnabled = Boolean(onlineToggle?.checked && navigator.onLine);
-    const [online, saved] = await Promise.all([
-      onlineEnabled ? searchOnline(queryText, { signal }).catch(() => null) : Promise.resolve(null),
-      savedSet().catch(() => null),
-    ]);
+    const saved = await savedSet().catch(() => null);
     signal?.throwIfAborted();
-
-    const shouldLoadLocal = Boolean(
-      saved
-      || aiState === "available"
-      || hasLocalSearchAlias(queryText)
-      || online?.results?.some((item) => item?.relatedContactId)
-      || !onlineEnabled
-      || !online
-      || !online.results.length,
-    );
-
-    let localResult = { ok: false, data: null, error: null };
-    if (shouldLoadLocal) {
-      localResult = await loadRecords().then(
-        (data) => ({ ok: true, data, error: null }),
-        (error) => ({ ok: false, data: null, error }),
-      );
-      signal?.throwIfAborted();
-    }
-    if (!localResult.ok && !online) {
-      throw localResult.error ?? new Error("Search unavailable");
-    }
-
-    const localData = localResult.ok ? localResult.data : null;
-    const localFaqs = localData ? retrieveFaqs(localData.faqs, queryText) : [];
-    const needsLocalRelated = !(online?.retrieval === "semantic" && online.results.length) && Boolean(localData);
-    const localRelated = needsLocalRelated
-      ? await searchWithRelated(localData.all, queryText, undefined, localData.loadRelated)
-      : [];
-    signal?.throwIfAborted();
-
-    let combined = combineChatRetrieval({
+    return executeChatRetrieval({
       queryText,
-      online,
-      localFaqs,
-      localRelated,
-      normalize,
+      onlineEnabled: Boolean(onlineToggle?.checked && navigator.onLine),
+      aiState,
+      hasSavedOffline: Boolean(saved),
+      searchOnline,
+      loadRecords,
+      signal,
     });
-    if (!online) prioritizeOtherKind(combined.results, 8);
-
-    let contacts = selectRelevantContacts({
-      results: combined.results,
-      extraContacts: [...(online?.results ?? []), ...localRelated],
-      byId: localData?.byId,
-      limit: 3,
-    });
-
-    if (!contacts.length && onlineEnabled && (hasContactIntent(queryText) || !combined.results.length)) {
-      const routed = await searchOnline(queryText, { mode: "contact-routing", signal }).catch(() => null);
-      signal?.throwIfAborted();
-      if (routed?.routing === "matched" && routed.results.length) {
-        contacts = dedupeRecords(routed.results).slice(0, 3);
-        if (!combined.results.length) {
-          combined = { results: contacts, source: "semantic-contact", strictPool: [] };
-        }
-      }
-    }
-
-    return {
-      ...combined,
-      contacts,
-      savedAt: !online ? (localData?.savedAt ?? null) : null,
-    };
   }
 
   async function handleQuestion(rawText, { modeOverride, reuseRetrieval } = {}) {
