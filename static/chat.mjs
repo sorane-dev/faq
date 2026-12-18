@@ -11,7 +11,7 @@ import {
 import { readSaved, savedSet } from "./offline-data.mjs";
 
 const kinds = { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" };
-const modeStorageKey = "faq-chat-ai-mode";
+const modeStorageKey = "faq-chat-ai-mode-v2";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -163,6 +163,10 @@ function mountChat(root) {
       ? "例：法務省の代表電話、年金の相談窓口"
       : "例：引っ越すと児童手当はどうなりますか？";
   }
+
+  input.addEventListener("focus", () => {
+    if (lastAiState === "available") provider.warmUp?.(currentMode).catch(() => {});
+  });
 
   function scrollToLatest(node, { onlyIfNearBottom = false } = {}) {
     if (onlyIfNearBottom) {
@@ -613,7 +617,6 @@ function mountChat(root) {
     const mySeq = ++requestSeq;
 
     const activeMode = resolveChatMode(modeOverride ?? currentMode);
-    if (modeOverride) setModeUi(activeMode);
 
     const isContactQuery = Boolean(contactOnly ?? contactMode);
     if (contactMode) setContactMode(false);
@@ -663,44 +666,49 @@ function mountChat(root) {
 
     try {
       let retrieval = reuseRetrieval;
-      const aiState = await updateAiStatus();
-      signal.throwIfAborted();
-
+      let aiState;
       if (!retrieval) {
-        retrieval = await retrieveForQuery(text, { isContact: isContactQuery, signal });
+        [aiState, retrieval] = await Promise.all([
+          updateAiStatus(),
+          retrieveForQuery(text, { isContact: isContactQuery, signal }),
+        ]);
         signal.throwIfAborted();
+      } else {
+        aiState = await updateAiStatus();
+        signal.throwIfAborted();
+      }
 
-        if (
-          !isContactQuery
-          && aiState === "available"
-          && retrieval.results.length < 2
-          && !(retrieval.strictPool?.length)
-          && text.length >= 6
-        ) {
-          statusEl.textContent = "補足キーワードで再検索しています…";
-          const keywords = await provider.expandKeywords(text, { signal });
-          signal.throwIfAborted();
-          if (keywords.length) {
-            const extraAll = [];
-            const extraStrict = [];
-            const usedKeywords = [];
-            for (const kw of keywords.slice(0, 2)) {
-              const extra = await retrieveForQuery(kw, { isContact: false, signal });
-              signal.throwIfAborted();
-              if (extra.results.length) {
-                usedKeywords.push(kw);
-                extraAll.push(...extra.results);
-                extraStrict.push(...(extra.strictPool ?? []));
-              }
+      if (
+        !reuseRetrieval
+        && !isContactQuery
+        && aiState === "available"
+        && retrieval.results.length < 2
+        && !(retrieval.strictPool?.length)
+        && text.length >= 6
+      ) {
+        statusEl.textContent = "補足キーワードで再検索しています…";
+        const keywords = await provider.expandKeywords(text, { signal });
+        signal.throwIfAborted();
+        if (keywords.length) {
+          const extraAll = [];
+          const extraStrict = [];
+          const usedKeywords = [];
+          for (const kw of keywords.slice(0, 2)) {
+            const extra = await retrieveForQuery(kw, { isContact: false, signal });
+            signal.throwIfAborted();
+            if (extra.results.length) {
+              usedKeywords.push(kw);
+              extraAll.push(...extra.results);
+              extraStrict.push(...(extra.strictPool ?? []));
             }
-            if (extraAll.length) {
-              retrieval = {
-                ...retrieval,
-                results: mergeCandidateLists(retrieval.results, extraAll, 8),
-                strictPool: mergeCandidateLists(retrieval.strictPool, extraStrict, 4),
-                expandedKeywords: usedKeywords,
-              };
-            }
+          }
+          if (extraAll.length) {
+            retrieval = {
+              ...retrieval,
+              results: mergeCandidateLists(retrieval.results, extraAll, 8),
+              strictPool: mergeCandidateLists(retrieval.strictPool, extraStrict, 4),
+              expandedKeywords: usedKeywords,
+            };
           }
         }
       }
@@ -847,10 +855,11 @@ function mountChat(root) {
           onClick: () => handleQuestion(text, { modeOverride: "summary", reuseRetrieval: retrieval }),
         });
       } else {
-        const summarySources = retrieval.results.slice(0, 4);
-        statusEl.textContent = "回答を準備しています…";
+        const summarySources = retrieval.results.slice(0, 3);
+        statusEl.textContent = "端末内AIで回答を準備しています…";
         const summaryEl = el("p", "chat-summary");
         summaryEl.dataset.streaming = "true";
+        summaryEl.setAttribute("aria-busy", "true");
         activeSummaryEl = summaryEl;
         const citationsWrap = el("div", "chat-citations-wrap");
         citationsWrap.append(el("p", "chat-subhead", "参考FAQ"));
@@ -863,7 +872,7 @@ function mountChat(root) {
         const { text: summaryText } = await provider.summarizeAnswer(text, summarySources, {
           history: recentUserQuestions,
           signal,
-          onChunk(partial) {
+          onChunk(partial, delta) {
             if (mySeq !== requestSeq) return;
             if (!firstTokenSeen) {
               firstTokenSeen = true;
@@ -871,17 +880,23 @@ function mountChat(root) {
               statusEl.textContent = "回答を生成しています…";
             }
             streamedText = partial;
-            summaryEl.textContent = partial;
+            if (typeof delta === "string" && summaryEl.textContent.length + delta.length === partial.length) {
+              summaryEl.append(delta);
+            } else {
+              summaryEl.textContent = partial;
+            }
             scrollToLatest(summaryEl, { onlyIfNearBottom: true });
           },
         });
         if (mySeq !== requestSeq) {
           hideStatusRow();
           delete summaryEl.dataset.streaming;
+          summaryEl.removeAttribute("aria-busy");
           activeSummaryEl = null;
           return;
         }
         delete summaryEl.dataset.streaming;
+        summaryEl.removeAttribute("aria-busy");
         activeSummaryEl = null;
 
         if (!summaryText) {
@@ -916,7 +931,10 @@ function mountChat(root) {
     } catch (error) {
       stopThinking();
       activePendingPreview?.remove();
-      if (activeSummaryEl) delete activeSummaryEl.dataset.streaming;
+      if (activeSummaryEl) {
+        delete activeSummaryEl.dataset.streaming;
+        activeSummaryEl.removeAttribute("aria-busy");
+      }
       clearStopBtn();
       if (mySeq !== requestSeq) {
         if (isAbortError(error)) {
