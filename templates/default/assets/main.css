@@ -389,6 +389,8 @@ td, th { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left;
   border: 0;
 }
 
+html[data-chat-redirect="pending"] main { opacity: 0; }
+
 .chat-app {
   max-width: 50rem;
   margin: .85rem auto 2.5rem;

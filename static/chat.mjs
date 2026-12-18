@@ -1,6 +1,7 @@
 import { normalize, prepareIndex, prioritizeOtherKind, searchWithRelated } from "./search.mjs";
 import { prepareFaqs, retrieveFaqs } from "./qa.mjs";
 import {
+  ENTRY_VIEW_STORAGE_KEY,
   combineChatRetrieval,
   createLocalAiProvider,
   mergeCandidateLists,
@@ -981,8 +982,18 @@ function mountChat(root) {
     }
   }
 
+  function clearSearchPreference() {
+    try {
+      sessionStorage.removeItem(ENTRY_VIEW_STORAGE_KEY);
+    } catch {
+      // Ignore storage restrictions.
+    }
+  }
+
   window.addEventListener("hashchange", loadHashQuery);
+  window.addEventListener("pageshow", clearSearchPreference);
   window.addEventListener("pagehide", () => provider.dispose?.());
+  clearSearchPreference();
   form.hidden = false;
   if (submitBtn) submitBtn.disabled = false;
   updateAiStatus().catch(() => {});

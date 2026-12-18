@@ -374,7 +374,7 @@ function mountSearch(form) {
   function updateAddress(term, routeContact = false) {
     const params = new URLSearchParams({ q: term });
     if (routeContact) params.set("mode", "contact");
-    const address = term ? "#" + params : location.pathname;
+    const address = term ? "#" + params : `${location.pathname}${location.search}`;
     history.replaceState(null, "", address);
   }
 

@@ -562,6 +562,8 @@ const chatMenuHash = createHash("sha256").update(chatMenuJson).digest("hex").sli
 const chatMenuUrl = `/data/chat-menu-${chatMenuHash}.json`;
 write(join(dist, chatMenuUrl), chatMenuJson);
 const localAiScriptUrl = hashedModule("local-ai", readFileSync(join(cwd, "static", "local-ai.mjs"), "utf8"));
+const chatEntryScriptUrl = hashedModule("chat-entry", readFileSync(join(cwd, "static", "chat-entry.mjs"), "utf8")
+  .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl)));
 const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "chat.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./qa.mjs"', JSON.stringify(qaScriptUrl))
@@ -657,6 +659,8 @@ ${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
   '<meta name="theme-color" content="#174755">',
+  `<link rel="modulepreload" href="${localAiScriptUrl}">`,
+  `<script type="module" src="${chatEntryScriptUrl}"></script>`,
   `<script type="module" src="${searchScriptUrl}"></script>`,
   voiceScript,
   `<script type="module" src="${pwaScriptUrl}"></script>`,
@@ -712,7 +716,7 @@ html(qaPath, "AIでFAQを探す（実験）", `
 </article>`, ['<meta name="robots" content="noindex">', `<script type="module" src="${qaScriptUrl}"></script>`, voiceScript]);
 
 html(chatPath, "チャットで探す", `
-<p class="breadcrumb"><a href="/">FAQ・窓口を検索</a> / チャットで探す</p>
+<p class="breadcrumb"><a href="/?view=search">FAQ・窓口を検索</a> / チャットで探す</p>
 <section class="chat-app" aria-labelledby="chat-heading">
   <header class="chat-bar">
     <h1 id="chat-heading">くらしの行政FAQ チャット</h1>
@@ -847,7 +851,7 @@ const pack = {
   }),
   assets: [
     searchScriptUrl, webmcpScriptUrl, aiAnswerScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
-    chatMenuUrl, localAiScriptUrl, chatScriptUrl, qaScriptUrl, voiceScriptUrl, readingScriptUrl,
+    chatMenuUrl, localAiScriptUrl, chatEntryScriptUrl, chatScriptUrl, qaScriptUrl, voiceScriptUrl, readingScriptUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };
