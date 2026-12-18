@@ -17,7 +17,7 @@
     "build": "node --import tsx build.ts --collection",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs nta/nta.test.ts",
+    "test": "node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs nta/nta.test.ts cloudflare-auth.test.mjs",
     "verify:aws": "node aws/verify-parity.mjs"
   },
   "dependencies": {

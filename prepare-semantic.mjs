@@ -4,6 +4,11 @@ import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveAwsAuth } from "./aws-credentials.mjs";
 import { createBedrockAI, createBedrockClient } from "./bedrock.mjs";
+import {
+  formatCloudflareEmbeddingError,
+  readCloudflareErrorCodes,
+  validateCloudflareConfig,
+} from "./cloudflare-auth.mjs";
 import { decodeEmbedding } from "./semantic.mjs";
 import { parseSemanticCliArgs, resolveAssetPath, resolveVectorsPath } from "./semantic-cli.mjs";
 
@@ -20,7 +25,11 @@ let next = 0;
 if (profile.provider === "cloudflare") {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
-  if (!account || !/^[0-9a-f]{32}$/.test(account) || !token) {
+  const { issue } = validateCloudflareConfig({ token, accountId: account });
+  if (issue === "invalid_token_format") {
+    throw new Error("CLOUDFLARE_API_TOKEN must be a raw Cloudflare API token without whitespace or Bearer prefix");
+  }
+  if (issue) {
     throw new Error("Set valid CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN for embedding");
   }
   const modelUrl = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${profile.embeddingModel}`;
@@ -41,7 +50,8 @@ if (profile.provider === "cloudflare") {
         throw new Error("Embedding API returned an incomplete batch");
       }
       if (attempt === 3 || (response && response.status !== 429 && response.status < 500)) {
-        throw new Error(`Embedding API request failed (${response?.status ?? "timeout"})`);
+        const errorCodes = await readCloudflareErrorCodes(response);
+        throw new Error(formatCloudflareEmbeddingError(response?.status, errorCodes));
       }
       await response?.body?.cancel();
       await pause(1000 * 2 ** attempt);
