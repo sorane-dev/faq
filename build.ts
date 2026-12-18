@@ -541,8 +541,12 @@ const chatMenuHash = createHash("sha256").update(chatMenuJson).digest("hex").sli
 const chatMenuUrl = `/data/chat-menu-${chatMenuHash}.json`;
 write(join(dist, chatMenuUrl), chatMenuJson);
 const localAiScriptUrl = hashedModule("local-ai", readFileSync(join(cwd, "static", "local-ai.mjs"), "utf8"));
+const chatRetrievalScriptUrl = hashedModule("chat-retrieval", readFileSync(join(cwd, "static", "chat-retrieval.mjs"), "utf8")
+  .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
+  .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl)));
 const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "chat.mjs"), "utf8")
   .replace(JSON.stringify(webmcpSpecifier), JSON.stringify(webmcpScriptUrl))
+  .replace('"./chat-retrieval.mjs"', JSON.stringify(chatRetrievalScriptUrl))
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
@@ -780,7 +784,7 @@ const pack = {
   }),
   assets: [
     searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
-    chatMenuUrl, localAiScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
+    chatMenuUrl, localAiScriptUrl, chatRetrievalScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };

@@ -35,8 +35,9 @@ const assets = {
   "/index.json": records,
   "/related.json": buildRelatedIndex(records, normalize),
 };
-function fixture({ limited = false, modelFailure = false, vectorsAvailable = true, vectorData = vectors, ai, semanticBudgetMs } = {}) {
+function fixture({ limited = false, modelFailure = false, vectorsAvailable = true, vectorData = vectors, ai, semanticBudgetMs, logger } = {}) {
   const calls = [];
+  const logs = [];
   const env = {
     ASSETS: {
       async fetch(url) {
@@ -58,9 +59,13 @@ function fixture({ limited = false, modelFailure = false, vectorsAvailable = tru
     SEARCH_LIMIT: { async limit() { return { success: !limited }; } },
   };
   if (ai) env.AI = ai;
-  const worker = createWorker({ semanticBudgetMs });
+  const worker = createWorker({
+    semanticBudgetMs,
+    logger: logger ?? ((entry) => logs.push(entry)),
+  });
   return {
     calls,
+    logs,
     request(body, init = {}) {
       return worker.fetch(new Request("https://faq.sorane.dev/api/search", {
         method: "POST", body: JSON.stringify(body),
@@ -250,4 +255,113 @@ test("a deadline aborts inference and returns keyword results", async () => {
   const result = await response.json();
   assert.equal(result.retrieval, undefined);
   assert.ok(result.results.some(entry => entry.url === faq.url));
+});
+
+test("structured logs record retrieval paths, fallback reasons, counts, and latency breakdowns", async () => {
+  const sem = fixture();
+  const semRes = await sem.request({ query });
+  assert.equal(semRes.status, 200);
+  assert.equal(sem.logs.length, 1);
+  assert.equal(sem.logs[0].event, "api.search");
+  assert.equal(sem.logs[0].level, "info");
+  assert.equal(sem.logs[0].retrieval, "semantic");
+  assert.equal(sem.logs[0].mode, "search");
+  assert.equal(sem.logs[0].kind, "all");
+  assert.equal(sem.logs[0].zeroResults, false);
+  assert.equal(sem.logs[0].queryLength, query.length);
+  assert.equal(typeof sem.logs[0].latencyMs, "number");
+  assert.equal(typeof sem.logs[0].embedMs, "number");
+  assert.equal(typeof sem.logs[0].rerankMs, "number");
+
+  const noVec = fixture({ vectorsAvailable: false });
+  await noVec.request({ query });
+  assert.equal(noVec.logs[0].retrieval, "semantic-fallback");
+  assert.equal(noVec.logs[0].fallbackReason, "no-vectors");
+  assert.equal(noVec.logs[0].level, "warn");
+
+  const aiErr = fixture({ modelFailure: true });
+  await aiErr.request({ query });
+  assert.equal(aiErr.logs[0].retrieval, "semantic-fallback");
+  assert.equal(aiErr.logs[0].fallbackReason, "ai-error");
+
+  const incomplete = fixture({
+    ai: {
+      async embedQuery() { return axis; },
+      async rerank() { return [{ id: 0, score: 0.9 }]; },
+    },
+  });
+  await incomplete.request({ query });
+  assert.equal(incomplete.logs[0].retrieval, "semantic-fallback");
+  assert.equal(incomplete.logs[0].fallbackReason, "incomplete-rerank");
+
+  const timeout = fixture({
+    semanticBudgetMs: 60,
+    ai: {
+      async embedQuery() { return new Promise(() => {}); },
+      async rerank() { return []; },
+    },
+  });
+  await timeout.request({ query });
+  assert.equal(timeout.logs[0].retrieval, "semantic-fallback");
+  assert.equal(timeout.logs[0].fallbackReason, "timeout");
+
+  const exactContact = fixture();
+  await exactContact.request({ query: "03-1234-5678", mode: "contact-routing" });
+  assert.equal(exactContact.logs[0].retrieval, "contact-exact");
+  assert.equal(exactContact.logs[0].routing, "matched");
+  assert.equal(exactContact.logs[0].contactCount, 1);
+
+  const localGuard = fixture();
+  await localGuard.request({ query: "区役所の住民票担当の電話番号を教えて", mode: "contact-routing" });
+  assert.equal(localGuard.logs[0].retrieval, "contact-local-guard");
+  assert.equal(localGuard.logs[0].routing, "no-match");
+  assert.equal(localGuard.logs[0].zeroResults, true);
+
+  const rejected = fixture();
+  assert.equal((await rejected.request({ query: "" })).status, 400);
+  assert.equal(rejected.logs[0].status, 400);
+  assert.equal(rejected.logs[0].retrieval, "rejected");
+
+  const forbidden = fixture();
+  assert.equal((await forbidden.request({ query }, { headers: { "Content-Type": "application/json", Origin: "https://evil.example" } })).status, 403);
+  assert.equal(forbidden.logs[0].status, 403);
+
+  const limited = fixture({ limited: true });
+  assert.equal((await limited.request({ query })).status, 429);
+  assert.equal(limited.logs[0].status, 429);
+  assert.equal(limited.logs[0].rateLimited, true);
+});
+
+test("structured logs never contain query text or client IP addresses", async () => {
+  const sentinel = "極秘個人情報_PII_SENTINEL_98765";
+  const clientIp = "203.0.113.77";
+  const headers = { "Content-Type": "application/json", "CF-Connecting-IP": clientIp };
+
+  const ok = fixture();
+  await ok.request({ query: sentinel }, { headers });
+  await ok.request({ query: sentinel, mode: "contact-routing" }, { headers });
+
+  const fail = fixture({ modelFailure: true });
+  await fail.request({ query: sentinel }, { headers });
+
+  const limited = fixture({ limited: true });
+  await limited.request({ query: sentinel }, { headers });
+
+  const serialized = JSON.stringify([...ok.logs, ...fail.logs, ...limited.logs]);
+  assert.equal(serialized.includes(sentinel), false);
+  assert.equal(serialized.includes("極秘"), false);
+  assert.equal(serialized.includes("PII_SENTINEL"), false);
+  assert.equal(serialized.includes(clientIp), false);
+});
+
+test("throwing logger does not break /api/search responses", async () => {
+  const { request } = fixture({
+    logger() {
+      throw new Error("logger exploded");
+    },
+  });
+  const response = await request({ query });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.ok(data.results.some((entry) => entry.url === faq.url));
 });

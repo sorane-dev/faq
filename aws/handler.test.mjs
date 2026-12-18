@@ -778,3 +778,62 @@ test("logging guard verifies the account before sending search text to Bedrock",
     assert.equal(JSON.parse(result.body).retrieval, logging ? undefined : "semantic");
   }
 });
+
+test("createLambdaHandler emits privacy-safe structured logs and honors FAQ_LOG_LEVEL=silent", async (t) => {
+  const { root, distDir } = createFixtureDist({ includeVectors: true });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const logs = [];
+  const piiQuery = "極秘個人情報_BEDROCK_SENTINEL_12345";
+  const clientIp = "198.51.100.42";
+  const { mockFetch } = makeMockBedrockFetch(() => makeNormalizedVector({ 0: 1 }));
+  const lambda = createLambdaHandler({
+    assetsDir: distDir,
+    env: {
+      AWS_REGION: "ap-northeast-1",
+      AWS_ACCESS_KEY_ID: "AKIATESTKEY",
+      AWS_SECRET_ACCESS_KEY: "testsecretkey",
+      FAQ_AI_PROFILE: "bedrock-amazon",
+      FAQ_EMBEDDING_DIMENSIONS: "256",
+    },
+    fetch: mockFetch,
+    logger: (entry) => logs.push(entry),
+  });
+  const res = await lambda(v1Event({
+    method: "POST",
+    path: "/api/search",
+    headers: { "content-type": "application/json" },
+    body: { query: piiQuery },
+    sourceIp: clientIp,
+  }));
+  assert.equal(res.statusCode, 200);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].event, "api.search");
+  assert.equal(logs[0].provider, "bedrock");
+  assert.equal(logs[0].profile, "bedrock-amazon");
+  assert.equal(logs[0].queryLength, piiQuery.length);
+  assert.equal(typeof logs[0].latencyMs, "number");
+  const serialized = JSON.stringify(logs);
+  assert.equal(serialized.includes(piiQuery), false);
+  assert.equal(serialized.includes("BEDROCK_SENTINEL"), false);
+  assert.equal(serialized.includes(clientIp), false);
+
+  const silentLogs = [];
+  const origLog = console.log;
+  console.log = (...args) => silentLogs.push(args.join(" "));
+  try {
+    const silentLambda = createLambdaHandler({
+      assetsDir: distDir,
+      env: { FAQ_DISABLE_AI: "true", FAQ_LOG_LEVEL: "silent" },
+    });
+    const silentRes = await silentLambda(v1Event({
+      method: "POST",
+      path: "/api/search",
+      headers: { "content-type": "application/json" },
+      body: { query: "住民票" },
+    }));
+    assert.equal(silentRes.statusCode, 200);
+    assert.equal(silentLogs.length, 0);
+  } finally {
+    console.log = origLog;
+  }
+});

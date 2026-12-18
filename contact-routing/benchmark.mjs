@@ -58,6 +58,7 @@ const activeContactThresholds = {
 };
 const worker = createWorker({
   semantic: profile,
+  logger: () => {},
   selectContactResult: (ranked) => selectContact(ranked, activeContactThresholds),
 });
 const idsByUrl = new Map(contacts.map(({ id, url }) => [url, id]));

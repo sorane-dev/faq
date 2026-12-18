@@ -1,0 +1,11 @@
+{"id":"chat-alias-01","group":"alias","query":"引っ越すけど子ども手当はどうなる？","expectedFaqs":["a-b-26"],"expectedContacts":[]}
+{"id":"chat-alias-02","group":"alias","query":"マイナカードをなくしたらどうすればいい？","expectedFaqs":["b-b-12"],"expectedContacts":[]}
+{"id":"chat-link-01","group":"linked-contact","query":"D-e-03","expectedFaqs":["d-e-03"],"expectedContacts":["U-15"]}
+{"id":"chat-link-02","group":"linked-contact","query":"ねんきんダイヤル","expectedFaqs":["d-e-03"],"expectedContacts":["U-15"]}
+{"id":"chat-direct-01","group":"direct-contact","query":"03-3580-4111","expectedFaqs":[],"expectedContacts":["P-20"]}
+{"id":"chat-direct-02","group":"direct-contact","query":"法務省 代表電話","expectedFaqs":[],"expectedContacts":["P-20"]}
+{"id":"chat-direct-03","group":"direct-contact","query":"teamnite@nite.go.jp","expectedFaqs":[],"expectedContacts":["W-82"]}
+{"id":"chat-direct-04","group":"direct-contact","query":"日本企業支援窓口","expectedFaqs":[],"expectedContacts":["Q-2"]}
+{"id":"chat-guard-01","group":"local-guard","query":"区役所の住民票担当の電話番号を教えて","expectedFaqs":[],"expectedContacts":[]}
+{"id":"chat-guard-02","group":"local-guard","query":"横浜市の粗大ごみを出す予約の電話番号","expectedFaqs":[],"expectedContacts":[]}
+{"id":"chat-neg-01","group":"negative","query":"えふぃいがかがけぜ","expectedFaqs":[],"expectedContacts":[]}

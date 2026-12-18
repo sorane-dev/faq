@@ -73,6 +73,7 @@ const { ai, usage, waitForCalls } = await createBenchmarkAI(join(assetDir, "ai-c
 const scope = new AsyncLocalStorage();
 const scoredWorker = createWorker({
   semantic: profile,
+  logger: () => {},
   acceptQuestionResult(record, cosine, reranker) {
     assert.ok(Number.isFinite(cosine) && Number.isFinite(reranker), "Unscored reranker result");
     scope.getStore().push({ id: record.id.toLowerCase(), url: record.url, cosine, reranker });
@@ -82,6 +83,7 @@ const scoredWorker = createWorker({
 const replayThresholds = defaultCloudflare ? questionThresholds : (locked?.thresholds ?? questionThresholds);
 const runtimeWorker = createWorker({
   semantic: profile,
+  logger: () => {},
   acceptQuestionResult: (_, cosine, score) => acceptsQuestionScore(cosine, score, replayThresholds),
 });
 const bindings = {

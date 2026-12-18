@@ -178,6 +178,7 @@ function createLambdaResponseHandler({
   env = process.env,
   bedrockClient,
   fetch: fetchImpl,
+  logger,
 } = {}) {
   const configuredAssets = assetsDir ?? env.FAQ_ASSETS_DIR?.trim();
   const resolvedAssetsDir = configuredAssets
@@ -242,12 +243,14 @@ function createLambdaResponseHandler({
   const rateLimit = parseOptionalNumber(env.FAQ_LAMBDA_RATE_LIMIT, "FAQ_LAMBDA_RATE_LIMIT") ?? 30;
   const rateWindow = parseOptionalNumber(env.FAQ_LAMBDA_RATE_WINDOW_SEC, "FAQ_LAMBDA_RATE_WINDOW_SEC") ?? 60;
   const SEARCH_LIMIT = createMemoryRateLimiter({ limit: rateLimit, windowSeconds: rateWindow });
+  const workerLogger = logger ?? (env.FAQ_LOG_LEVEL?.trim().toLowerCase() === "silent" ? () => {} : undefined);
 
   const worker = createWorker({
     semantic,
     acceptQuestionResult: (_, cosine, score) => acceptsQuestionScore(cosine, score, qThresholds),
     selectContactResult: (ranked) => selectContact(ranked, cThresholds),
     getClientIp: (_request, workerEnv) => workerEnv.__clientIp ?? "",
+    ...(workerLogger ? { logger: workerLogger } : {}),
   });
 
   return async function lambdaHandler(event) {

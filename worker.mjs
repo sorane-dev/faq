@@ -127,12 +127,40 @@ function publicRecord({ kind, question, answer, detail, url, contact, sourceUrl,
     answerStatus, answerReferralUrl, ...(relatedContactId ? { relatedContactId } : {}) };
 }
 
+function defaultLogger(entry) {
+  try {
+    console.log(JSON.stringify(entry));
+  } catch {
+    // Logging must never fail search requests.
+  }
+}
+
+function summarizeResultCounts(records) {
+  let faqCount = 0;
+  let contactCount = 0;
+  let sourceCount = 0;
+  for (const record of records) {
+    if (record?.kind === "faq") faqCount += 1;
+    else if (record?.kind === "contact" || record?.kind === "directory") contactCount += 1;
+    else if (record?.kind === "source") sourceCount += 1;
+  }
+  return { resultCount: records.length, faqCount, contactCount, sourceCount };
+}
+
+function classifyFallbackError(error, deadlineAborted, requestAborted) {
+  if (deadlineAborted) return "timeout";
+  if (requestAborted || error?.name === "AbortError") return "abort";
+  if (error?.message === "Incomplete reranking response") return "incomplete-rerank";
+  return "ai-error";
+}
+
 export function createWorker({
   semantic = resolveSemanticProfile(),
   acceptQuestionResult = (_, cosine, score) => acceptsQuestionScore(cosine, score),
   selectContactResult = (ranked) => selectContact(ranked),
   semanticBudgetMs = 2800,
   getClientIp = (request) => request.headers.get("CF-Connecting-IP"),
+  logger = defaultLogger,
 } = {}) {
   // These are immutable public assets for this deployed Worker version.
   let corpus;
@@ -165,25 +193,89 @@ export function createWorker({
       const started = performance.now();
       const url = new URL(request.url);
       if (url.pathname !== path) return env.ASSETS.fetch(request);
-      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST", ...responseHeaders } });
+
+      const timings = {};
+      function emitLog({
+        status,
+        mode,
+        kind,
+        retrieval,
+        routing,
+        records,
+        queryLength,
+        fallbackReason,
+        rateLimited,
+      }) {
+        if (typeof logger !== "function") return;
+        const level = status >= 500 ? "error" : (status >= 400 || fallbackReason) ? "warn" : "info";
+        const entry = {
+          event: "api.search",
+          level,
+          status,
+          provider: semantic.provider,
+          profile: semantic.id,
+          mode: mode ?? null,
+          kind: kind ?? null,
+          retrieval,
+          ...(routing ? { routing } : {}),
+          ...(records ? (() => {
+            const counts = summarizeResultCounts(records);
+            return { ...counts, zeroResults: counts.resultCount === 0 };
+          })() : {}),
+          ...(queryLength !== undefined ? { queryLength } : {}),
+          ...(fallbackReason ? { fallbackReason } : {}),
+          ...(rateLimited ? { rateLimited: true } : {}),
+          latencyMs: Math.round(performance.now() - started),
+          ...(timings.corpusMs !== undefined ? { corpusMs: timings.corpusMs } : {}),
+          ...(timings.vectorsMs !== undefined ? { vectorsMs: timings.vectorsMs } : {}),
+          ...(timings.embedMs !== undefined ? { embedMs: timings.embedMs } : {}),
+          ...(timings.rerankMs !== undefined ? { rerankMs: timings.rerankMs } : {}),
+        };
+        try {
+          logger(entry);
+        } catch {
+          // Logging must never fail search requests.
+        }
+      }
+
+      if (request.method !== "POST") {
+        emitLog({ status: 405, retrieval: "rejected" });
+        return new Response(null, { status: 405, headers: { Allow: "POST", ...responseHeaders } });
+      }
       const origin = request.headers.get("Origin");
       if ((origin && origin !== url.origin) || request.headers.get("Sec-Fetch-Site") === "cross-site") {
+        emitLog({ status: 403, retrieval: "rejected" });
         return json({ error: "Forbidden" }, 403);
       }
       const input = await readQuery(request);
-      if (!input) return json({ error: "Invalid search" }, 400);
+      if (!input) {
+        emitLog({ status: 400, retrieval: "rejected" });
+        return json({ error: "Invalid search" }, 400);
+      }
       const { query, kind, mode } = input;
+      const logMode = mode === "contact-routing" ? "contact-routing" : "search";
+      const logKind = kind ?? "all";
+      const queryLength = query.length;
       const limitKey = normalizeRateLimitKey(getClientIp(request, env));
       if (env.SEARCH_LIMIT && !(await env.SEARCH_LIMIT.limit({ key: limitKey })).success) {
+        emitLog({ status: 429, mode: logMode, kind: logKind, retrieval: "rejected", rateLimited: true, queryLength });
         return json({ error: "Search temporarily limited" }, 429);
       }
+      let lastDeadlineAborted = false;
       async function withinBudget(work) {
         const remaining = Math.floor(semanticBudgetMs - (performance.now() - started));
-        if (remaining <= 0) throw new Error("Search inference deadline reached");
+        if (remaining <= 0) {
+          lastDeadlineAborted = true;
+          throw new Error("Search inference deadline reached");
+        }
         const deadline = new AbortController();
+        lastDeadlineAborted = false;
         const signal = AbortSignal.any([request.signal, deadline.signal]);
         signal.throwIfAborted();
-        const timer = setTimeout(() => deadline.abort(), remaining);
+        const timer = setTimeout(() => {
+          lastDeadlineAborted = true;
+          deadline.abort();
+        }, remaining);
         let abort;
         try {
           return await Promise.race([
@@ -199,60 +291,108 @@ export function createWorker({
         }
       }
       try {
+        const corpusStart = performance.now();
         const { files, index, related, contacts } = await loadCorpus(env.ASSETS);
+        timings.corpusMs = Math.round(performance.now() - corpusStart);
         if (mode === "contact-routing") {
           const exact = exactContacts(contacts, query);
-          if (exact.length || needsLocalOffice(query) || !contacts.length) return routingResponse(exact);
-          try {
-            if (env.AI) {
-              return await withinBudget(async (signal) => {
-                const embeddingIndex = await loadVectors(env.ASSETS, files, index.length);
-                if (!embeddingIndex) return json({ routing: "unavailable", results: [] });
-                signal.throwIfAborted();
-                const vector = await embedQuery(env.AI, query, semantic, signal);
-                return routingResponse(selectContactResult(rankContacts(contacts, vector, embeddingIndex, semantic.dimensions)), true);
-              });
-            }
-          } catch {
-            // The contact directory remains available through the regular search.
+          if (exact.length || needsLocalOffice(query) || !contacts.length) {
+            const retrieval = exact.length
+              ? "contact-exact"
+              : needsLocalOffice(query)
+                ? "contact-local-guard"
+                : "contact-exact";
+            const routing = exact.length ? "matched" : "no-match";
+            emitLog({ status: 200, mode: logMode, kind: logKind, retrieval, routing, records: exact, queryLength });
+            return routingResponse(exact);
           }
-          return json({ routing: "unavailable", results: [] });
+          if (!env.AI) {
+            emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "contact-unavailable", routing: "unavailable", records: [], queryLength, fallbackReason: "no-ai" });
+            return json({ routing: "unavailable", results: [] });
+          }
+          try {
+            return await withinBudget(async (signal) => {
+              const vectorsStart = performance.now();
+              const embeddingIndex = await loadVectors(env.ASSETS, files, index.length);
+              timings.vectorsMs = Math.round(performance.now() - vectorsStart);
+              if (!embeddingIndex) {
+                emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "contact-unavailable", routing: "unavailable", records: [], queryLength, fallbackReason: "no-vectors" });
+                return json({ routing: "unavailable", results: [] });
+              }
+              signal.throwIfAborted();
+              const embedStart = performance.now();
+              const vector = await embedQuery(env.AI, query, semantic, signal);
+              timings.embedMs = Math.round(performance.now() - embedStart);
+              const selected = selectContactResult(rankContacts(contacts, vector, embeddingIndex, semantic.dimensions));
+              emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "contact-semantic", routing: selected.length ? "matched" : "no-match", records: selected, queryLength });
+              return routingResponse(selected, true);
+            });
+          } catch (error) {
+            // The contact directory remains available through the regular search.
+            const fallbackReason = classifyFallbackError(error, lastDeadlineAborted, request.signal.aborted);
+            emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "contact-unavailable", routing: "unavailable", records: [], queryLength, fallbackReason });
+            return json({ routing: "unavailable", results: [] });
+          }
         }
         const strict = searchEntries(index, query).filter((record) => matchesKind(record, kind));
         const results = (records) => (kind ? records : prioritizeOtherKind(records, MAX_RESULTS))
           .slice(0, MAX_RESULTS).map(publicRecord);
         const key = normalize(query);
         // Preserve strong short keyword searches and direct access by FAQ ID or exact title.
-        if (strict.some(({ normalizedId, questionKey }) => normalizedId === key || questionKey === key) ||
-            (strict.length && key.length <= 24 && !/[。?？、]|です|ます/.test(query))) {
-          return json({ results: results(strict) });
+        const isExact = strict.some(({ normalizedId, questionKey }) => normalizedId === key || questionKey === key);
+        if (isExact || (strict.length && key.length <= 24 && !/[。?？、]|です|ます/.test(query))) {
+          const out = results(strict);
+          emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: isExact ? "exact" : "short-keyword", records: out, queryLength });
+          return json({ results: out });
         }
         const { terms, expansion } = relatedTerms(query, normalize);
         if (![...terms, ...expansion].some((word) => Object.hasOwn(related, word))) {
-          return json({ results: results(strict) });
+          const out = results(strict);
+          emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "no-related-terms", records: out, queryLength });
+          return json({ results: out });
         }
         const evidence = !kind || kind === "faq" ? questionEvidence(related, index.length, query, normalize) : null;
         if (evidence && !evidence.size) {
-          return json({ results: results(strict.filter(({ questionKey, answerKey }) =>
-            questionKey.includes(key) || answerKey.includes(key))) });
+          const out = results(strict.filter(({ questionKey, answerKey }) =>
+            questionKey.includes(key) || answerKey.includes(key)));
+          emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "no-evidence", records: out, queryLength });
+          return json({ results: out });
         }
         const local = () => searchWithRelated(index, query, kind, () => related);
-        if (!env.AI) return json({ results: results(await local()) });
+        if (!env.AI) {
+          const out = results(await local());
+          emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "lexical", records: out, queryLength, fallbackReason: "no-ai" });
+          return json({ results: out });
+        }
 
         try {
           return await withinBudget(async (signal) => {
+            const vectorsStart = performance.now();
             const embeddingIndex = await loadVectors(env.ASSETS, files, index.length);
-            if (!embeddingIndex) return json({ results: results(await local()) });
+            timings.vectorsMs = Math.round(performance.now() - vectorsStart);
+            if (!embeddingIndex) {
+              const out = results(await local());
+              emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "semantic-fallback", records: out, queryLength, fallbackReason: "no-vectors" });
+              return json({ results: out });
+            }
             signal.throwIfAborted();
+            const embedStart = performance.now();
             const vector = await embedQuery(env.AI, query, semantic, signal);
+            timings.embedMs = Math.round(performance.now() - embedStart);
             signal.throwIfAborted();
             const { orders, similarities } = semanticOrder(vector, embeddingIndex, index, kind, semantic.dimensions);
             const rank = (terms) => rankRelated(related, index.length, { terms, expansion: new Set() })
               .filter((order) => matchesKind(index[order], kind)).slice(0, MAX_RESULTS);
             const fused = distinctRecords(fuse(rank(terms), orders, rank(expansion)).map((order) => index[order]));
             const pool = fused.slice(0, 20);
-            if (!pool.length) return json({ results: results(await local()) });
+            if (!pool.length) {
+              const out = results(await local());
+              emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "semantic-fallback", records: out, queryLength, fallbackReason: "empty-pool" });
+              return json({ results: out });
+            }
+            const rerankStart = performance.now();
             const response = await rerankPool(env.AI, query, pool, semantic, signal);
+            timings.rerankMs = Math.round(performance.now() - rerankStart);
             const ranked = response.filter(({ id }) => Number.isInteger(id) && id >= 0 && id < pool.length);
             if (new Set(ranked.map(({ id }) => id)).size !== pool.length) throw new Error("Incomplete reranking response");
             const selected = evidence ? ranked.filter(({ id, score }) => {
@@ -260,15 +400,21 @@ export function createWorker({
               const cosine = similarities[order];
               return evidence.has(order) && acceptQuestionResult(pool[id], cosine, score);
             }).map(({ id }) => pool[id]) : [...ranked.map(({ id }) => pool[id]), ...fused.slice(20)];
+            const out = results(selected.map((record) => ({ ...record, related: true })));
+            emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "semantic", records: out, queryLength });
             return json({
               retrieval: "semantic",
-              results: results(selected.map((record) => ({ ...record, related: true }))),
+              results: out,
             });
           });
-        } catch {
-          return json({ results: results(await local()) });
+        } catch (error) {
+          const fallbackReason = classifyFallbackError(error, lastDeadlineAborted, request.signal.aborted);
+          const out = results(await local());
+          emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "semantic-fallback", records: out, queryLength, fallbackReason });
+          return json({ results: out });
         }
       } catch {
+        emitLog({ status: 503, mode: logMode, kind: logKind, retrieval: "error", queryLength, fallbackReason: "corpus-error" });
         return json({ error: "Search temporarily unavailable" }, 503);
       }
     },
