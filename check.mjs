@@ -30,13 +30,16 @@ async function submitChat(page, text, { viaButton = false } = {}) {
 }
 
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const jaContext = await browser.newContext({ locale: "ja-JP", viewport: { width: 1440, height: 1000 } });
+  const page = await jaContext.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、チャットで探す。");
   await expect(page.locator("#faq-search")).toHaveCount(0);
   await expect(page.locator("#contact-routing")).toHaveCount(0);
+  await expect(page.locator("#chat-settings-toggle")).toHaveCount(0);
+  await expect(page.locator("#chat-settings")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "相談窓口を探す" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "AIでFAQを探す（実験）" })).toHaveCount(0);
   await expect(page.locator(".data-callout p")).toHaveText(multiSource
@@ -80,14 +83,14 @@ try {
   if (multiSource) {
     await page.goto(origin);
     await submitChat(page, "教科書 海外赴任");
-    const textbook = lastBot(page).locator(".chat-candidate-item").filter({ hasText: "文部科学省" }).filter({ hasText: "海外赴任" });
+    const textbook = lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "文部科学省" }).filter({ hasText: "海外赴任" });
     await expect(textbook.first()).toBeVisible();
-    await textbook.first().locator("a.chat-candidate-link").click();
+    await textbook.first().locator("a[href$='#answer']").first().click();
     await expect(page.locator(".faq-answer").getByRole("link", { name: /文部科学省.+教科書/ })).toHaveAttribute(
       "href", "https://www.mext.go.jp/a_menu/shotou/kyoukasho/010301.htm#10");
     await page.goto(origin);
     await submitChat(page, "公金受取口座 金融機関");
-    await expect(lastBot(page).locator(".chat-candidate-item").filter({ hasText: "デジタル庁" }).first()).toBeVisible();
+    await expect(lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "デジタル庁" }).first()).toBeVisible();
   }
 
   await page.getByRole("link", { name: "FAQデータ", exact: true }).click();
@@ -269,7 +272,7 @@ try {
   await expect(lastBot(page).locator('a[href="tel:0335804111"]').first()).toBeVisible();
 
   await submitChat(page, "年金");
-  await expect(lastBot(page).locator(".chat-candidate-item").first()).toBeVisible();
+  await expect(lastBot(page).locator(".chat-card, .chat-candidate-item").first()).toBeVisible();
   await submitChat(page, "ねんきんダイヤル");
   await expect(lastBot(page).locator('a[href="/d-e-03.html#answer"]').first()).toBeVisible();
   await expect(lastBot(page).locator('a[href="/contacts/u-15.html"]').first()).toBeVisible();
@@ -368,7 +371,8 @@ try {
     assert.equal(plantResult.sourceRole, "distribution");
   }
 
-  const failedRelated = await browser.newPage({ serviceWorkers: "block" });
+  const failedRelatedCtx = await browser.newContext({ locale: "ja-JP", serviceWorkers: "block" });
+  const failedRelated = await failedRelatedCtx.newPage();
   await failedRelated.route("**/api/search", (route) => route.abort());
   await failedRelated.route("**/data/related-*.json", (route) => route.abort());
   await failedRelated.goto(origin);
@@ -376,11 +380,12 @@ try {
   await expect(lastBot(failedRelated).locator(".chat-status")).toContainText("見つかりませんでした");
   await submitChat(failedRelated, "MJ-G-f-1");
   await expect(lastBot(failedRelated).locator("a[href='/mj-g-f-1.html#answer']").first()).toBeVisible();
-  await failedRelated.close();
+  await failedRelatedCtx.close();
 
   assert.deepEqual(errors, []);
 
-  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const mobileCtx = await browser.newContext({ locale: "ja-JP", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const mobile = await mobileCtx.newPage();
   await mobile.goto(origin);
   if (process.env.FAQ_SCREENSHOT) await mobile.screenshot({ path: process.env.FAQ_SCREENSHOT });
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -397,9 +402,10 @@ try {
   await expect(mobile.locator("html")).toHaveAttribute("data-text-size", "extra-large");
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await textSize.selectOption("normal");
-  await mobile.close();
+  await mobileCtx.close();
 
-  const noScript = await browser.newPage({ javaScriptEnabled: false });
+  const noScriptCtx = await browser.newContext({ locale: "ja-JP", javaScriptEnabled: false });
+  const noScript = await noScriptCtx.newPage();
   await noScript.goto(origin);
   await expect(noScript.getByLabel("文字サイズ")).toBeHidden();
   await expect(noScript.locator(".chat-noscript")).toBeVisible();
@@ -420,10 +426,12 @@ try {
     assert.deepEqual(await officialLinks.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
       directory.directories.map(({ url }) => url));
   }
-  await noScript.close();
+  await noScriptCtx.close();
 
+  await jaContext.close();
   await checkVoiceInput(origin);
   await checkChatView(origin, index);
+  await checkMultilingualChat(origin, index);
   assert.deepEqual(errors, []);
   console.log("FAQ smoke checks passed for " + origin);
 } finally {
@@ -431,7 +439,8 @@ try {
 }
 
 async function checkVoiceInput(origin) {
-  const page = await browser.newPage();
+  const voiceCtx = await browser.newContext({ locale: "ja-JP" });
+  const page = await voiceCtx.newPage();
   await page.addInitScript(() => {
     let installed = false;
     class Recognition {
@@ -517,9 +526,10 @@ async function checkVoiceInput(origin) {
   await expect(button).toHaveAccessibleName("音声で入力");
   await expect(status).toContainText("マイクの使用が許可されていません");
   await expect(query).toHaveValue("手入力");
-  await page.close();
+  await voiceCtx.close();
 
-  const unsupported = await browser.newPage();
+  const unsupportedCtx = await browser.newContext({ locale: "ja-JP" });
+  const unsupported = await unsupportedCtx.newPage();
   await unsupported.addInitScript(() => {
     globalThis.SpeechRecognition = class {
       start() { throw new Error("Remote recognition must not start"); }
@@ -528,17 +538,19 @@ async function checkVoiceInput(origin) {
   await unsupported.goto(origin);
   await expect(unsupported.locator(".chat-voice-btn")).toBeHidden();
   await expect(unsupported.getByLabel("FAQ・窓口を質問")).toBeVisible();
-  await unsupported.close();
+  await unsupportedCtx.close();
 }
 
 async function checkChatView(origin, index) {
-  const page = await browser.newPage();
+  const jaCtx = await browser.newContext({ locale: "ja-JP" });
+  const page = await jaCtx.newPage();
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.addInitScript(() => { delete globalThis.LanguageModel; });
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、チャットで探す。");
-  await expect(page.locator("#chat-settings")).toBeHidden();
+  await expect(page.locator("#chat-settings-toggle")).toHaveCount(0);
+  await expect(page.locator("#chat-settings")).toHaveCount(0);
   await expect(page.locator("#chat-ai-banner")).toBeHidden();
   await expect(page.locator("#chat-log .chat-choice", { hasText: "子育て" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "相談窓口を探す" })).toHaveCount(0);
@@ -554,13 +566,10 @@ async function checkChatView(origin, index) {
   assert.ok(sampleEntry, "Clicked sample FAQ should exist in search index");
   await expect(page.locator("#chat-log blockquote.chat-quote").last()).toHaveText(sampleEntry.answer);
 
-  await page.getByRole("button", { name: "設定" }).click();
-  await expect(page.locator("#chat-settings")).toBeVisible();
-  await expect(page.locator("#chat-ai-status")).toContainText("検索結果と選択肢で案内します");
-  await page.getByRole("button", { name: "設定" }).click();
-  await expect(page.locator("#chat-settings")).toBeHidden();
-
+  // Strict mode runs automatically when Web Prompt API is unavailable
+  const expectedAb26 = index.find(({ id }) => id === "A-b-26").answer;
   await submitChat(page, "引っ越すけど子ども手当はどうなる？", { viaButton: true });
+  await expect(lastBot(page).locator("blockquote.chat-quote")).toHaveText(expectedAb26);
   await expect(lastBot(page).locator("a[href='/a-b-26.html#answer']").first()).toBeVisible();
 
   await submitChat(page, "D-e-03");
@@ -569,9 +578,10 @@ async function checkChatView(origin, index) {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "chat UI should fit 390px viewport");
   assert.deepEqual(pageErrors, []);
-  await page.close();
+  await jaCtx.close();
 
-  const aiChat = await browser.newPage();
+  const aiCtx = await browser.newContext({ locale: "ja-JP" });
+  const aiChat = await aiCtx.newPage();
   const aiErrors = [];
   aiChat.on("pageerror", (error) => aiErrors.push(error.message));
   const semanticFixtures = [
@@ -621,18 +631,13 @@ async function checkChatView(origin, index) {
           async clone() {
             return makeSession();
           },
-          async prompt(input, { responseConstraint } = {}) {
-            if (responseConstraint?.required?.[0] === "source") {
-              const parsed = JSON.parse(input);
-              if (!parsed.passages?.length || options.expectedOutputs[0].languages[0] !== "ja") {
-                throw new Error("Expected Japanese strict selection input");
-              }
-              return JSON.stringify({ source: 1 });
-            }
-            return JSON.stringify({ keywords: [] });
+          async prompt() {
+            return JSON.stringify({ query: "", keywords: [] });
           },
           async *promptStreaming(input) {
-            if (!input.includes("<sources>")) throw new Error("Expected grounded summary prompt");
+            if (!input.includes("<sources>") || options.expectedOutputs[0].languages[0] !== "ja") {
+              throw new Error("Expected Japanese grounded summary prompt");
+            }
             yield "転入先の市区町村で";
             yield "15日以内に手続きが必要です [1]。";
           },
@@ -642,47 +647,105 @@ async function checkChatView(origin, index) {
     };
   });
   await aiChat.goto(origin, { waitUntil: "domcontentloaded" });
+  await expect(aiChat.locator("#chat-settings-toggle")).toHaveCount(0);
   await expect(aiChat.locator("#chat-ai-banner")).toBeVisible();
   await aiChat.getByRole("button", { name: "端末内AIを準備する" }).click();
   await expect(aiChat.locator("#chat-ai-banner")).toBeHidden();
 
+  // Summary mode runs automatically once Web Prompt API is available
   await submitChat(aiChat, "引っ越すけど子ども手当はどうなる？");
-  const expectedAnswer = index.find(({ id }) => id === "A-b-26").answer;
   await expect(aiChat.locator("#chat-log .chat-meta").last()).toContainText("セマンティック検索");
+  await expect(aiChat.locator("#chat-log .chat-meta").last()).toContainText("要約");
   await expect(aiChat.locator("#chat-log .chat-summary").last()).toContainText("15日以内に手続きが必要です [1]。");
   await expect(aiChat.locator("#chat-log .chat-summary").last()).not.toHaveAttribute("data-streaming", "true");
   await expect(aiChat.locator("#chat-log .chat-summary").last()).not.toHaveAttribute("aria-busy", "true");
   await expect(aiChat.locator("#chat-log .chat-thinking")).toHaveCount(0);
   await expect(aiChat.locator("#chat-log .chat-status-row").last()).toBeHidden();
   await expect(aiChat.locator("#chat-log .chat-citations a[href='/a-b-26.html#answer']").last()).toBeVisible();
-
-  await aiChat.getByRole("button", { name: "原文で確認" }).last().click();
-  await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
-  await expect(aiChat.locator("#chat-log .chat-card-links a[href='/a-b-26.html#answer']").last()).toBeVisible();
-
-  const apiPosts = [];
-  aiChat.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/search") {
-      apiPosts.push(request.url());
-    }
-  });
-  await aiChat.getByRole("button", { name: "設定" }).click();
-  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="summary"]')).toBeChecked();
-  await aiChat.locator('.chat-app input[name="chat-ai-mode"][value="strict"]').check();
-  await expect(aiChat.locator('.chat-app input[name="chat-ai-mode"][value="strict"]')).toBeChecked();
-  await aiChat.locator("#chat-online-toggle").uncheck();
-  await aiChat.getByRole("button", { name: "設定" }).click();
-  await submitChat(aiChat, "A-b-26");
-  await expect(aiChat.locator("#chat-log blockquote.chat-quote").last()).toHaveText(expectedAnswer);
-  await expect(aiChat.locator("#chat-log .chat-meta").last()).toContainText("端末内検索");
-  assert.deepEqual(apiPosts, []);
-
-  await submitChat(aiChat, "D-e-03");
-  await expect(lastBot(aiChat).locator(".chat-contacts-wrap a[href='/contacts/u-15.html']").first()).toBeVisible();
+  await expect(aiChat.getByRole("button", { name: "原文で確認" })).toHaveCount(0);
 
   await aiChat.getByRole("button", { name: "はじめから" }).click();
   await expect(aiChat.locator("#chat-log .chat-msg")).toHaveCount(1);
   await expect(aiChat.locator("#chat-log .chat-choice", { hasText: "子育て" }).first()).toBeVisible();
   assert.deepEqual(aiErrors, []);
-  await aiChat.close();
+  await aiCtx.close();
 }
+
+async function checkMultilingualChat(origin, index) {
+  const expectedAb26 = index.find(({ id }) => id === "A-b-26").answer;
+
+  // Case 1: Web Prompt API available in en-US browser locale (English -> Japanese re-search -> English summary)
+  const llmCtx = await browser.newContext({ locale: "en-US" });
+  const llmPage = await llmCtx.newPage();
+  const llmErrors = [];
+  llmPage.on("pageerror", (error) => llmErrors.push(error.message));
+  await llmPage.addInitScript(() => {
+    globalThis.LanguageModel = {
+      availability: async () => "available",
+      create: async (options) => {
+        const outLang = options?.expectedOutputs?.[0]?.languages?.[0];
+        const makeSession = () => ({
+          destroy() {},
+          async clone() {
+            return makeSession();
+          },
+          async prompt(_input, { responseConstraint } = {}) {
+            if (responseConstraint?.required?.[0] === "query") {
+              return JSON.stringify({ query: "児童手当 転居", keywords: ["児童手当", "転居"] });
+            }
+            return JSON.stringify({ source: 0 });
+          },
+          async *promptStreaming(input) {
+            if (outLang !== "en" || !input.includes("Answer concisely in English")) {
+              throw new Error(`Expected English summary output, got ${outLang}`);
+            }
+            yield "Please apply at your new municipality ";
+            yield "within 15 days after moving [1].";
+          },
+        });
+        return makeSession();
+      },
+    };
+  });
+  await llmPage.goto(origin, { waitUntil: "domcontentloaded" });
+  await submitChat(llmPage, "How do I apply for child allowance after moving?");
+  await expect(lastBot(llmPage).locator(".chat-expanded")).toContainText("児童手当 転居");
+  await expect(lastBot(llmPage).locator(".chat-summary[lang='en']")).toContainText("within 15 days after moving [1].");
+  await expect(lastBot(llmPage).locator(".chat-citations a[href='/a-b-26.html#answer']")).toBeVisible();
+  assert.deepEqual(llmErrors, []);
+  await llmCtx.close();
+
+  // Case 2: Strict mode (no Web Prompt API) with Translator API in en-US locale
+  const trCtx = await browser.newContext({ locale: "en-US" });
+  const trPage = await trCtx.newPage();
+  const trErrors = [];
+  trPage.on("pageerror", (error) => trErrors.push(error.message));
+  await trPage.addInitScript(() => {
+    delete globalThis.LanguageModel;
+    globalThis.Translator = {
+      availability: async ({ sourceLanguage, targetLanguage }) => {
+        if ((sourceLanguage === "en" && targetLanguage === "ja") || (sourceLanguage === "ja" && targetLanguage === "en")) {
+          return "available";
+        }
+        return "unavailable";
+      },
+      create: async ({ sourceLanguage, targetLanguage }) => ({
+        destroy() {},
+        async translate(text) {
+          if (sourceLanguage === "en" && targetLanguage === "ja") return "児童手当 転居";
+          if (sourceLanguage === "ja" && targetLanguage === "en") return `Translated: ${text.slice(0, 40)}`;
+          return text;
+        },
+      }),
+    };
+  });
+  await trPage.goto(origin, { waitUntil: "domcontentloaded" });
+  await submitChat(trPage, "child allowance moving");
+  await expect(lastBot(trPage).locator(".chat-expanded")).toContainText("児童手当 転居");
+  await expect(lastBot(trPage).locator(".chat-translation[lang^='en']")).toContainText("Translated:");
+  await expect(lastBot(trPage).locator("blockquote.chat-quote")).toHaveText(expectedAb26);
+  await expect(lastBot(trPage).locator("a[href='/a-b-26.html#answer']").first()).toBeVisible();
+  assert.deepEqual(trErrors, []);
+  await trCtx.close();
+}
+

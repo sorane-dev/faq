@@ -35,7 +35,7 @@ try {
   const cloud = await onlineSearch.json();
   assert.ok(cloud.results.length);
   if (semantic) assert.equal(cloud.retrieval, "semantic");
-  await expect(page.locator("#chat-log .chat-candidate-item").first()).toBeVisible();
+  await expect(page.locator("#chat-log .chat-card, #chat-log .chat-candidate-item").first()).toBeVisible();
   assert.ok(requested.every((path) => !/^\/data\/(?:search-|related-|vectors-)/.test(path)));
 
   await page.evaluate(() => {

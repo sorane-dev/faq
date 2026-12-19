@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildJapaneseQueryRewritePrompt,
   buildStrictSelectionPrompt,
   buildSummaryPrompt,
   combineChatRetrieval,
   createLocalAiProvider,
+  createLocalTranslator,
   dedupeRecords,
   hasContactIntent,
+  isNonJapaneseQuery,
   mergeCandidateLists,
   normalizeAvailability,
+  normalizeLanguageTag,
   parseExpandedKeywords,
+  parseJapaneseRewrite,
   parseStrictSelection,
+  resolveAutoChatMode,
+  resolveBrowserLanguage,
   resolveChatMode,
   safeHref,
   selectRelevantContacts,
@@ -306,7 +313,7 @@ test("createLocalAiProvider falls back to session.prompt and cleans up on errors
   assert.equal(noneProvider.id, "none");
   assert.equal(await noneProvider.availability(), "unavailable");
   assert.deepEqual(await noneProvider.selectStrictAnswer("Q", [candidate]), { matched: null, sourceIndex: 0 });
-  assert.deepEqual(await noneProvider.summarizeAnswer("Q", [candidate]), { text: "", sources: [] });
+  assert.deepEqual(await noneProvider.summarizeAnswer("Q", [candidate]), { text: "", sources: [], lang: "ja" });
 });
 
 test("dedupeRecords deduplicates by canonical URL and retains earlier full-text record", () => {
@@ -693,4 +700,201 @@ test("selectRelevantContacts ranks matched contacts, resolves relatedContactId, 
     [],
   );
 });
+
+test("resolveAutoChatMode, normalizeLanguageTag, and resolveBrowserLanguage handle locales properly", () => {
+  assert.equal(resolveAutoChatMode("available"), "summary");
+  assert.equal(resolveAutoChatMode("downloadable"), "strict");
+  assert.equal(resolveAutoChatMode("downloading"), "strict");
+  assert.equal(resolveAutoChatMode("unavailable"), "strict");
+
+  assert.deepEqual(normalizeLanguageTag("ja-JP"), { tag: "ja-JP", base: "ja", isJapanese: true });
+  assert.deepEqual(normalizeLanguageTag("en-US"), { tag: "en-US", base: "en", isJapanese: false });
+  assert.deepEqual(normalizeLanguageTag("zh-TW"), { tag: "zh-Hant", base: "zh-Hant", isJapanese: false });
+  assert.deepEqual(normalizeLanguageTag("zh_hant_hk"), { tag: "zh-Hant", base: "zh-Hant", isJapanese: false });
+  assert.deepEqual(normalizeLanguageTag("zh-CN"), { tag: "zh", base: "zh", isJapanese: false });
+  assert.deepEqual(normalizeLanguageTag("ko_KR"), { tag: "ko-KR", base: "ko", isJapanese: false });
+  assert.deepEqual(normalizeLanguageTag(""), { tag: "ja", base: "ja", isJapanese: true });
+  assert.deepEqual(normalizeLanguageTag("invalid!"), { tag: "ja", base: "ja", isJapanese: true });
+
+  assert.deepEqual(resolveBrowserLanguage({ languages: ["en-GB", "ja"], language: "ja-JP" }), {
+    tag: "en-GB",
+    base: "en",
+    isJapanese: false,
+  });
+  assert.deepEqual(resolveBrowserLanguage({ language: "fr-FR" }), {
+    tag: "fr-FR",
+    base: "fr",
+    isJapanese: false,
+  });
+  assert.deepEqual(resolveBrowserLanguage({}), {
+    tag: "ja",
+    base: "ja",
+    isJapanese: true,
+  });
+});
+
+test("isNonJapaneseQuery distinguishes foreign queries from Japanese, IDs, phones, emails, and ASCII acronyms", () => {
+  for (const query of [
+    "How do I apply for child allowance?",
+    "moving child allowance",
+    "아동수당 이사",
+    "пособие на ребенка",
+    "การย้ายที่อยู่",
+  ]) {
+    assert.equal(isNonJapaneseQuery(query), true, `expected non-Japanese: ${query}`);
+  }
+  for (const query of [
+    "",
+    "A-b-26",
+    "MJ-G-f-1",
+    "03-3580-4111",
+    "#8000",
+    "teamnite@nite.go.jp",
+    "https://www.soumu.go.jp/",
+    "e-Tax",
+    "FAQ",
+    "児童手当 引っ越し",
+    "e-Taxの使い方",
+    "My Number カード",
+  ]) {
+    assert.equal(isNonJapaneseQuery(query), false, `expected not non-Japanese: ${query}`);
+  }
+});
+
+test("buildSummaryPrompt supports non-Japanese target languages and buildJapaneseQueryRewritePrompt/parseJapaneseRewrite validate output", () => {
+  const candidates = [{ question: "児童手当について", detail: "子育て", answer: "15日以内に申請が必要です。" }];
+  const enPrompt = buildSummaryPrompt("moving child allowance", candidates, { lang: "en-US" });
+  assert.match(enPrompt.systemPrompt, /in English/);
+  assert.match(enPrompt.userPrompt, /Answer concisely in English/);
+  assert.match(enPrompt.userPrompt, /\[1\] 児童手当について/);
+
+  const rewrite = buildJapaneseQueryRewritePrompt("child allowance after moving");
+  assert.equal(rewrite.schema.properties.query.type, "string");
+  assert.deepEqual(rewrite.schema.required, ["query", "keywords"]);
+  assert.deepEqual(
+    parseJapaneseRewrite(
+      JSON.stringify({ query: "児童手当 転居 手続き", keywords: ["児童手当", "転居", "児童手当", "認定請求"] }),
+      "child allowance after moving",
+    ),
+    { query: "児童手当 転居 手続き", keywords: ["児童手当", "転居", "認定請求"] },
+  );
+  assert.deepEqual(parseJapaneseRewrite("not-json", "q"), { query: "", keywords: [] });
+});
+
+test("createLocalAiProvider negotiates output language, falls back to ja for unsupported languages, and probes rewrite input languages", async () => {
+  const availabilityCalls = [];
+  const createCalls = [];
+  const candidate = { id: "A-b-26", question: "転居したときの児童手当", answer: "15日以内に申請してください。" };
+
+  const languageModel = {
+    async availability(opts) {
+      availabilityCalls.push(opts);
+      const out = opts?.expectedOutputs?.[0]?.languages?.[0];
+      const ins = opts?.expectedInputs?.[0]?.languages ?? [];
+      if (out === "en" && ins.includes("en")) return "available";
+      if (out === "ja" && (ins.length === 1 || ins.includes("en"))) return "available";
+      return "unavailable";
+    },
+    async create(opts) {
+      createCalls.push(opts);
+      return {
+        destroy() {},
+        async prompt(input, promptOpts) {
+          if (promptOpts?.responseConstraint?.required?.[0] === "query") {
+            return JSON.stringify({ query: "児童手当 転居", keywords: ["児童手当", "転居"] });
+          }
+          return "Apply within 15 days [1].";
+        },
+        async *promptStreaming() {
+          yield "Apply within 15 days [1].";
+        },
+      };
+    },
+  };
+
+  // English browser locale: native en output & en->ja rewrite
+  const enProvider = createLocalAiProvider({ lang: "ja", outputLang: "en-US", bridge: undefined, languageModel });
+  assert.equal(await enProvider.availability(), "available");
+  assert.equal(enProvider.getOutputLanguage(), "en");
+  const rewritten = await enProvider.translateToJapaneseQueries("How do I apply for child allowance after moving?", { inputLang: "en" });
+  assert.deepEqual(rewritten, { query: "児童手当 転居", keywords: ["児童手当", "転居"] });
+  const enSummary = await enProvider.summarizeAnswer("moving", [candidate]);
+  assert.equal(enSummary.lang, "en");
+  assert.equal(enSummary.text, "Apply within 15 days [1].");
+  assert.deepEqual(createCalls[0].expectedInputs[0].languages, ["ja", "en"]);
+  assert.deepEqual(createCalls[0].expectedOutputs[0].languages, ["ja"]);
+  assert.deepEqual(createCalls[1].expectedOutputs[0].languages, ["en"]);
+
+  // Korean browser locale (unsupported by mock LanguageModel): falls back to ja output
+  const koProvider = createLocalAiProvider({ lang: "ja", outputLang: "ko-KR", bridge: undefined, languageModel });
+  assert.equal(await koProvider.availability(), "available");
+  assert.equal(koProvider.getOutputLanguage(), "ja");
+  const koSummary = await koProvider.summarizeAnswer("이사", [candidate]);
+  assert.equal(koSummary.lang, "ja");
+  assert.ok(availabilityCalls.some((c) => c?.expectedOutputs?.[0]?.languages?.[0] === "ko"));
+});
+
+test("createLocalTranslator detects languages, translates with caching, respects allowDownload, and disposes instances", async () => {
+  let detectorDestroyed = 0;
+  let translatorCreated = 0;
+  let translatorDestroyed = 0;
+
+  const localTranslator = createLocalTranslator({
+    languageDetector: {
+      async availability() {
+        return "available";
+      },
+      async create() {
+        return {
+          async detect() {
+            return [{ detectedLanguage: "en", confidence: 0.96 }];
+          },
+          destroy() {
+            detectorDestroyed += 1;
+          },
+        };
+      },
+    },
+    translator: {
+      async availability({ sourceLanguage, targetLanguage }) {
+        if (sourceLanguage === "en" && targetLanguage === "ja") return "available";
+        if (sourceLanguage === "ja" && targetLanguage === "en") return "downloadable";
+        return "unavailable";
+      },
+      async create({ sourceLanguage, targetLanguage }) {
+        translatorCreated += 1;
+        return {
+          async translate(text) {
+            return sourceLanguage === "en" && targetLanguage === "ja"
+              ? `JA:${text}`
+              : `EN:${text}`;
+          },
+          destroy() {
+            translatorDestroyed += 1;
+          },
+        };
+      },
+    },
+  });
+
+  assert.equal(await localTranslator.detectLanguage("child allowance moving"), "en");
+  assert.equal(detectorDestroyed, 1);
+
+  assert.equal(await localTranslator.translate("hello", { sourceLanguage: "en", targetLanguage: "ja" }), "JA:hello");
+  assert.equal(await localTranslator.translate("world", { sourceLanguage: "en", targetLanguage: "ja" }), "JA:world");
+  assert.equal(translatorCreated, 1, "should cache translator instance by language pair");
+
+  // downloadable pair is skipped when allowDownload is false
+  assert.equal(await localTranslator.translate("児童手当", { sourceLanguage: "ja", targetLanguage: "en", allowDownload: false }), null);
+  assert.equal(await localTranslator.translate("児童手当", { sourceLanguage: "ja", targetLanguage: "en", allowDownload: true }), "EN:児童手当");
+  assert.equal(translatorCreated, 2);
+
+  // same language or unsupported pair returns null
+  assert.equal(await localTranslator.translate("児童手当", { sourceLanguage: "ja", targetLanguage: "ja" }), null);
+  assert.equal(await localTranslator.translate("児童手当", { sourceLanguage: "ja", targetLanguage: "fr", allowDownload: true }), null);
+
+  localTranslator.dispose();
+  assert.equal(translatorDestroyed, 2);
+});
+
 
