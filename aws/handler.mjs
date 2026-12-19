@@ -247,7 +247,7 @@ function createLambdaResponseHandler({
 
   const worker = createWorker({
     semantic,
-    acceptQuestionResult: (_, cosine, score) => acceptsQuestionScore(cosine, score, qThresholds),
+    acceptQuestionResult: (_, cosine, score, options) => acceptsQuestionScore(cosine, score, qThresholds, options),
     selectContactResult: (ranked) => selectContact(ranked, cThresholds),
     getClientIp: (_request, workerEnv) => workerEnv.__clientIp ?? "",
     ...(workerLogger ? { logger: workerLogger } : {}),

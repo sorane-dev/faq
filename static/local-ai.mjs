@@ -45,6 +45,8 @@ export function resolveBrowserLanguage(nav = globalThis.navigator) {
 
 const NON_JAPANESE_SCRIPT_RE = /[\p{Script=Latin}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Hebrew}\p{Script=Bengali}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Lao}]/gu;
 const JAPANESE_KANA_RE = /[ぁ-ゖァ-ヶー]/;
+const CHINESE_NON_JA_RE = /[么吗这们个为对办证护签补贴缴户儿迁钱费疗险领转报怎请兒國簽證辦麼這們對嗎繳醫轉學]/u;
+const HAN_RE = /\p{Script=Han}/u;
 const FAQ_ID_RE = /^[a-z]{1,4}(?:-[a-z0-9]+)+$/i;
 const PHONE_RE = /^(?:#\d{4}|18[89]|0\d{1,4}[\s\-‐−–―ー]?\d{1,4}[\s\-‐−–―ー]?\d{3,4})$/;
 const ASCII_FAQ_TERM_RE = /^(?:e-?tax|fax|faq|pdf|csv|json|okfc|govbot)$/i;
@@ -55,6 +57,8 @@ export function isNonJapaneseQuery(rawQuery) {
   if (FAQ_ID_RE.test(text) || PHONE_RE.test(text) || ASCII_FAQ_TERM_RE.test(text)) return false;
   if (text.includes("@") || /^https?:\/\//i.test(text)) return false;
   if (JAPANESE_KANA_RE.test(text)) return false;
+  if (CHINESE_NON_JA_RE.test(text)) return true;
+  if (HAN_RE.test(text)) return false;
   const matches = text.match(NON_JAPANESE_SCRIPT_RE);
   return Boolean(matches && matches.length >= 2);
 }
@@ -1039,10 +1043,423 @@ export function createLocalTranslator({
     translators.clear();
   }
 
+  function isSupported() {
+    return Boolean(translator && typeof translator.availability === "function" && typeof translator.create === "function");
+  }
+
   return {
+    isSupported,
     detectLanguage,
     translate,
     dispose,
   };
 }
+
+const KANJI_DIGITS = Object.freeze({
+  〇: 0, 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+});
+const KANJI_SMALL_UNITS = Object.freeze({ 十: 10, 百: 100, 千: 1000 });
+const KANJI_LARGE_UNITS = Object.freeze({ 万: 10_000, 億: 100_000_000 });
+
+function parseKanjiNumber(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return null;
+  let total = 0;
+  let section = 0;
+  let current = null;
+  for (const ch of text) {
+    if (Object.hasOwn(KANJI_DIGITS, ch)) {
+      current = (current ?? 0) * 10 + KANJI_DIGITS[ch];
+    } else if (Object.hasOwn(KANJI_SMALL_UNITS, ch)) {
+      section += (current === null ? 1 : current) * KANJI_SMALL_UNITS[ch];
+      current = null;
+    } else if (Object.hasOwn(KANJI_LARGE_UNITS, ch)) {
+      section += current ?? 0;
+      total += (section === 0 ? 1 : section) * KANJI_LARGE_UNITS[ch];
+      section = 0;
+      current = null;
+    } else {
+      return null;
+    }
+  }
+  return total + section + (current ?? 0);
+}
+
+const ERA_OFFSETS = Object.freeze({
+  令和: 2018,
+  平成: 1988,
+  昭和: 1925,
+});
+
+const ENGLISH_MONTHS = Object.freeze({
+  january: 1,
+  february: 2,
+  march: 3,
+  april: 4,
+  may: 5,
+  june: 6,
+  july: 7,
+  august: 8,
+  september: 9,
+  october: 10,
+  november: 11,
+  december: 12,
+});
+
+function canonicalNumber(raw) {
+  const cleaned = String(raw ?? "").replace(/,/g, "").trim();
+  if (!cleaned) return null;
+  const value = Number(cleaned);
+  return Number.isFinite(value) ? String(value) : null;
+}
+
+function normalizePhoneToken(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (/^#\d{4}$/.test(trimmed)) return trimmed;
+  const digits = trimmed.replace(/\D/g, "");
+  if (/^0\d{8,10}$/.test(digits)) return digits;
+  return null;
+}
+
+function normalizeUrlToken(raw) {
+  const cleaned = String(raw ?? "").trim().replace(/[.,;:]+$/, "");
+  if (!cleaned) return null;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return {
+      full: parsed.href.replace(/\/+$/, "").toLowerCase(),
+      base: `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "").toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function extractSourceNumbers(sourceCorpus) {
+  const numbers = new Set();
+  const addNum = (value) => {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      numbers.add(String(value));
+    }
+  };
+
+  const numberScanText = sourceCorpus.replace(/(?<!\d)\d{1,2}:\d{2}(?!\d)/g, " ");
+  for (const match of numberScanText.matchAll(/\d+(?:,\d{3})*(?:\.\d+)?/g)) {
+    const canon = canonicalNumber(match[0]);
+    if (canon !== null) numbers.add(canon);
+  }
+
+  for (const match of sourceCorpus.matchAll(/(\d+(?:,\d{3})*)万(\d+(?:,\d{3})*)千/g)) {
+    const a = Number(match[1].replace(/,/g, ""));
+    const b = Number(match[2].replace(/,/g, ""));
+    if (Number.isFinite(a) && Number.isFinite(b)) addNum(a * 10_000 + b * 1_000);
+  }
+
+  for (const match of sourceCorpus.matchAll(/(\d+(?:,\d{3})*)万(\d+(?:,\d{3})*)(?!千)/g)) {
+    const a = Number(match[1].replace(/,/g, ""));
+    const b = Number(match[2].replace(/,/g, ""));
+    if (Number.isFinite(a) && Number.isFinite(b) && b < 10_000) addNum(a * 10_000 + b);
+  }
+
+  for (const match of sourceCorpus.matchAll(/(\d+(?:,\d{3})*(?:\.\d+)?)\s*(万|億)/g)) {
+    const base = Number(match[1].replace(/,/g, ""));
+    if (!Number.isFinite(base)) continue;
+    addNum(base);
+    addNum(base * (match[2] === "億" ? 100_000_000 : 10_000));
+  }
+
+  for (const match of sourceCorpus.matchAll(/([一二三四五六七八九十百千万億〇零]+)(?=(?:日|か月|ヶ月|カ月|箇月|月|年|週|時間|分|歳|才|円|割|人|回|枚|通))/g)) {
+    const value = parseKanjiNumber(match[1]);
+    if (value !== null) addNum(value);
+  }
+
+  for (const match of sourceCorpus.matchAll(/(令和|平成|昭和)\s*(元|\d+)\s*年/g)) {
+    const offset = ERA_OFFSETS[match[1]];
+    const yearNum = match[2] === "元" ? 1 : Number(match[2]);
+    if (offset && Number.isFinite(yearNum) && yearNum > 0) addNum(offset + yearNum);
+  }
+
+  if (sourceCorpus.includes("半年")) {
+    numbers.add("6");
+  }
+
+  return numbers;
+}
+
+function buildSourceCorpus(sources) {
+  const parts = [];
+  const channelPhones = [];
+  for (const source of Array.isArray(sources) ? sources : []) {
+    if (!source || typeof source !== "object") continue;
+    for (const field of [
+      source.question,
+      source.answer,
+      source.detail,
+      source.sourceUrl,
+      source.agencyUrl,
+      source.answerReferralUrl,
+    ]) {
+      if (field) parts.push(String(field));
+    }
+    const contact = source.contact;
+    if (contact && typeof contact === "object") {
+      for (const field of [contact.phone, contact.hours, contact.email, contact.address, contact.fax]) {
+        if (field) parts.push(String(field));
+      }
+      if (Array.isArray(contact.channels)) {
+        for (const ch of contact.channels) {
+          if (!ch || typeof ch !== "object") continue;
+          if (ch.label) parts.push(String(ch.label));
+          if (ch.number) {
+            parts.push(String(ch.number));
+            const normalized = normalizePhoneToken(String(ch.number).normalize("NFKC"));
+            if (normalized) channelPhones.push(normalized);
+          }
+          if (ch.url) parts.push(String(ch.url));
+        }
+      }
+    }
+  }
+  return {
+    corpus: parts.join("\n").normalize("NFKC"),
+    channelPhones,
+  };
+}
+
+const PHONE_EXTRACT_RE = /(?:#\d{4}|(?<!\d)0\d{1,4}[\s\-‐−–―ー()]*\d{1,4}[\s\-‐−–―ー()]*\d{3,4}(?!\d))/g;
+const URL_EXTRACT_RE = /https?:\/\/[^\s)）\]>「」『』、。]+/gi;
+const EMAIL_EXTRACT_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+const EN_MONTH_ALT = "january|february|march|april|may|june|july|august|september|october|november|december";
+
+export function verifySummaryGrounding(summaryText, sources = []) {
+  const rawSummary = String(summaryText ?? "").trim();
+  if (!rawSummary) {
+    return { ok: false, reasons: ["empty-summary"] };
+  }
+
+  const normalizedSummary = rawSummary.normalize("NFKC");
+  const safeSources = Array.isArray(sources) ? sources : [];
+  const reasons = [];
+  const pushReason = (code) => {
+    if (!reasons.includes(code)) reasons.push(code);
+  };
+
+  for (const match of normalizedSummary.matchAll(/\[(\d+)\]/g)) {
+    const index = Number(match[1]);
+    if (!Number.isInteger(index) || index < 1 || index > safeSources.length) {
+      pushReason("invalid-citation");
+    }
+  }
+
+  let cleanSummary = normalizedSummary.replace(/\[\d+\]/g, " ");
+  const { corpus: sourceCorpus, channelPhones } = buildSourceCorpus(safeSources);
+  const sourceCorpusLower = sourceCorpus.toLowerCase();
+
+  const sourcePhones = new Set(channelPhones);
+  for (const match of sourceCorpus.matchAll(PHONE_EXTRACT_RE)) {
+    const norm = normalizePhoneToken(match[0]);
+    if (norm) sourcePhones.add(norm);
+  }
+  cleanSummary = cleanSummary.replace(PHONE_EXTRACT_RE, (token) => {
+    const norm = normalizePhoneToken(token);
+    if (!norm) return token;
+    if (!sourcePhones.has(norm)) pushReason("ungrounded-phone");
+    return " ";
+  });
+
+  const sourceUrls = [];
+  for (const match of sourceCorpus.matchAll(URL_EXTRACT_RE)) {
+    const norm = normalizeUrlToken(match[0]);
+    if (norm) sourceUrls.push(norm);
+  }
+  cleanSummary = cleanSummary.replace(URL_EXTRACT_RE, (token) => {
+    const norm = normalizeUrlToken(token);
+    if (!norm) return " ";
+    const matched = sourceUrls.some((src) => src.full === norm.full || src.base === norm.full || src.base === norm.base);
+    if (!matched) pushReason("ungrounded-url");
+    return " ";
+  });
+
+  cleanSummary = cleanSummary.replace(EMAIL_EXTRACT_RE, (token) => {
+    if (!sourceCorpusLower.includes(token.toLowerCase())) {
+      pushReason("ungrounded-email");
+    }
+    return " ";
+  });
+
+  const sourceNumbers = extractSourceNumbers(sourceCorpus);
+
+  const checkAmount = (value) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    if (!sourceNumbers.has(String(value))) pushReason("ungrounded-amount");
+  };
+
+  cleanSummary = cleanSummary.replace(
+    /(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:(万)\s*(?:(\d+(?:,\d{3})*)\s*(千)?)?|(億))?\s*円/g,
+    (_full, numStr, man, tailStr, sen, oku) => {
+      const base = Number(numStr.replace(/,/g, ""));
+      if (Number.isFinite(base)) {
+        let total = base;
+        if (oku) {
+          total = base * 100_000_000;
+        } else if (man) {
+          total = base * 10_000;
+          if (tailStr) {
+            const tail = Number(tailStr.replace(/,/g, ""));
+            if (Number.isFinite(tail)) {
+              total += sen ? tail * 1_000 : tail;
+            }
+          }
+        }
+        checkAmount(total);
+      }
+      return " ";
+    },
+  );
+
+  cleanSummary = cleanSummary.replace(/(?:¥|JPY\s*)(\d+(?:,\d{3})*(?:\.\d+)?)/gi, (_full, numStr) => {
+    checkAmount(Number(numStr.replace(/,/g, "")));
+    return " ";
+  });
+
+  cleanSummary = cleanSummary.replace(/(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:yen|JPY)\b/gi, (_full, numStr) => {
+    checkAmount(Number(numStr.replace(/,/g, "")));
+    return " ";
+  });
+
+  cleanSummary = cleanSummary.replace(/(令和|平成|昭和)\s*(元|\d+)\s*年/g, (_full, era, yearToken) => {
+    const offset = ERA_OFFSETS[era];
+    const yearNum = yearToken === "元" ? 1 : Number(yearToken);
+    if (offset && Number.isFinite(yearNum) && yearNum > 0) {
+      const gregorian = String(offset + yearNum);
+      if (!sourceNumbers.has(gregorian)) pushReason("ungrounded-date");
+    }
+    return " ";
+  });
+
+  cleanSummary = cleanSummary.replace(/\b((?:19|20)\d{2})\b/g, (_full, yearStr) => {
+    if (!sourceNumbers.has(String(Number(yearStr)))) pushReason("ungrounded-date");
+    return " ";
+  });
+
+  cleanSummary = cleanSummary.replace(
+    new RegExp(`\\b(${EN_MONTH_ALT})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, "gi"),
+    (_full, monthName, dayStr) => {
+      const monthNum = ENGLISH_MONTHS[monthName.toLowerCase()];
+      const dayNum = Number(dayStr);
+      if (monthNum && dayNum >= 1 && dayNum <= 31) {
+        if (!sourceNumbers.has(String(monthNum)) || !sourceNumbers.has(String(dayNum))) {
+          pushReason("ungrounded-date");
+        }
+      }
+      return " ";
+    },
+  );
+
+  cleanSummary = cleanSummary.replace(
+    new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${EN_MONTH_ALT})\\b`, "gi"),
+    (_full, dayStr, monthName) => {
+      const monthNum = ENGLISH_MONTHS[monthName.toLowerCase()];
+      const dayNum = Number(dayStr);
+      if (monthNum && dayNum >= 1 && dayNum <= 31) {
+        if (!sourceNumbers.has(String(monthNum)) || !sourceNumbers.has(String(dayNum))) {
+          pushReason("ungrounded-date");
+        }
+      }
+      return " ";
+    },
+  );
+
+  for (const match of cleanSummary.matchAll(
+    /(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:日|か月|ヶ月|カ月|箇月|月|年|週間|週|時間|分|歳|才|%|割|回|枚|通)/g,
+  )) {
+    const canon = canonicalNumber(match[1]);
+    if (canon !== null && !sourceNumbers.has(canon)) {
+      pushReason("ungrounded-quantity");
+    }
+  }
+
+  for (const match of cleanSummary.matchAll(
+    /(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:days?|months?|years?|weeks?|hours?|minutes?|years?\s+old|%|percent|times?)\b/gi,
+  )) {
+    const canon = canonicalNumber(match[1]);
+    if (canon !== null && !sourceNumbers.has(canon)) {
+      pushReason("ungrounded-quantity");
+    }
+  }
+
+  for (const match of cleanSummary.matchAll(/\b(?:age|aged)\s+(\d+)\b/gi)) {
+    const canon = canonicalNumber(match[1]);
+    if (canon !== null && !sourceNumbers.has(canon)) {
+      pushReason("ungrounded-quantity");
+    }
+  }
+
+  return { ok: reasons.length === 0, reasons };
+}
+
+function passesLuhn(digits) {
+  let sum = 0;
+  let doubleDigit = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let digit = digits.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return false;
+    if (doubleDigit) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    doubleDigit = !doubleDigit;
+  }
+  return sum > 0 && sum % 10 === 0;
+}
+
+export function detectSensitiveInput(rawText) {
+  const normalized = String(rawText ?? "").normalize("NFKC");
+  if (!normalized.trim()) {
+    return { detected: false, kinds: [] };
+  }
+
+  const kinds = [];
+  const addKind = (kind) => {
+    if (!kinds.includes(kind)) kinds.push(kind);
+  };
+
+  let scanText = normalized.replace(/https?:\/\/\S+/gi, " ");
+
+  scanText = scanText.replace(/(?<![\d+])\d(?:[\s\-]?\d){13,15}(?!\d)/g, (candidate) => {
+    const digits = candidate.replace(/\D/g, "");
+    if (digits.length >= 14 && digits.length <= 16 && passesLuhn(digits)) {
+      addKind("credit-card");
+      return " ".repeat(candidate.length);
+    }
+    return candidate;
+  });
+
+  if (/(?<![\d+])(?:\d{12}|\d{4}[\s\-]\d{4}[\s\-]\d{4})(?![\d]|(?:\s*(?:円|(?:yen|JPY)\b)))/i.test(scanText)) {
+    addKind("mynumber");
+  }
+
+  if (
+    /(?<![\d+\-])[1-9]\d{3}[\s\-]\d{6}(?!\d)/.test(scanText)
+    || /(?:基礎年金番号|年金番号)[^\d]{0,6}\d{4}[\s\-]?\d{6}/.test(scanText)
+  ) {
+    addKind("pension-number");
+  }
+
+  if (/(?<![\d+])0[789]0[\s\-]?\d{4}[\s\-]?\d{4}(?!\d)/.test(scanText)) {
+    addKind("mobile-phone");
+  }
+
+  for (const match of scanText.matchAll(/[a-z0-9._%+-]+@([a-z0-9.-]+\.[a-z]{2,})/gi)) {
+    const domain = match[1].toLowerCase();
+    if (!domain.endsWith(".go.jp") && !domain.endsWith(".lg.jp")) {
+      addKind("personal-email");
+    }
+  }
+
+  return { detected: kinds.length > 0, kinds };
+}
+
 

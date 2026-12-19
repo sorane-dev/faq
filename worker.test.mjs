@@ -365,3 +365,73 @@ test("throwing logger does not break /api/search responses", async () => {
   const data = await response.json();
   assert.ok(data.results.some((entry) => entry.url === faq.url));
 });
+
+test("cross-lingual queries bypass no-related-terms into multilingual semantic search with strict reranker gating", async () => {
+  for (const foreignQuery of [
+    "child allowance after moving",
+    "아동수당 이사 절차",
+    "儿童津贴 搬家 申请",
+  ]) {
+    const aiCalls = [];
+    const { request, logs } = fixture({
+      ai: {
+        async embedQuery(q) {
+          aiCalls.push(["embed", q]);
+          return axis;
+        },
+        async rerank(q, passages) {
+          aiCalls.push(["rerank", q]);
+          return passages.map((text, id) => ({ id, score: text.startsWith(faq.question) ? 0.65 : 0.15 }));
+        },
+      },
+    });
+    const response = await request({ query: foreignQuery });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.retrieval, "semantic", `expected semantic for ${foreignQuery}`);
+    assert.deepEqual(data.results.map(({ url }) => url), [faq.url]);
+    assert.deepEqual(aiCalls, [["embed", foreignQuery], ["rerank", foreignQuery]]);
+    assert.equal(logs[0].retrieval, "semantic-cross-lingual");
+    assert.equal(JSON.stringify(logs).includes(foreignQuery), false, "logs must never contain query text");
+  }
+
+  // Cross-lingual queries must not bypass weak reranker scores even with strong cosine (>= 0.78)
+  const weakRerank = fixture({
+    ai: {
+      async embedQuery() {
+        return axis;
+      },
+      async rerank(_q, passages) {
+        return passages.map((_text, id) => ({ id, score: 0.25 }));
+      },
+    },
+  });
+  const weakRes = await weakRerank.request({ query: "child allowance after moving" });
+  assert.equal(weakRes.status, 200);
+  const weakData = await weakRes.json();
+  assert.equal(weakData.retrieval, "semantic");
+  assert.deepEqual(weakData.results, []);
+  assert.equal(weakRerank.logs[0].retrieval, "semantic-cross-lingual");
+  assert.equal(weakRerank.logs[0].zeroResults, true);
+
+  // Without env.AI, cross-lingual query with no lexical matches logs cross-lingual-fallback
+  const workerNoAi = createWorker({ logger: (entry) => noAiLogs.push(entry) });
+  const noAiLogs = [];
+  const noAiRes = await workerNoAi.fetch(new Request("https://faq.sorane.dev/api/search", {
+    method: "POST",
+    body: JSON.stringify({ query: "child allowance after moving" }),
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.5" },
+  }), {
+    ASSETS: {
+      async fetch(url) {
+        if (Object.hasOwn(assets, url.pathname)) return Response.json(assets[url.pathname]);
+        return new Response(null, { status: 404 });
+      },
+    },
+  });
+  assert.equal(noAiRes.status, 200);
+  assert.deepEqual(await noAiRes.json(), { results: [] });
+  assert.equal(noAiLogs[0].retrieval, "cross-lingual-fallback");
+  assert.equal(noAiLogs[0].fallbackReason, "no-ai");
+});
+

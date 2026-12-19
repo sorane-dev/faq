@@ -787,5 +787,137 @@ async function checkMultilingualChat(origin, index) {
   await expect(lastBot(trPage).locator("a[href='/a-b-26.html#answer']").first()).toBeVisible();
   assert.deepEqual(trErrors, []);
   await trCtx.close();
+
+  // Case 3: iOS Safari / Firefox fallback (neither LanguageModel nor Translator API) routes non-Japanese query to /api/search
+  const ab26Record = index.find(({ id }) => id === "A-b-26");
+  const safariCtx = await browser.newContext({ locale: "en-US" });
+  const safariPage = await safariCtx.newPage();
+  const safariErrors = [];
+  safariPage.on("pageerror", (error) => safariErrors.push(error.message));
+  let crossLingualRequests = 0;
+  await safariPage.route("**/api/search", async (route) => {
+    if (route.request().method() === "POST") {
+      crossLingualRequests += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          retrieval: "semantic",
+          results: [{
+            kind: ab26Record.kind,
+            question: ab26Record.question,
+            answer: ab26Record.answer,
+            detail: ab26Record.detail,
+            url: ab26Record.url,
+            sourceUrl: ab26Record.sourceUrl,
+            related: true,
+            sourceRole: ab26Record.sourceRole,
+            sourcePublisher: ab26Record.sourcePublisher,
+          }],
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await safariPage.addInitScript(() => {
+    delete globalThis.LanguageModel;
+    delete globalThis.Translator;
+    delete globalThis.LanguageDetector;
+  });
+  await safariPage.goto(origin, { waitUntil: "domcontentloaded" });
+  await expect(safariPage.locator("#chat-note")).toContainText("Do not enter personal information");
+  await submitChat(safariPage, "child allowance after moving");
+  await expect(lastBot(safariPage).locator("blockquote.chat-quote")).toHaveText(expectedAb26);
+  await expect(lastBot(safariPage).locator("a[href='/a-b-26.html#answer']").first()).toBeVisible();
+  assert.ok(crossLingualRequests >= 1, "expected English query to reach /api/search");
+  assert.deepEqual(safariErrors, []);
+  await safariCtx.close();
+
+  // Case 4: PII input guard blocks submission before /api/search and clears when removed
+  const guardCtx = await browser.newContext({ locale: "ja-JP" });
+  const guardPage = await guardCtx.newPage();
+  const guardErrors = [];
+  guardPage.on("pageerror", (error) => guardErrors.push(error.message));
+  let piiPostCount = 0;
+  guardPage.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/search") {
+      piiPostCount += 1;
+    }
+  });
+  await guardPage.addInitScript(() => { delete globalThis.LanguageModel; });
+  await guardPage.goto(origin, { waitUntil: "domcontentloaded" });
+  await expect(guardPage.locator("#chat-note")).toContainText("個人情報は入力しないでください");
+  const guardInput = guardPage.locator("#chat-input");
+  await guardInput.fill("マイナンバー 1234-5678-9012 について");
+  await guardInput.press("Enter");
+  await expect(guardPage.locator("#chat-pii-warning")).toBeVisible();
+  await expect(guardPage.locator("#chat-pii-warning")).toContainText("マイナンバー");
+  await expect(guardInput).toHaveAttribute("aria-invalid", "true");
+  await expect(guardInput).toHaveValue("マイナンバー 1234-5678-9012 について");
+  assert.equal(piiPostCount, 0, "PII input must not be sent to /api/search");
+  await guardInput.fill("マイナンバーについて");
+  await expect(guardPage.locator("#chat-pii-warning")).toBeHidden();
+  await expect(guardInput).not.toHaveAttribute("aria-invalid", "true");
+  assert.deepEqual(guardErrors, []);
+  await guardCtx.close();
+
+  // Case 5: Summary grounding guard catches hallucinated deadline and falls back to verbatim quote
+  const hallCtx = await browser.newContext({ locale: "ja-JP" });
+  const hallPage = await hallCtx.newPage();
+  const hallErrors = [];
+  hallPage.on("pageerror", (error) => hallErrors.push(error.message));
+  await hallPage.route("**/api/search", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          retrieval: "semantic",
+          results: [{
+            kind: ab26Record.kind,
+            question: ab26Record.question,
+            answer: ab26Record.answer,
+            detail: ab26Record.detail,
+            url: ab26Record.url,
+            sourceUrl: ab26Record.sourceUrl,
+            related: true,
+            sourceRole: ab26Record.sourceRole,
+            sourcePublisher: ab26Record.sourcePublisher,
+          }],
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await hallPage.addInitScript(() => {
+    globalThis.LanguageModel = {
+      availability: async () => "available",
+      create: async () => {
+        const makeSession = () => ({
+          destroy() {},
+          async clone() {
+            return makeSession();
+          },
+          async prompt() {
+            return JSON.stringify({ query: "", keywords: [] });
+          },
+          async *promptStreaming() {
+            yield "90日以内に手続きが必要です [1]。";
+          },
+        });
+        return makeSession();
+      },
+    };
+  });
+  await hallPage.goto(origin, { waitUntil: "domcontentloaded" });
+  await submitChat(hallPage, "引っ越すけど子ども手当はどうなる？");
+  await expect(lastBot(hallPage).locator(".chat-guard-note")).toBeVisible();
+  await expect(lastBot(hallPage).locator(".chat-summary")).toHaveCount(0);
+  await expect(lastBot(hallPage).locator("blockquote.chat-quote")).toHaveText(expectedAb26);
+  assert.deepEqual(hallErrors, []);
+  await hallCtx.close();
 }
+
 

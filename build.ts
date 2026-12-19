@@ -636,7 +636,9 @@ html("index.html", site.title, `
         </button>
       </div>
     </div>
+    <div id="chat-pii-warning" class="chat-pii-warning" role="alert" hidden></div>
     <p id="voice-status" class="voice-status" role="status"></p>
+    <p id="chat-note" class="chat-note">マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。</p>
   </form>
   <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="#topics">分野別のFAQ</a>${contacts.length ? 'や<a href="#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
 </section>
