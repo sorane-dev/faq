@@ -4,6 +4,7 @@ const aliases = new Map([
   ["引っ越し", "転居"], ["引越し", "転居"], ["引越", "転居"],
   ["引っ越す", "転居"], ["引っ越した", "転居した"], ["旅券", "パスポート"],
 ]);
+export const normalizeAliases = Object.freeze(Object.fromEntries(aliases));
 const aliasPattern = new RegExp([...aliases.keys()].sort((a, b) => b.length - a.length).join("|"), "g");
 const stopWords = new Set(["する", "した", "ある", "たい", "について", "ください", "知り", "どう", "でき", "ます", "です", "教え", "方法", "どこ", "でも"]);
 const searchAliases = {
@@ -11,6 +12,7 @@ const searchAliases = {
   マイナカード: "マイナンバーカード", マイナ保険証: "マイナンバーカード 保険証",
   なくし: "紛失し", 取り下げ: "取下げ", 健康保険証: "保険証", 育休: "育児休業",
 };
+export const qaSearchAliases = Object.freeze({ ...searchAliases });
 const qaAliasPattern = new RegExp(Object.keys(searchAliases).join("|"), "g");
 const qaStopWords = new Set([
   "いつ", "どこ", "いくら", "なに", "もの", "こと", "あと", "ため", "教え", "知り", "方法",

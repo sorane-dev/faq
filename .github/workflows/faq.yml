@@ -57,7 +57,7 @@ jobs:
 
       - name: Check collectors and crawl official sources
         run: |
-          node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs
+          node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs packs.test.ts
           node crawl.ts
 
       - name: Build and check the static site
@@ -181,7 +181,7 @@ jobs:
 
       - name: Run AWS unit tests and runtime hygiene
         run: |
-          node --test worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs
+          node --test worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs packs.test.ts
           for file in bedrock.mjs \
             aws-credentials.mjs semantic.mjs semantic-cli.mjs benchmark-ai.mjs prepare-semantic.mjs cloudflare-auth.mjs \
             static/local-ai.mjs static/chat-retrieval.mjs static/chat.mjs \

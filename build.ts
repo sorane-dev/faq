@@ -14,6 +14,7 @@ import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { renderSourceList } from "./source-list.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
+import { buildGovbotPack, writeKnowledgePacks } from "./packs.ts";
 import { isDefaultCloudflareProfile, resolveSemanticProfile } from "./semantic.mjs";
 
 const semanticProfile = resolveSemanticProfile({
@@ -254,6 +255,7 @@ const distributions = [
   { title: "整形済み CSV", format: "CSV", accessURL: `${dataRoot}.csv` },
   { title: "整形済み JSON", format: "JSON", accessURL: `${dataRoot}.json` },
   { title: "分野別 OKFC の一覧", format: "JSON", accessURL: "/okf/registry.json" },
+  { title: "ローカルRAG向けパック一覧（Govbot）", format: "JSON", accessURL: "/packs/registry.json" },
   { title: "総務省の原本（Excel）", format: "XLSX", accessURL: snapshot.workbook },
 ];
 for (const entry of entries) {
@@ -439,6 +441,19 @@ const relatedJson = JSON.stringify(buildRelatedIndex(searchRecords, normalize));
 const relatedHash = createHash("sha256").update(indexHash).update(relatedJson).digest("hex").slice(0, 16);
 const relatedUrl = `/data/related-${relatedHash}.json`;
 write(join(dist, relatedUrl), relatedJson);
+const govbotFaqs = entries.filter((entry) => (entry.sourceId ?? govbotSource.id) === govbotSource.id);
+const govbotPack = buildGovbotPack({
+  baseUrl: site.base_url,
+  checkedAt: collection?.checkedAt ?? snapshot.date,
+  snapshot,
+  govbotFaqs,
+  contacts,
+  relatedContactIds,
+  govbotAgency,
+  entryUrl,
+  contactUrl,
+});
+const writtenPacks = writeKnowledgePacks(dist, [govbotPack], collection?.checkedAt ?? snapshot.date);
 
 const webmcpPages = [
   ...faqIndex.map((entry) => ({
@@ -826,10 +841,30 @@ const baseHeaders = readFileSync(headers, "utf8").replace(
 const policy = baseHeaders.match(/^  Permissions-Policy: (.+)$/m)?.[1];
 if (!policy?.includes("microphone=()")) throw new Error("Missing default microphone policy");
 const speechPolicy = policy.replace("microphone=()", "microphone=(self)") + ", on-device-speech-recognition=(self)";
+const packHeaders = [
+  "",
+  "/packs/*",
+  "  ! Cross-Origin-Resource-Policy",
+  "  Cross-Origin-Resource-Policy: cross-origin",
+  "  Access-Control-Allow-Origin: *",
+  "",
+  writtenPacks.registryPath,
+  "  Cache-Control: no-cache",
+  "",
+  "/packs/:pack/manifest.json",
+  "  Cache-Control: no-cache",
+  ...writtenPacks.immutablePaths.flatMap((path) => [
+    "",
+    path,
+    "  Cache-Control: public, max-age=31536000, immutable",
+  ]),
+  "",
+].join("\n");
 // Match non-root paths separately so the home page never gets two microphone policies.
 write(headers, baseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
   ["/:page", "/:directory/*"].map((path) =>
     `\n${path}\n  Permissions-Policy: ${policy}\n`).join("") +
   ["/", "/index.html"].map((path) =>
-    `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join(""));
+    `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join("") +
+  packHeaders);
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);
