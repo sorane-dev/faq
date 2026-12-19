@@ -62,10 +62,15 @@ try {
   await page.locator("#chat-log .chat-choice").first().waitFor();
   await auditPage(page, "/ (desktop ja-JP idle)");
 
-  // Exact FAQ quote card + freshness metadata
+  // Exact FAQ quote card + freshness metadata + zero-PII feedback controls
   await submitChat(page, "A-b-26");
-  await page.locator("#chat-log .chat-msg--bot").last().locator("blockquote.chat-quote").waitFor();
+  const lastBot = page.locator("#chat-log .chat-msg--bot").last();
+  await lastBot.locator("blockquote.chat-quote").waitFor();
+  await lastBot.locator(".chat-feedback-btn").first().waitFor();
   await auditPage(page, "/ (desktop ja-JP quote card)");
+  await lastBot.locator('.chat-feedback-btn[data-feedback-outcome="helpful"]').click();
+  await expect(lastBot.locator(".chat-feedback-status")).toBeVisible();
+  await auditPage(page, "/ (desktop ja-JP feedback submitted)");
 
   // Broad multi-topic query -> clarification chips + candidates
   await submitChat(page, "申請");

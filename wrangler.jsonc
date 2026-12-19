@@ -8,7 +8,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/search"],
+    "run_worker_first": ["/api/search", "/api/feedback"],
     "not_found_handling": "404-page",
     "html_handling": "none"
   },

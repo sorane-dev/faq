@@ -117,6 +117,11 @@ const UI_COPY = {
     overlayError: "自治体パックを読み込めなかったため、国の共通FAQのみ表示しています。",
     scopeMunicipality: (name) => `自治体案内（${name}）`,
     openLocalOfficial: (name) => `${name}の公式案内`,
+    feedbackGroupAria: "この回答は役に立ちましたか？",
+    feedbackHelpful: "解決した",
+    feedbackNotHelpful: "解決しなかった",
+    feedbackOutdated: "情報が古い・リンク切れ",
+    feedbackThanks: "ご回答ありがとうございます。",
   },
   en: {
     kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
@@ -202,6 +207,11 @@ const UI_COPY = {
     overlayError: "Could not load municipality overlay pack; showing national FAQs only.",
     scopeMunicipality: (name) => `Local guidance (${name})`,
     openLocalOfficial: (name) => `${name} official page`,
+    feedbackGroupAria: "Was this answer helpful?",
+    feedbackHelpful: "Helpful",
+    feedbackNotHelpful: "Not helpful",
+    feedbackOutdated: "Outdated or broken link",
+    feedbackThanks: "Thank you for your feedback.",
   },
 };
 
@@ -788,9 +798,81 @@ function mountChat(root) {
     container.append(list);
   }
 
-  function renderReplyFooter(container, metaText) {
+  const FEEDBACK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+  const FEEDBACK_PACK_RE = /^[a-z0-9][a-z0-9-]{1,47}$/;
+
+  function extractRecordFeedbackId(record) {
+    if (!record) return undefined;
+    const rawId = typeof record.id === "string" ? record.id.trim() : "";
+    if (FEEDBACK_ID_RE.test(rawId)) return rawId;
+    const rawUrl = typeof record.url === "string" ? record.url.trim() : "";
+    const match = /^\/([a-z0-9][a-z0-9_-]{0,63})\.html(?:[?#].*)?$/i.exec(rawUrl);
+    if (match && FEEDBACK_ID_RE.test(match[1])) return match[1];
+    return undefined;
+  }
+
+  function mapFeedbackRetrieval(retrieval) {
+    if (activeOverlay) return "overlay";
+    if (retrieval?.savedAt) return "offline";
+    if (retrieval?.source === "semantic") return "semantic";
+    if (retrieval?.source === "semantic-contact") return "contact-semantic";
+    if (retrieval?.source === "online") return "online";
+    if (retrieval?.source === "local") return "local";
+    return "none";
+  }
+
+  function submitFeedback(payload) {
+    if (isEmbed && isCrossOriginFrame()) return;
+    fetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  function renderReplyFooter(container, metaText, feedbackContext) {
     const footer = el("div", "chat-footer");
     footer.append(el("span", "chat-meta", metaText));
+    if (feedbackContext && feedbackContext.mode && feedbackContext.retrieval) {
+      const group = el("div", "chat-feedback");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", copy.feedbackGroupAria);
+      const buttons = [];
+      const choices = [
+        ["helpful", copy.feedbackHelpful],
+        ["not_helpful", copy.feedbackNotHelpful],
+        ...(feedbackContext.faqId ? [["outdated", copy.feedbackOutdated]] : []),
+      ];
+      for (const [outcome, label] of choices) {
+        const btn = el("button", "chat-feedback-btn", label);
+        btn.type = "button";
+        btn.dataset.feedbackOutcome = outcome;
+        btn.setAttribute("aria-pressed", "false");
+        btn.addEventListener("click", () => {
+          for (const other of buttons) {
+            other.disabled = true;
+            other.setAttribute("aria-pressed", other === btn ? "true" : "false");
+          }
+          const status = el("span", "chat-feedback-status", copy.feedbackThanks);
+          status.setAttribute("role", "status");
+          group.append(status);
+          const packId = activeOverlay?.manifest?.packId;
+          const payload = {
+            outcome,
+            ...(feedbackContext.faqId ? { faqId: feedbackContext.faqId } : {}),
+            mode: feedbackContext.mode,
+            retrieval: feedbackContext.retrieval,
+            locale: browserLang.base,
+            ...(packId && FEEDBACK_PACK_RE.test(packId) ? { packId } : {}),
+          };
+          submitFeedback(payload);
+        });
+        buttons.push(btn);
+        group.append(btn);
+      }
+      footer.append(group);
+    }
     container.append(footer);
   }
 
@@ -1064,7 +1146,11 @@ function mountChat(root) {
     if (contacts.length && retrieval.results.every((item) => item.kind === "contact" || item.kind === "directory")) {
       hideStatusRow();
       renderRelatedContacts(bodyEl, contacts, { heading: copy.matchedContacts });
-      renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`);
+      renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`, {
+        faqId: extractRecordFeedbackId(contacts[0]),
+        mode: "contact",
+        retrieval: mapFeedbackRetrieval(retrieval),
+      });
       return;
     }
 
@@ -1100,7 +1186,11 @@ function mountChat(root) {
         renderCandidateList(more, others, { onPick: showFaqDetailBubble });
         bodyEl.append(more);
       }
-      renderReplyFooter(bodyEl, `${copy.footerQuote} · ${retrievalLabel}`);
+      renderReplyFooter(bodyEl, `${copy.footerQuote} · ${retrievalLabel}`, {
+        faqId: extractRecordFeedbackId(matched),
+        mode: "strict",
+        retrieval: mapFeedbackRetrieval(retrieval),
+      });
       return;
     }
 
@@ -1115,7 +1205,11 @@ function mountChat(root) {
     if (extraContacts.length) {
       renderRelatedContacts(bodyEl, extraContacts);
     }
-    renderReplyFooter(bodyEl, retrievalLabel);
+    renderReplyFooter(bodyEl, retrievalLabel, {
+      faqId: extractRecordFeedbackId(topResults[0]),
+      mode: "strict",
+      retrieval: mapFeedbackRetrieval(retrieval),
+    });
   }
 
   async function handleQuestion(rawText) {
@@ -1297,7 +1391,11 @@ function mountChat(root) {
       if (contacts.length && retrieval.results.every((item) => item.kind === "contact" || item.kind === "directory")) {
         hideStatusRow();
         renderRelatedContacts(bodyEl, contacts, { heading: copy.matchedContacts });
-        renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`);
+        renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`, {
+          faqId: extractRecordFeedbackId(contacts[0]),
+          mode: "contact",
+          retrieval: mapFeedbackRetrieval(retrieval),
+        });
         return;
       }
 
@@ -1439,7 +1537,11 @@ function mountChat(root) {
             activeCitationsWrap = null;
             activeContactsWrap = null;
             renderClarificationChips(bodyEl, text, retrieval);
-            renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`);
+            renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`, {
+              faqId: extractRecordFeedbackId(summarySources[0]),
+              mode: "summary",
+              retrieval: mapFeedbackRetrieval(retrieval),
+            });
           }
         }
       }

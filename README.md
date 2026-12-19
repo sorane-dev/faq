@@ -94,6 +94,7 @@ Govbotの原本で「種苗法」に誤分類された質問は、公式案内�
 ### 構造化ログと精度測定
 
 - **サーバー構造化ログ（プライバシー保護）**: `/api/search`（[`worker.mjs`](worker.mjs) / [`aws/handler.mjs`](aws/handler.mjs)）は質問文やクライアント IP を含めず、検索経路（`retrieval` / `routing`）・件数と 0 件フラグ・フォールバック理由（`timeout` / `no-vectors` / `ai-error` 等）・レイテンシ内訳（`corpusMs` / `vectorsMs` / `embedMs` / `rerankMs`）・文字数（`queryLength`）のみを 1 行 JSON（`event: "api.search"`）で出力します。[`wrangler.jsonc`](wrangler.jsonc) では `observability.redact_query_string: true`・`invocation_logs: false` を設定しています。AWS Lambda では `FAQ_LOG_LEVEL=silent` で無効化できます。
+- **ゼロPII フィードバックと KPI 集計**: チャット回答フッターの「解決した／解決しなかった／情報が古い・リンク切れ」から `/api/feedback`（[`worker.mjs`](worker.mjs) / [`aws/handler.mjs`](aws/handler.mjs)）へホワイトリスト項目のみ送信し、[`chat-eval/kpi.mjs`](chat-eval/kpi.mjs)（`npm run eval:kpi`）で集計と PII 混入監査を行います。詳細は [ゼロPII フィードバックと KPI 運用仕様](docs/feedback-and-kpi.md) を参照してください。
 - **チャット統合パイプライン評価**: 本番共通の検索・窓口自動表示ロジック（[`static/chat-retrieval.mjs`](static/chat-retrieval.mjs)）を [`chat-eval/benchmark.mjs`](chat-eval/benchmark.mjs) で計測できます。詳細は [チャット統合パイプラインの精度評価](chat-eval/README.md) を参照してください。
 
 ```sh

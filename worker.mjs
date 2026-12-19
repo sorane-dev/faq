@@ -5,8 +5,30 @@ import { distinctRecords, matchesKind, normalize, prepareIndex, prioritizeOtherK
 import { questionEvidence, rankRelated, relatedTerms } from "./static/related-search.mjs";
 
 const path = "/api/search";
+const feedbackPath = "/api/feedback";
 const kinds = new Set(["faq", "contact", "source"]);
 const requestBytes = 2048;
+const feedbackBytes = 512;
+const feedbackOutcomes = new Set(["helpful", "not_helpful", "outdated"]);
+const feedbackModes = new Set(["strict", "summary", "contact"]);
+const feedbackRetrievals = new Set([
+  "exact",
+  "short-keyword",
+  "semantic",
+  "semantic-cross-lingual",
+  "lexical",
+  "online",
+  "local",
+  "offline",
+  "overlay",
+  "contact-exact",
+  "contact-semantic",
+  "none",
+]);
+const feedbackAllowedKeys = new Set(["outcome", "faqId", "mode", "retrieval", "locale", "packId"]);
+const faqIdPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const localePattern = /^[a-z]{2}(?:-[A-Z]{2})?$/;
+const packIdPattern = /^[a-z0-9][a-z0-9-]{1,47}$/;
 const responseHeaders = {
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
   "Cache-Control": "no-store",
@@ -36,30 +58,58 @@ function json(value, status = 200) {
   return Response.json(value, { status, headers: responseHeaders });
 }
 
-async function readQuery(request) {
+async function readJsonBody(request, maxBytes) {
   if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json" || !request.body) return null;
   const reader = request.body.getReader();
-  const data = new Uint8Array(requestBytes);
+  const data = new Uint8Array(maxBytes);
   let length = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (length + value.length > requestBytes) {
+      if (length + value.length > maxBytes) {
         await reader.cancel();
         return null;
       }
       data.set(value, length);
       length += value.length;
     }
-    const input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, length)));
-    if (!input || typeof input.query !== "string" || input.query.length > 120 || !input.query.trim() ||
-        (input.kind !== undefined && !kinds.has(input.kind)) ||
-        (input.mode !== undefined && (input.mode !== "contact-routing" || input.kind !== undefined))) return null;
-    return { query: input.query.trim(), kind: input.kind, mode: input.mode };
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, length)));
   } catch {
     return null;
   }
+}
+
+async function readQuery(request) {
+  const input = await readJsonBody(request, requestBytes);
+  if (!input || typeof input.query !== "string" || input.query.length > 120 || !input.query.trim() ||
+      (input.kind !== undefined && !kinds.has(input.kind)) ||
+      (input.mode !== undefined && (input.mode !== "contact-routing" || input.kind !== undefined))) return null;
+  return { query: input.query.trim(), kind: input.kind, mode: input.mode };
+}
+
+async function readFeedback(request) {
+  const input = await readJsonBody(request, feedbackBytes);
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  for (const key of Object.keys(input)) {
+    if (!feedbackAllowedKeys.has(key)) return null;
+  }
+  if (!feedbackOutcomes.has(input.outcome)) return null;
+  if (input.faqId !== undefined && (typeof input.faqId !== "string" || !faqIdPattern.test(input.faqId))) return null;
+  if (input.outcome === "outdated" && !input.faqId) return null;
+  if (!feedbackModes.has(input.mode)) return null;
+  if (!feedbackRetrievals.has(input.retrieval)) return null;
+  const locale = input.locale === undefined ? "ja" : input.locale;
+  if (typeof locale !== "string" || !localePattern.test(locale)) return null;
+  if (input.packId !== undefined && (typeof input.packId !== "string" || !packIdPattern.test(input.packId))) return null;
+  return {
+    outcome: input.outcome,
+    ...(input.faqId ? { faqId: input.faqId } : {}),
+    mode: input.mode,
+    retrieval: input.retrieval,
+    locale,
+    ...(input.packId ? { packId: input.packId } : {}),
+  };
 }
 
 function asset(binding, file) {
@@ -121,9 +171,10 @@ function routingResponse(candidates, related = false) {
   });
 }
 
-function publicRecord({ kind, question, answer, detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
+function publicRecord({ id, kind, question, answer, detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
   answerStatus, answerReferralUrl, relatedContactId, topic, verifiedAt, snapshotAt, effectiveFrom, expiresAt }) {
   return {
+    ...(id ? { id } : {}),
     kind, question, answer: answer.slice(0, 1800), detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
     answerStatus, answerReferralUrl,
     ...(relatedContactId ? { relatedContactId } : {}),
@@ -220,6 +271,44 @@ export function createWorker({
     async fetch(request, env) {
       const started = performance.now();
       const url = new URL(request.url);
+      if (url.pathname === feedbackPath) {
+        function emitFeedbackLog(payload) {
+          if (typeof logger !== "function") return;
+          const level = payload.status >= 500 ? "error" : payload.status >= 400 ? "warn" : "info";
+          try {
+            logger({
+              event: "api.feedback",
+              level,
+              ...payload,
+              latencyMs: Math.round(performance.now() - started),
+            });
+          } catch {
+            // Logging must never fail feedback requests.
+          }
+        }
+        if (request.method !== "POST") {
+          emitFeedbackLog({ status: 405 });
+          return new Response(null, { status: 405, headers: { Allow: "POST", ...responseHeaders } });
+        }
+        const origin = request.headers.get("Origin");
+        if ((origin && origin !== url.origin) || request.headers.get("Sec-Fetch-Site") === "cross-site") {
+          emitFeedbackLog({ status: 403 });
+          return json({ error: "Forbidden" }, 403);
+        }
+        const feedback = await readFeedback(request);
+        if (!feedback) {
+          emitFeedbackLog({ status: 400 });
+          return json({ error: "Invalid feedback" }, 400);
+        }
+        const limitKey = normalizeRateLimitKey(getClientIp(request, env));
+        const limiter = env.FEEDBACK_LIMIT ?? env.SEARCH_LIMIT;
+        if (limiter && !(await limiter.limit({ key: limitKey })).success) {
+          emitFeedbackLog({ status: 429, rateLimited: true });
+          return json({ error: "Feedback temporarily limited" }, 429);
+        }
+        emitFeedbackLog({ status: 202, ...feedback });
+        return json({ ok: true }, 202);
+      }
       if (url.pathname !== path) return env.ASSETS.fetch(request);
 
       const timings = {};
