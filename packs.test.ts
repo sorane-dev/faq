@@ -116,6 +116,7 @@ test("buildGovbotPack produces deterministic manifest, records, and BM25F index"
   assert.equal(ab26.answer, "転入先の市区町村で申請手続を行ってください。公式案内");
   assert.equal(ab26.pageUrl, "https://faq.sorane.dev/a-b-26.html");
   assert.deepEqual(ab26.links, [{ label: "公式案内", url: "https://www.cfa.go.jp/policies/kokoseido/jidouteate/" }]);
+  assert.equal(ab26.verifiedAt, "2026-12-18");
   assert.equal("relatedContactId" in ab26, false);
 
   const de03 = recordsDoc.records.find((r: { id: string }) => r.id === "D-e-03");

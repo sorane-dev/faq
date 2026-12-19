@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildClarificationOptions,
   buildJapaneseQueryRewritePrompt,
   buildStrictSelectionPrompt,
   buildSummaryPrompt,
@@ -9,6 +10,8 @@ import {
   createLocalTranslator,
   dedupeRecords,
   detectSensitiveInput,
+  evaluateRecordFreshness,
+  extractRecordTopic,
   hasContactIntent,
   isNonJapaneseQuery,
   mergeCandidateLists,
@@ -984,6 +987,94 @@ test("detectSensitiveInput blocks personal identifiers while allowing official c
     assert.deepEqual(detectSensitiveInput(allowed), { detected: false, kinds: [] }, `should allow: ${allowed}`);
   }
 });
+
+test("evaluateRecordFreshness classifies current, stale, snapshot, expired, and unknown records", () => {
+  const now = new Date("2026-12-19T00:00:00Z");
+
+  assert.deepEqual(evaluateRecordFreshness({ verifiedAt: "2026-12-01" }, { now }), {
+    status: "current",
+    verifiedAt: "2026-12-01",
+    expiresAt: null,
+    snapshotAt: null,
+    ageDays: 18,
+  });
+
+  assert.deepEqual(evaluateRecordFreshness({ verifiedAt: "2026-01-01" }, { now }), {
+    status: "stale",
+    verifiedAt: "2026-01-01",
+    expiresAt: null,
+    snapshotAt: null,
+    ageDays: 352,
+  });
+
+  assert.deepEqual(evaluateRecordFreshness({ verifiedAt: "2026-12-01", snapshotAt: "2026-11-15" }, { now }), {
+    status: "snapshot",
+    verifiedAt: "2026-11-15",
+    expiresAt: null,
+    snapshotAt: "2026-11-15",
+    ageDays: 18,
+  });
+
+  assert.deepEqual(evaluateRecordFreshness({ verifiedAt: "2026-04-01", expiresAt: "2026-07-31" }, { now }), {
+    status: "expired",
+    verifiedAt: "2026-04-01",
+    expiresAt: "2026-07-31",
+    snapshotAt: null,
+    ageDays: 262,
+  });
+
+  // Still valid on the expiry date itself (UTC end-of-day inclusive)
+  assert.equal(evaluateRecordFreshness({ verifiedAt: "2026-12-01", expiresAt: "2026-12-19" }, { now }).status, "current");
+
+  assert.deepEqual(evaluateRecordFreshness({}, { now }), {
+    status: "unknown",
+    verifiedAt: null,
+    expiresAt: null,
+    snapshotAt: null,
+    ageDays: null,
+  });
+});
+
+test("extractRecordTopic and buildClarificationOptions narrow broad multi-topic queries only when ambiguous", () => {
+  assert.equal(extractRecordTopic({ topic: "子育て", detail: "別のラベル · 総務省" }), "子育て");
+  assert.equal(extractRecordTopic({ detail: "年金 · 日本年金機構" }), "年金");
+  assert.equal(extractRecordTopic({}), "");
+
+  const multiTopicResults = [
+    { kind: "faq", topic: "子育て", question: "児童手当の申請" },
+    { kind: "faq", topic: "子育て", question: "保育所の申請" },
+    { kind: "faq", topic: "年金", question: "年金免除の申請" },
+    { kind: "faq", topic: "税", question: "確定申告の申請" },
+    { kind: "contact", detail: "窓口一覧", question: "総合窓口" },
+  ];
+
+  assert.deepEqual(buildClarificationOptions("申請", multiTopicResults), {
+    needed: true,
+    topics: [
+      { topic: "子育て", count: 2, refinedQuery: "申請 子育て" },
+      { topic: "年金", count: 1, refinedQuery: "申請 年金" },
+      { topic: "税", count: 1, refinedQuery: "申請 税" },
+    ],
+  });
+
+  // Unambiguous single-topic strictPool suppresses clarification chips
+  assert.deepEqual(
+    buildClarificationOptions("児童手当 申請", multiTopicResults, {
+      strictPool: [{ kind: "faq", topic: "子育て" }],
+    }),
+    { needed: false, topics: [] },
+  );
+
+  // Single-topic results, exact IDs, phone numbers, emails, URLs suppress clarification chips
+  assert.deepEqual(
+    buildClarificationOptions("申請", multiTopicResults.slice(0, 2)),
+    { needed: false, topics: [] },
+  );
+  assert.deepEqual(buildClarificationOptions("A-b-26", multiTopicResults), { needed: false, topics: [] });
+  assert.deepEqual(buildClarificationOptions("03-3580-4111", multiTopicResults), { needed: false, topics: [] });
+  assert.deepEqual(buildClarificationOptions("teamnite@nite.go.jp", multiTopicResults), { needed: false, topics: [] });
+});
+
 
 
 

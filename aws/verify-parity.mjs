@@ -308,6 +308,11 @@ async function main() {
       stdio: "inherit",
     });
 
+    await runCommandAsync(process.execPath, [path.join(FAQ_DIR, "check-a11y.mjs"), origin], {
+      cwd: FAQ_DIR,
+      stdio: "inherit",
+    });
+
     assert.ok(embedCalls >= 1, `Expected at least 1 Bedrock embed call, got ${embedCalls}`);
     assert.ok(rerankCalls >= 1, `Expected at least 1 Bedrock rerank call, got ${rerankCalls}`);
 

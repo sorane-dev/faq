@@ -1462,4 +1462,103 @@ export function detectSensitiveInput(rawText) {
   return { detected: kinds.length > 0, kinds };
 }
 
+function normalizeDateStr(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().slice(0, 10);
+}
+
+function parseUtcDateStart(dateStr) {
+  if (!dateStr) return null;
+  const parsed = new Date(`${dateStr}T00:00:00.000Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+}
+
+function parseUtcDateEnd(dateStr) {
+  if (!dateStr) return null;
+  const parsed = new Date(`${dateStr}T23:59:59.999Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+}
+
+export function evaluateRecordFreshness(record, { now = new Date(), staleDays = 180 } = {}) {
+  const verifiedAt = normalizeDateStr(record?.verifiedAt ?? record?.snapshotAt);
+  const expiresAt = normalizeDateStr(record?.expiresAt);
+  const snapshotAt = normalizeDateStr(record?.snapshotAt);
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const verifiedMs = parseUtcDateStart(verifiedAt);
+  const ageDays = verifiedMs !== null && Number.isFinite(nowMs)
+    ? Math.max(0, Math.floor((nowMs - verifiedMs) / 86_400_000))
+    : null;
+
+  const expiresEndMs = parseUtcDateEnd(expiresAt);
+  if (expiresEndMs !== null && Number.isFinite(nowMs) && nowMs > expiresEndMs) {
+    return { status: "expired", verifiedAt, expiresAt, snapshotAt, ageDays };
+  }
+  if (snapshotAt) {
+    return { status: "snapshot", verifiedAt: snapshotAt, expiresAt, snapshotAt, ageDays };
+  }
+  if (verifiedMs !== null) {
+    return {
+      status: ageDays !== null && ageDays > staleDays ? "stale" : "current",
+      verifiedAt,
+      expiresAt,
+      snapshotAt: null,
+      ageDays,
+    };
+  }
+  return { status: "unknown", verifiedAt: null, expiresAt: null, snapshotAt: null, ageDays: null };
+}
+
+export function extractRecordTopic(record) {
+  const explicit = String(record?.topic ?? "").trim();
+  if (explicit) return explicit;
+  return String(record?.detail ?? "").split(" · ")[0].trim();
+}
+
+export function buildClarificationOptions(queryText, results, { strictPool = [], maxTopics = 4 } = {}) {
+  const cleanQuery = String(queryText ?? "").trim();
+  if (!cleanQuery) return { needed: false, topics: [] };
+  if (FAQ_ID_RE.test(cleanQuery) || PHONE_RE.test(cleanQuery) || cleanQuery.includes("@") || /^https?:\/\//i.test(cleanQuery)) {
+    return { needed: false, topics: [] };
+  }
+
+  const faqResults = (Array.isArray(results) ? results : []).filter((record) => record?.kind === "faq");
+  if (faqResults.length < 2) return { needed: false, topics: [] };
+
+  const strictFaqs = (Array.isArray(strictPool) ? strictPool : []).filter((record) => record?.kind === "faq");
+  if (strictFaqs.length >= 1) {
+    const strictTopics = new Set(strictFaqs.map(extractRecordTopic).filter(Boolean));
+    if (strictTopics.size === 1) return { needed: false, topics: [] };
+  }
+
+  const groups = new Map();
+  for (let i = 0; i < faqResults.length; i += 1) {
+    const topic = extractRecordTopic(faqResults[i]);
+    if (!topic) continue;
+    const existing = groups.get(topic);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      groups.set(topic, { topic, count: 1, firstIndex: i });
+    }
+  }
+  if (groups.size < 2) return { needed: false, topics: [] };
+
+  const topics = [...groups.values()]
+    .sort((a, b) => b.count - a.count || a.firstIndex - b.firstIndex)
+    .slice(0, maxTopics)
+    .map(({ topic, count }) => ({
+      topic,
+      count,
+      refinedQuery: `${cleanQuery} ${topic}`,
+    }));
+
+  return { needed: true, topics };
+}
+
+
 

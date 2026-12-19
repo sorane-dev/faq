@@ -261,6 +261,14 @@ const distributions = [
   { title: "ローカルRAG向けパック一覧（Govbot）", format: "JSON", accessURL: "/packs/registry.json" },
   { title: "総務省の原本（Excel）", format: "XLSX", accessURL: snapshot.workbook },
 ];
+function isoDateOnly(value: string | undefined): string | undefined {
+  if (!value?.trim()) return undefined;
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return parsed.toISOString().slice(0, 10);
+}
 for (const entry of entries) {
   const topic = topics.get(entry.topic)!;
   const question = entry.question.replace(/\s+/g, " ");
@@ -268,6 +276,8 @@ for (const entry of entries) {
   const source = sourcesById.get(sourceId)!;
   const sourceDate = source.snapshotAt ? ` · ${checkedDate.format(new Date(source.snapshotAt))}取得の保存版` :
     entry.sourceId && checkedLabel ? ` · ${checkedLabel}確認` : "";
+  const expiresIso = isoDateOnly(entry.expiresAt);
+  const expiryNote = expiresIso ? ` · 掲載期限目安: ${checkedDate.format(new Date(expiresIso))}` : "";
   const originLabel = sourceRole === "distribution" ? sourceLabel : `${source.publisher}「${source.title}」`;
   const next = agency && agencyUrl ? [`${agency}の公式案内を確認する`, agencyUrl]
     : sourceRole === "original" ? ["公式の回答を確認する", originUrl]
@@ -284,7 +294,7 @@ for (const entry of entries) {
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
     "- [すべてのFAQを探す](/)",
     ...(agency ? [`**制度の案内機関** ${agency}`] : []),
-    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${sourceDate}
+    `**${sourceRole === "distribution" ? "回答データの配布元" : "出典"}** [${markdownText(originLabel)}](<${originUrl}>) · ID ${markdownText(originalId)} · [利用条件](<${source.license}>)${sourceDate}${expiryNote}
 
 掲載内容は閲覧用に整形しています。図表や最新の情報は公式ページをご確認ください。`,
   ].join("\n\n").replace(/\n\n- \[/g, "\n- [");
@@ -377,16 +387,27 @@ publishRows(dataRoot, entries, true);
 const faqIndex = entries.map((entry) => {
   const { sourceId, sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl } = provenance(entry);
   const attribution = sourceRole === "distribution" ? `${sourcePublisher} Govbot（配布元）` : sourcePublisher;
-  const snapshotAt = sourcesById.get(sourceId)?.snapshotAt;
+  const rawSnapshotAt = sourcesById.get(sourceId)?.snapshotAt;
+  const snapshotAt = isoDateOnly(rawSnapshotAt);
+  const verifiedAt = isoDateOnly(entry.verifiedAt)
+    ?? snapshotAt
+    ?? (sourceId === govbotSource.id ? isoDateOnly(snapshot.date) : isoDateOnly(collection?.checkedAt) ?? isoDateOnly(snapshot.date));
+  const effectiveFrom = isoDateOnly(entry.effectiveFrom);
+  const expiresAt = isoDateOnly(entry.expiresAt);
   return {
     id: entry.id,
     kind: "faq",
+    topic: entry.topic,
     url: entryUrl(entry),
     question: entry.question.replace(/\s+/g, " "),
     answer: answerText(entry.answer),
-    detail: [entry.topic, agency, attribution, snapshotAt && `${checkedDate.format(new Date(snapshotAt))}取得の保存版`].filter(Boolean).join(" · "),
+    detail: [entry.topic, agency, attribution, rawSnapshotAt && `${checkedDate.format(new Date(rawSnapshotAt))}取得の保存版`].filter(Boolean).join(" · "),
     sourceUrl, sourcePublisher, sourceRole, agency, agencyUrl,
     answerStatus: entry.answerStatus, answerReferralUrl: entry.answerReferralUrl,
+    ...(verifiedAt ? { verifiedAt } : {}),
+    ...(snapshotAt ? { snapshotAt } : {}),
+    ...(effectiveFrom ? { effectiveFrom } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
     ...(relatedContactIds[entry.id] ? { relatedContactId: relatedContactIds[entry.id] } : {}),
   };
 });

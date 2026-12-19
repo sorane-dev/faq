@@ -918,6 +918,26 @@ async function checkMultilingualChat(origin, index) {
   await expect(lastBot(hallPage).locator("blockquote.chat-quote")).toHaveText(expectedAb26);
   assert.deepEqual(hallErrors, []);
   await hallCtx.close();
+
+  // Case 6: Quote card displays verification date and broad multi-topic query renders clarification chips
+  const m2aCtx = await browser.newContext({ locale: "ja-JP" });
+  const m2aPage = await m2aCtx.newPage();
+  const m2aErrors = [];
+  m2aPage.on("pageerror", (error) => m2aErrors.push(error.message));
+  await m2aPage.addInitScript(() => { delete globalThis.LanguageModel; });
+  await m2aPage.goto(origin, { waitUntil: "domcontentloaded" });
+  await submitChat(m2aPage, "A-b-26");
+  await expect(lastBot(m2aPage).locator(".chat-card-meta")).toContainText("確認");
+  await submitChat(m2aPage, "申請");
+  const clarify = lastBot(m2aPage).locator(".chat-clarify");
+  await expect(clarify).toBeVisible();
+  const chipCount = await clarify.locator(".chat-clarify-chip").count();
+  assert.ok(chipCount >= 2, `Expected >= 2 clarification chips for broad query "申請", got ${chipCount}`);
+  await clarify.locator(".chat-clarify-chip").first().click();
+  await expect(lastBot(m2aPage).locator(".chat-card, .chat-candidate-list").first()).toBeVisible();
+  assert.deepEqual(m2aErrors, []);
+  await m2aCtx.close();
 }
+
 
 

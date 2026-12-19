@@ -435,3 +435,44 @@ test("cross-lingual queries bypass no-related-terms into multilingual semantic s
   assert.equal(noAiLogs[0].fallbackReason, "no-ai");
 });
 
+test("publicRecord propagates optional topic, verifiedAt, snapshotAt, effectiveFrom, and expiresAt metadata", async () => {
+  const datedFaq = {
+    id: "dated-1",
+    url: "/dated-1.html",
+    kind: "faq",
+    topic: "子育て",
+    question: "期限付きFAQテスト",
+    answer: "テスト回答です。",
+    verifiedAt: "2026-12-01",
+    expiresAt: "2027-03-31",
+    effectiveFrom: "2026-04-01",
+    snapshotAt: "2026-11-15",
+  };
+  const datedAssets = {
+    "/offline.json": { index: "/index.json", related: "/related.json" },
+    "/index.json": [datedFaq],
+    "/related.json": buildRelatedIndex([datedFaq], normalize),
+  };
+  const worker = createWorker({ logger: () => {} });
+  const response = await worker.fetch(new Request("https://faq.sorane.dev/api/search", {
+    method: "POST",
+    body: JSON.stringify({ query: "dated-1" }),
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.5" },
+  }), {
+    ASSETS: {
+      async fetch(url) {
+        if (Object.hasOwn(datedAssets, url.pathname)) return Response.json(datedAssets[url.pathname]);
+        return new Response(null, { status: 404 });
+      },
+    },
+  });
+  assert.equal(response.status, 200);
+  const { results } = await response.json();
+  assert.equal(results[0].topic, "子育て");
+  assert.equal(results[0].verifiedAt, "2026-12-01");
+  assert.equal(results[0].expiresAt, "2027-03-31");
+  assert.equal(results[0].effectiveFrom, "2026-04-01");
+  assert.equal(results[0].snapshotAt, "2026-11-15");
+});
+
+

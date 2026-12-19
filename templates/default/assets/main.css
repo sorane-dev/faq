@@ -964,6 +964,55 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
   font-size: 0.875rem;
   line-height: 1.6;
 }
+.chat-card-note--freshness {
+  border-radius: 0 8px 8px 0;
+  line-height: 1.6;
+}
+.chat-card-note--expired {
+  border-inline-start-color: var(--color-semantic-error-1);
+  background: var(--color-primitive-red-50);
+  color: var(--ink);
+  font-weight: 700;
+}
+.chat-clarify {
+  margin: 0.75rem 0 0.85rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+.chat-clarify-label {
+  margin: 0 0 0.55rem;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+.chat-clarify-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.chat-clarify-chip {
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--accent);
+  border-radius: 9999px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.chat-clarify-chip:hover {
+  background: var(--color-key-50);
+  border-color: var(--accent-hover);
+  color: var(--accent-hover);
+}
+.chat-clarify-chip:active {
+  background: var(--color-key-100);
+}
 .voice-status {
   margin: 0.45rem 0 0;
   color: var(--subtle);
@@ -981,12 +1030,14 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
   .secondary,
   .chat-bar-btn,
   .chat-choice,
+  .chat-clarify-chip,
   .chat-submit-btn,
   .chat-bubble--user {
     border: 1px solid ButtonText;
   }
   .chat-pii-warning,
-  .chat-guard-note {
+  .chat-guard-note,
+  .chat-card-note--freshness {
     border: 1px solid CanvasText;
   }
   .chat-submit-btn:disabled,

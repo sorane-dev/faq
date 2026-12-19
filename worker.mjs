@@ -122,9 +122,17 @@ function routingResponse(candidates, related = false) {
 }
 
 function publicRecord({ kind, question, answer, detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
-  answerStatus, answerReferralUrl, relatedContactId }) {
-  return { kind, question, answer: answer.slice(0, 1800), detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
-    answerStatus, answerReferralUrl, ...(relatedContactId ? { relatedContactId } : {}) };
+  answerStatus, answerReferralUrl, relatedContactId, topic, verifiedAt, snapshotAt, effectiveFrom, expiresAt }) {
+  return {
+    kind, question, answer: answer.slice(0, 1800), detail, url, contact, sourceUrl, related, sourceRole, sourcePublisher, agency, agencyUrl,
+    answerStatus, answerReferralUrl,
+    ...(relatedContactId ? { relatedContactId } : {}),
+    ...(topic ? { topic } : {}),
+    ...(verifiedAt ? { verifiedAt } : {}),
+    ...(snapshotAt ? { snapshotAt } : {}),
+    ...(effectiveFrom ? { effectiveFrom } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+  };
 }
 
 function defaultLogger(entry) {
