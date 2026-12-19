@@ -19,7 +19,8 @@
     "deploy": "wrangler deploy",
     "test": "node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs nta/nta.test.ts cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs packs.test.ts",
     "eval:chat": "node chat-eval/benchmark.mjs",
-    "verify:aws": "node aws/verify-parity.mjs"
+    "verify:aws": "node aws/verify-parity.mjs",
+    "check:a11y": "node check-a11y.mjs"
   },
   "dependencies": {
     "@digital-go-jp/design-tokens": "2.1.0",
@@ -32,6 +33,7 @@
     "unified": "11.0.5"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.65.2",
     "wrangler": "4.171.1"
   },

@@ -8,6 +8,9 @@ export interface Entry {
   sourceId?: string;
   sourceUrl?: string;
   originalId?: string;
+  verifiedAt?: string;
+  effectiveFrom?: string;
+  expiresAt?: string;
 }
 
 export interface Snapshot {

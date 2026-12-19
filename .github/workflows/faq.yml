@@ -85,6 +85,7 @@ jobs:
 
           check_preview 4187 check.mjs --multi-source --expect-current --expanded --webmcp
           check_preview 4188 check-pwa.mjs
+          check_preview 4191 check-a11y.mjs
           npm run deploy -- --dry-run
 
           aws_bundle="${RUNNER_TEMP}/faq-aws-build"
@@ -185,7 +186,7 @@ jobs:
           for file in bedrock.mjs \
             aws-credentials.mjs semantic.mjs semantic-cli.mjs benchmark-ai.mjs prepare-semantic.mjs cloudflare-auth.mjs \
             static/local-ai.mjs static/chat-retrieval.mjs static/chat.mjs \
-            chat-eval/metrics.mjs chat-eval/benchmark.mjs \
+            chat-eval/metrics.mjs chat-eval/benchmark.mjs check-a11y.mjs \
             worker.mjs aws/static-assets.mjs aws/handler.mjs aws/package.mjs aws/dev-server.mjs aws/verify-parity.mjs; do
             node --check "$file"
           done

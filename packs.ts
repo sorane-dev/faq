@@ -50,6 +50,9 @@ export interface PackRecord {
   relatedContactId?: string;
   detail?: string;
   keywords?: string;
+  verifiedAt?: string;
+  effectiveFrom?: string;
+  expiresAt?: string;
   contact?: PackContact;
 }
 
@@ -287,6 +290,10 @@ export function buildGovbotPack(options: GovbotPackOptions): BuiltPack {
     if (relatedId && contactIdSet.has(relatedId)) {
       record.relatedContactId = relatedId;
     }
+    const verifiedAt = entry.verifiedAt?.trim() || snapshot.date;
+    if (verifiedAt) record.verifiedAt = verifiedAt;
+    if (entry.effectiveFrom?.trim()) record.effectiveFrom = entry.effectiveFrom.trim();
+    if (entry.expiresAt?.trim()) record.expiresAt = entry.expiresAt.trim();
     return record;
   });
 

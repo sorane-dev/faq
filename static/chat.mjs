@@ -8,10 +8,12 @@ import {
   searchWithRelated,
 } from "./search.mjs";
 import {
+  buildClarificationOptions,
   createLocalAiProvider,
   createLocalTranslator,
   dedupeRecords,
   detectSensitiveInput,
+  evaluateRecordFreshness,
   isNonJapaneseQuery,
   mergeCandidateLists,
   resolveAutoChatMode,
@@ -22,6 +24,7 @@ import {
 import { readSaved, savedSet } from "./offline-data.mjs";
 
 const offlineDateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
+const enDateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "Asia/Tokyo" });
 
 const UI_COPY = {
   ja: {
@@ -95,6 +98,13 @@ const UI_COPY = {
     },
     piiBlocked: (labels) => `個人情報と思われる情報（${labels.join("・")}）が含まれているため送信を止めました。該当箇所を削除してからお試しください。`,
     groundingFallback: "要約内の数値や連絡先を公式FAQと照合できなかったため、公式FAQの原文を表示しています。",
+    verifiedDate: (dateStr) => `${dateStr}確認`,
+    freshnessExpired: (dateStr) => `掲載期限目安（${dateStr}）を過ぎています。最新の制度内容は公式ページや窓口でご確認ください。`,
+    freshnessSnapshot: (dateStr) => `${dateStr}取得の保存版です。最新の内容は公式ページでご確認ください。`,
+    freshnessStale: (dateStr) => `最終確認日（${dateStr}）から時間が経っています。最新の内容は公式ページでご確認ください。`,
+    clarifyLabel: "複数の分野に該当しました。どの分野について詳しく知りたいですか？",
+    clarifyGroupAria: "分野で絞り込む",
+    clarifyChip: (topic, count) => `${topic}（${count}件）`,
   },
   en: {
     kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
@@ -167,6 +177,13 @@ const UI_COPY = {
     },
     piiBlocked: (labels) => `Submission blocked because possible personal information (${labels.join(", ")}) was detected. Please remove it and try again.`,
     groundingFallback: "Some numbers or contact details in the summary could not be verified against the official FAQ, so the verbatim original is shown instead.",
+    verifiedDate: (dateStr) => `Verified ${dateStr}`,
+    freshnessExpired: (dateStr) => `This FAQ is past its review/expiry date (${dateStr}). Please check the official page or contact office for current rules.`,
+    freshnessSnapshot: (dateStr) => `Archived snapshot captured on ${dateStr}. Please check the official page for the latest information.`,
+    freshnessStale: (dateStr) => `Last verified on ${dateStr}. Please confirm the latest details on the official page.`,
+    clarifyLabel: "Matches span multiple topics. Which topic are you asking about?",
+    clarifyGroupAria: "Narrow by topic",
+    clarifyChip: (topic, count) => `${topic} (${count})`,
   },
 };
 
@@ -478,14 +495,55 @@ function mountChat(root) {
     return { question: q, answer: a };
   }
 
+  function formatRecordDate(dateStr) {
+    if (!dateStr) return "";
+    const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T00:00:00Z` : dateStr);
+    if (Number.isNaN(parsed.getTime())) return dateStr;
+    return (browserLang.isJapanese ? offlineDateFormat : enDateFormat).format(parsed);
+  }
+
+  function renderClarificationChips(container, queryText, retrieval) {
+    const clarification = buildClarificationOptions(queryText, retrieval?.results ?? [], {
+      strictPool: retrieval?.strictPool ?? [],
+    });
+    if (!clarification.needed) return null;
+    const wrap = el("div", "chat-clarify");
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", copy.clarifyGroupAria);
+    wrap.append(el("p", "chat-clarify-label", copy.clarifyLabel));
+    const chips = el("div", "chat-clarify-chips");
+    for (const option of clarification.topics) {
+      const btn = el("button", "chat-clarify-chip", copy.clarifyChip(option.topic, option.count));
+      btn.type = "button";
+      btn.addEventListener("click", () => handleQuestion(option.refinedQuery));
+      chips.append(btn);
+    }
+    wrap.append(chips);
+    container.append(wrap);
+    return wrap;
+  }
+
   function renderFaqQuoteCard(container, record) {
     const card = el("div", "chat-card");
-    const metaText = buildMetaLine(record, copy);
+    const freshness = evaluateRecordFreshness(record);
+    let metaText = buildMetaLine(record, copy);
+    if (freshness.verifiedAt && !(freshness.status === "snapshot" && metaText.includes("保存版"))) {
+      const formattedVerified = copy.verifiedDate(formatRecordDate(freshness.verifiedAt));
+      metaText = metaText ? `${metaText} · ${formattedVerified}` : formattedVerified;
+    }
     if (metaText) card.append(el("p", "chat-card-meta", metaText));
     card.append(el("p", "chat-card-title", record.question));
 
     if (record.answerStatus === "official-referral" && record.answerReferralUrl) {
       card.append(el("p", "chat-card-note", copy.officialReferralNote));
+    }
+
+    if (freshness.status === "expired" && freshness.expiresAt) {
+      card.append(el("p", "chat-card-note chat-card-note--freshness chat-card-note--expired", copy.freshnessExpired(formatRecordDate(freshness.expiresAt))));
+    } else if (freshness.status === "snapshot" && freshness.snapshotAt) {
+      card.append(el("p", "chat-card-note chat-card-note--freshness", copy.freshnessSnapshot(formatRecordDate(freshness.snapshotAt))));
+    } else if (freshness.status === "stale" && freshness.verifiedAt) {
+      card.append(el("p", "chat-card-note chat-card-note--freshness", copy.freshnessStale(formatRecordDate(freshness.verifiedAt))));
     }
 
     const quote = el("blockquote", "chat-quote", record.answer);
@@ -826,6 +884,7 @@ function mountChat(root) {
   }
 
   async function renderStrictResponse({
+    queryText,
     bodyEl,
     statusEl,
     stopThinking,
@@ -884,6 +943,7 @@ function mountChat(root) {
     stopThinking();
     clearStopBtn();
     statusEl.textContent = copy.relatedStatus;
+    renderClarificationChips(bodyEl, queryText, retrieval);
     const topResults = retrieval.results.slice(0, 5);
     renderCandidateList(bodyEl, topResults, { onPick: showFaqDetailBubble });
     const shownUrls = new Set(topResults.map((item) => item.url));
@@ -1079,6 +1139,7 @@ function mountChat(root) {
 
       if (activeMode !== "summary") {
         await renderStrictResponse({
+          queryText: text,
           bodyEl,
           statusEl,
           stopThinking,
@@ -1147,6 +1208,7 @@ function mountChat(root) {
           activeCitationsWrap = null;
           activeContactsWrap = null;
           await renderStrictResponse({
+            queryText: text,
             bodyEl,
             statusEl,
             stopThinking,
@@ -1190,6 +1252,7 @@ function mountChat(root) {
             guardNote.setAttribute("role", "status");
             bodyEl.append(guardNote);
             await renderStrictResponse({
+              queryText: text,
               bodyEl,
               statusEl,
               stopThinking,
@@ -1211,6 +1274,7 @@ function mountChat(root) {
             }
             activeCitationsWrap = null;
             activeContactsWrap = null;
+            renderClarificationChips(bodyEl, text, retrieval);
             renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`);
           }
         }
@@ -1350,6 +1414,9 @@ function mountChat(root) {
           ...(result.sourceRole ? { sourceRole: result.sourceRole, sourcePublisher: result.sourcePublisher } : {}),
           ...(result.agency ? { agency: result.agency, agencyUrl: result.agencyUrl } : {}),
           ...(result.answerStatus ? { answerStatus: result.answerStatus, answerReferralUrl: result.answerReferralUrl } : {}),
+          ...(result.topic ? { topic: result.topic } : {}),
+          ...(result.verifiedAt ? { verifiedAt: result.verifiedAt } : {}),
+          ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}),
         })),
       };
     },
