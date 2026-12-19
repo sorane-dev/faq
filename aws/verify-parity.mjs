@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -346,6 +347,40 @@ async function main() {
         assert.match(policy, /on-device-speech-recognition=\(self\)/);
         assert.doesNotMatch(policy, /microphone=\(\)/);
       }
+      assert.equal(res.headers.get("cross-origin-resource-policy"), "same-origin");
+      assert.equal(res.headers.get("access-control-allow-origin"), null);
+    }
+
+    const packRegistryRes = await fetch(`${origin}/packs/registry.json`);
+    assert.equal(packRegistryRes.status, 200);
+    assert.equal(packRegistryRes.headers.get("access-control-allow-origin"), "*");
+    assert.equal(packRegistryRes.headers.get("cross-origin-resource-policy"), "cross-origin");
+    assert.match(packRegistryRes.headers.get("cache-control") ?? "", /no-cache/);
+    const packRegistry = await packRegistryRes.json();
+    assert.equal(packRegistry.schemaVersion, 1);
+    const govbotEntry = packRegistry.packs.find((entry) => entry.packId === "govbot-ja");
+    assert.ok(govbotEntry, "Expected govbot-ja in /packs/registry.json");
+
+    const manifestUrl = new URL(govbotEntry.manifestPath, origin);
+    const manifestRes = await fetch(manifestUrl);
+    assert.equal(manifestRes.status, 200);
+    assert.equal(manifestRes.headers.get("access-control-allow-origin"), "*");
+    assert.equal(manifestRes.headers.get("cross-origin-resource-policy"), "cross-origin");
+    assert.match(manifestRes.headers.get("cache-control") ?? "", /no-cache/);
+    const manifest = await manifestRes.json();
+    assert.equal(manifest.counts.faq, 4);
+    assert.equal(manifest.counts.contact, 2);
+    assert.equal(manifest.counts.total, 6);
+
+    for (const ref of [manifest.files.records, manifest.files.index]) {
+      const fileRes = await fetch(new URL(ref.path, manifestUrl));
+      assert.equal(fileRes.status, 200, `Expected 200 for ${ref.path}`);
+      assert.equal(fileRes.headers.get("access-control-allow-origin"), "*");
+      assert.equal(fileRes.headers.get("cross-origin-resource-policy"), "cross-origin");
+      assert.match(fileRes.headers.get("cache-control") ?? "", /immutable/);
+      const buf = Buffer.from(await fileRes.arrayBuffer());
+      assert.equal(buf.byteLength, ref.bytes);
+      assert.equal(createHash("sha256").update(buf).digest("hex"), ref.sha256);
     }
 
     console.log(`AWS parity verification passed (embedCalls=${embedCalls}, rerankCalls=${rerankCalls})`);
