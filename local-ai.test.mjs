@@ -8,6 +8,7 @@ import {
   createLocalAiProvider,
   createLocalTranslator,
   dedupeRecords,
+  detectSensitiveInput,
   hasContactIntent,
   isNonJapaneseQuery,
   mergeCandidateLists,
@@ -21,6 +22,7 @@ import {
   resolveChatMode,
   safeHref,
   selectRelevantContacts,
+  verifySummaryGrounding,
 } from "./static/local-ai.mjs";
 
 test("resolveChatMode and normalizeAvailability handle valid and fallback values", () => {
@@ -896,5 +898,92 @@ test("createLocalTranslator detects languages, translates with caching, respects
   localTranslator.dispose();
   assert.equal(translatorDestroyed, 2);
 });
+
+test("isNonJapaneseQuery detects Simplified and Traditional Chinese queries", () => {
+  for (const query of ["儿童津贴 搬家", "兒童津貼 搬家", "怎么申请护照"]) {
+    assert.equal(isNonJapaneseQuery(query), true, `expected non-Japanese Chinese query: ${query}`);
+  }
+  for (const query of ["児童手当 転居", "確定申告 期限", "極秘個人情報_PII_SENTINEL_98765"]) {
+    assert.equal(isNonJapaneseQuery(query), false, `expected Japanese/mixed non-Chinese query: ${query}`);
+  }
+});
+
+test("verifySummaryGrounding validates facts, amounts, eras, kanji numerals, phones, URLs, emails, and citations", () => {
+  const sources = [
+    {
+      question: "他の市区町村へ転居した場合、児童手当の手続きはどうなりますか。",
+      answer: "転出予定日の翌日から15日以内に手続きが必要です。上限は1万円（十五日以内、令和6年開始）です。詳しくは https://www.cfa.go.jp/policies/kokoseido/ または support@example.go.jp へ。",
+      detail: "子育て",
+      sourceUrl: "https://www.soumu.go.jp/main_sosiki/hyouka/soudan_n/kyotsucb_top.html#faq",
+      contact: {
+        phone: "03-3580-4111",
+        hours: "平日9:30～18:15",
+        channels: [{ kind: "phone", number: "0335804111", label: "03-3580-4111" }],
+      },
+    },
+    {
+      question: "相談窓口",
+      answer: "平日にお問い合わせください。半年（6か月）の猶予があります。",
+      detail: "窓口",
+    },
+  ];
+
+  // Grounded JA & EN summaries pass
+  assert.deepEqual(verifySummaryGrounding("転入先の市区町村で15日以内に手続きが必要です [1]。", sources), { ok: true, reasons: [] });
+  assert.deepEqual(verifySummaryGrounding("Apply within 15 days after moving [1].", sources), { ok: true, reasons: [] });
+  assert.deepEqual(verifySummaryGrounding("上限は10,000円（10,000 yen）で、2024年開始です [1]。", sources), { ok: true, reasons: [] });
+  assert.deepEqual(verifySummaryGrounding("窓口は03-3580-4111、公式案内は https://www.cfa.go.jp/policies/kokoseido/ です [1]。", sources), { ok: true, reasons: [] });
+  assert.deepEqual(verifySummaryGrounding("連絡先は support@example.go.jp で、6か月の猶予があります [1][2]。", sources), { ok: true, reasons: [] });
+  assert.deepEqual(verifySummaryGrounding("15日以内（十五日）に申請し、令和6年以降のルールを確認してください [1]。", sources), { ok: true, reasons: [] });
+
+  // Empty summary
+  assert.deepEqual(verifySummaryGrounding("   ", sources), { ok: false, reasons: ["empty-summary"] });
+
+  // Hallucinated facts fail with specific reason codes
+  assert.deepEqual(verifySummaryGrounding("90日以内に手続きが必要です [1]。", sources), { ok: false, reasons: ["ungrounded-quantity"] });
+  assert.deepEqual(verifySummaryGrounding("Apply within 30 days [1].", sources), { ok: false, reasons: ["ungrounded-quantity"] });
+  assert.deepEqual(verifySummaryGrounding("給付額は5万円です [1]。", sources), { ok: false, reasons: ["ungrounded-amount"] });
+  assert.deepEqual(verifySummaryGrounding("Benefit is 50,000 yen [1].", sources), { ok: false, reasons: ["ungrounded-amount"] });
+  assert.deepEqual(verifySummaryGrounding("令和9年から開始します [1]。", sources), { ok: false, reasons: ["ungrounded-date"] });
+  assert.deepEqual(verifySummaryGrounding("Starts in 2029 [1].", sources), { ok: false, reasons: ["ungrounded-date"] });
+  assert.deepEqual(verifySummaryGrounding("Deadline is March 20 [1].", sources), { ok: false, reasons: ["ungrounded-date"] });
+  assert.deepEqual(verifySummaryGrounding("お問い合わせは 03-9999-9999 です [1]。", sources), { ok: false, reasons: ["ungrounded-phone"] });
+  assert.deepEqual(verifySummaryGrounding("詳細は https://evil.example/help を確認 [1]。", sources), { ok: false, reasons: ["ungrounded-url"] });
+  assert.deepEqual(verifySummaryGrounding("メールは fake@gmail.com です [1]。", sources), { ok: false, reasons: ["ungrounded-email"] });
+  assert.deepEqual(verifySummaryGrounding("手続きが必要です [3]。", sources), { ok: false, reasons: ["invalid-citation"] });
+  assert.deepEqual(verifySummaryGrounding("手続きが必要です [0]。", sources), { ok: false, reasons: ["invalid-citation"] });
+});
+
+test("detectSensitiveInput blocks personal identifiers while allowing official contacts, IDs, URLs, and amounts", () => {
+  // Blocked cases
+  assert.deepEqual(detectSensitiveInput("マイナンバー 123456789012"), { detected: true, kinds: ["mynumber"] });
+  assert.deepEqual(detectSensitiveInput("1234-5678-9012 について"), { detected: true, kinds: ["mynumber"] });
+  assert.deepEqual(detectSensitiveInput("１２３４-５６７８-９０１２"), { detected: true, kinds: ["mynumber"] });
+  assert.deepEqual(detectSensitiveInput("基礎年金番号 1234-567890"), { detected: true, kinds: ["pension-number"] });
+  assert.deepEqual(detectSensitiveInput("カード 4242-4242-4242-4242"), { detected: true, kinds: ["credit-card"] });
+  assert.deepEqual(detectSensitiveInput("携帯 090-1234-5678"), { detected: true, kinds: ["mobile-phone"] });
+  assert.deepEqual(detectSensitiveInput("08012345678 に折り返し"), { detected: true, kinds: ["mobile-phone"] });
+  assert.deepEqual(detectSensitiveInput("連絡先は user@gmail.com です"), { detected: true, kinds: ["personal-email"] });
+
+  // Allowed cases
+  for (const allowed of [
+    "",
+    "児童手当 引っ越し",
+    "A-b-26",
+    "MJ-G-f-1",
+    "03-3580-4111",
+    "0570-00-5901",
+    "0120-123-456",
+    "#8000",
+    "teamnite@nite.go.jp",
+    "info@city.sample.lg.jp",
+    "https://example.go.jp/doc/123456789012",
+    "100000000000円",
+    "100000000000 yen",
+  ]) {
+    assert.deepEqual(detectSensitiveInput(allowed), { detected: false, kinds: [] }, `should allow: ${allowed}`);
+  }
+});
+
 
 

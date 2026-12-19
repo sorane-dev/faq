@@ -154,9 +154,29 @@ function classifyFallbackError(error, deadlineAborted, requestAborted) {
   return "ai-error";
 }
 
+const CROSS_LINGUAL_SCRIPT_RE = /[\p{Script=Latin}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Hebrew}\p{Script=Bengali}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Lao}]/gu;
+const JAPANESE_KANA_RE = /[ぁ-ゖァ-ヶー]/;
+const CHINESE_NON_JA_RE = /[么吗这们个为对办证护签补贴缴户儿迁钱费疗险领转报怎请兒國簽證辦麼這們對嗎繳醫轉學]/u;
+const HAN_RE = /\p{Script=Han}/u;
+const FAQ_ID_RE = /^[a-z]{1,4}(?:-[a-z0-9]+)+$/i;
+const PHONE_RE = /^(?:#\d{4}|18[89]|0\d{1,4}[\s\-‐−–―ー]?\d{1,4}[\s\-‐−–―ー]?\d{3,4})$/;
+const ASCII_FAQ_TERM_RE = /^(?:e-?tax|fax|faq|pdf|csv|json|okfc|govbot)$/i;
+
+function isCrossLingualQuery(rawQuery) {
+  const text = String(rawQuery ?? "").trim();
+  if (!text) return false;
+  if (FAQ_ID_RE.test(text) || PHONE_RE.test(text) || ASCII_FAQ_TERM_RE.test(text)) return false;
+  if (text.includes("@") || /^https?:\/\//i.test(text)) return false;
+  if (JAPANESE_KANA_RE.test(text)) return false;
+  if (CHINESE_NON_JA_RE.test(text)) return true;
+  if (HAN_RE.test(text)) return false;
+  const matches = text.match(CROSS_LINGUAL_SCRIPT_RE);
+  return Boolean(matches && matches.length >= 2);
+}
+
 export function createWorker({
   semantic = resolveSemanticProfile(),
-  acceptQuestionResult = (_, cosine, score) => acceptsQuestionScore(cosine, score),
+  acceptQuestionResult = (_, cosine, score, options) => acceptsQuestionScore(cosine, score, undefined, options),
   selectContactResult = (ranked) => selectContact(ranked),
   semanticBudgetMs = 2800,
   getClientIp = (request) => request.headers.get("CF-Connecting-IP"),
@@ -345,13 +365,15 @@ export function createWorker({
           emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: isExact ? "exact" : "short-keyword", records: out, queryLength });
           return json({ results: out });
         }
+        const crossLingual = isCrossLingualQuery(query);
         const { terms, expansion } = relatedTerms(query, normalize);
-        if (![...terms, ...expansion].some((word) => Object.hasOwn(related, word))) {
+        const hasRelatedTerms = [...terms, ...expansion].some((word) => Object.hasOwn(related, word));
+        if (!hasRelatedTerms && !crossLingual) {
           const out = results(strict);
           emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "no-related-terms", records: out, queryLength });
           return json({ results: out });
         }
-        const evidence = !kind || kind === "faq" ? questionEvidence(related, index.length, query, normalize) : null;
+        const evidence = (!kind || kind === "faq") && !crossLingual ? questionEvidence(related, index.length, query, normalize) : null;
         if (evidence && !evidence.size) {
           const out = results(strict.filter(({ questionKey, answerKey }) =>
             questionKey.includes(key) || answerKey.includes(key)));
@@ -360,6 +382,11 @@ export function createWorker({
         }
         const local = () => searchWithRelated(index, query, kind, () => related);
         if (!env.AI) {
+          if (crossLingual && !hasRelatedTerms) {
+            const out = results(strict);
+            emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "cross-lingual-fallback", records: out, queryLength, fallbackReason: "no-ai" });
+            return json({ results: out });
+          }
           const out = results(await local());
           emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "lexical", records: out, queryLength, fallbackReason: "no-ai" });
           return json({ results: out });
@@ -395,13 +422,21 @@ export function createWorker({
             timings.rerankMs = Math.round(performance.now() - rerankStart);
             const ranked = response.filter(({ id }) => Number.isInteger(id) && id >= 0 && id < pool.length);
             if (new Set(ranked.map(({ id }) => id)).size !== pool.length) throw new Error("Incomplete reranking response");
-            const selected = evidence ? ranked.filter(({ id, score }) => {
-              const { order } = pool[id];
-              const cosine = similarities[order];
-              return evidence.has(order) && acceptQuestionResult(pool[id], cosine, score);
-            }).map(({ id }) => pool[id]) : [...ranked.map(({ id }) => pool[id]), ...fused.slice(20)];
+            const selected = crossLingual
+              ? ranked.filter(({ id, score }) => {
+                  const { order } = pool[id];
+                  const cosine = similarities[order];
+                  return acceptQuestionResult(pool[id], cosine, score, { crossLingual: true });
+                }).map(({ id }) => pool[id])
+              : evidence
+                ? ranked.filter(({ id, score }) => {
+                    const { order } = pool[id];
+                    const cosine = similarities[order];
+                    return evidence.has(order) && acceptQuestionResult(pool[id], cosine, score);
+                  }).map(({ id }) => pool[id])
+                : [...ranked.map(({ id }) => pool[id]), ...fused.slice(20)];
             const out = results(selected.map((record) => ({ ...record, related: true })));
-            emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "semantic", records: out, queryLength });
+            emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: crossLingual ? "semantic-cross-lingual" : "semantic", records: out, queryLength });
             return json({
               retrieval: "semantic",
               results: out,

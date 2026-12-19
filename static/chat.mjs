@@ -11,11 +11,13 @@ import {
   createLocalAiProvider,
   createLocalTranslator,
   dedupeRecords,
+  detectSensitiveInput,
   isNonJapaneseQuery,
   mergeCandidateLists,
   resolveAutoChatMode,
   resolveBrowserLanguage,
   safeHref,
+  verifySummaryGrounding,
 } from "./local-ai.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
@@ -83,6 +85,16 @@ const UI_COPY = {
       email: "メール",
       fax: "FAX",
     },
+    note: "マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。",
+    piiKinds: {
+      mynumber: "マイナンバー",
+      "pension-number": "基礎年金番号",
+      "credit-card": "クレジットカード番号",
+      "mobile-phone": "携帯電話番号",
+      "personal-email": "個人メールアドレス",
+    },
+    piiBlocked: (labels) => `個人情報と思われる情報（${labels.join("・")}）が含まれているため送信を止めました。該当箇所を削除してからお試しください。`,
+    groundingFallback: "要約内の数値や連絡先を公式FAQと照合できなかったため、公式FAQの原文を表示しています。",
   },
   en: {
     kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
@@ -145,6 +157,16 @@ const UI_COPY = {
       email: "Email",
       fax: "FAX",
     },
+    note: "Do not enter personal information (such as My Number, name, or address). Answers are based on published Japanese FAQs; confirm current or case-specific details on official pages or with the relevant office.",
+    piiKinds: {
+      mynumber: "My Number (12 digits)",
+      "pension-number": "Basic Pension Number",
+      "credit-card": "credit card number",
+      "mobile-phone": "mobile phone number",
+      "personal-email": "personal email address",
+    },
+    piiBlocked: (labels) => `Submission blocked because possible personal information (${labels.join(", ")}) was detected. Please remove it and try again.`,
+    groundingFallback: "Some numbers or contact details in the summary could not be verified against the official FAQ, so the verbatim original is shown instead.",
   },
 };
 
@@ -217,6 +239,8 @@ function mountChat(root) {
   const aiBannerEl = root.querySelector("#chat-ai-banner");
   const aiBannerTextEl = root.querySelector("#chat-ai-banner-text");
   const aiSetupBtn = root.querySelector("#chat-ai-setup");
+  const piiWarningEl = root.querySelector("#chat-pii-warning");
+  const noteEl = root.querySelector("#chat-note");
   if (!form || !input || !logEl || !aiSetupBtn) return;
 
   const browserLang = resolveBrowserLanguage(globalThis.navigator);
@@ -226,6 +250,7 @@ function mountChat(root) {
     if (resetBtn) resetBtn.textContent = copy.reset;
     aiSetupBtn.textContent = copy.aiBannerSetup;
     if (aiBannerTextEl) aiBannerTextEl.textContent = copy.aiBannerReady;
+    if (noteEl) noteEl.textContent = copy.note;
   }
 
   const provider = createLocalAiProvider({ lang: "ja", outputLang: browserLang.tag });
@@ -238,11 +263,36 @@ function mountChat(root) {
   let offlineCache;
   let recentUserQuestions = [];
 
+  function clearPiiWarning() {
+    if (piiWarningEl) {
+      piiWarningEl.textContent = "";
+      piiWarningEl.hidden = true;
+    }
+    input.removeAttribute("aria-invalid");
+    if (input.getAttribute("aria-describedby") === "chat-pii-warning") {
+      input.removeAttribute("aria-describedby");
+    }
+  }
+
+  function showPiiWarning(kinds) {
+    const labels = kinds.map((kind) => copy.piiKinds?.[kind] ?? kind);
+    if (piiWarningEl) {
+      piiWarningEl.textContent = copy.piiBlocked(labels);
+      piiWarningEl.hidden = false;
+    }
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", "chat-pii-warning");
+    input.focus();
+  }
+
   function syncSubmitButton() {
     const hasText = Boolean(input.value.trim());
     if (submitBtn) {
       submitBtn.hidden = !hasText;
       submitBtn.disabled = !hasText;
+    }
+    if (piiWarningEl && !piiWarningEl.hidden && !detectSensitiveInput(input.value).detected) {
+      clearPiiWarning();
     }
   }
 
@@ -901,7 +951,9 @@ function mountChat(root) {
       let retrieval;
 
       if (nonJapanese) {
-        statusEl.textContent = copy.rewriting;
+        if (aiState === "available" || localTranslator.isSupported?.()) {
+          statusEl.textContent = copy.rewriting;
+        }
         const { queries } = await rewriteToJapanese(text, aiState, { signal });
         signal.throwIfAborted();
         if (queries.length) {
@@ -1109,7 +1161,8 @@ function mountChat(root) {
         } else {
           let finalText = summaryText;
           let finalLang = summaryLang || plannedLang || "ja";
-          if (!browserLang.isJapanese && finalLang === "ja") {
+          let grounding = verifySummaryGrounding(summaryText, summarySources);
+          if (grounding.ok && !browserLang.isJapanese && finalLang === "ja") {
             const translatedSummary = await localTranslator.translate(summaryText, {
               sourceLanguage: "ja",
               targetLanguage: browserLang.base,
@@ -1118,20 +1171,48 @@ function mountChat(root) {
             }).catch(() => null);
             if (mySeq !== requestSeq) return;
             if (translatedSummary) {
-              finalText = translatedSummary;
-              finalLang = browserLang.tag;
+              const translatedGrounding = verifySummaryGrounding(translatedSummary, summarySources);
+              if (translatedGrounding.ok) {
+                finalText = translatedSummary;
+                finalLang = browserLang.tag;
+              } else {
+                grounding = translatedGrounding;
+              }
             }
           }
-          hideStatusRow();
-          summaryEl.textContent = finalText;
-          if (finalLang !== "ja") {
-            summaryEl.lang = finalLang;
+          if (!grounding.ok) {
+            summaryEl.remove();
+            citationsWrap.remove();
+            activeContactsWrap?.remove();
+            activeCitationsWrap = null;
+            activeContactsWrap = null;
+            const guardNote = el("p", "chat-guard-note", copy.groundingFallback);
+            guardNote.setAttribute("role", "status");
+            bodyEl.append(guardNote);
+            await renderStrictResponse({
+              bodyEl,
+              statusEl,
+              stopThinking,
+              clearStopBtn,
+              hideStatusRow,
+              bubble,
+              retrieval,
+              retrievalLabel,
+              mySeq,
+              signal,
+            });
           } else {
-            summaryEl.removeAttribute("lang");
+            hideStatusRow();
+            summaryEl.textContent = finalText;
+            if (finalLang !== "ja") {
+              summaryEl.lang = finalLang;
+            } else {
+              summaryEl.removeAttribute("lang");
+            }
+            activeCitationsWrap = null;
+            activeContactsWrap = null;
+            renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`);
           }
-          activeCitationsWrap = null;
-          activeContactsWrap = null;
-          renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`);
         }
       }
 
@@ -1194,6 +1275,12 @@ function mountChat(root) {
     event.preventDefault();
     const text = input.value.trim();
     if (!text) return;
+    const pii = detectSensitiveInput(text);
+    if (pii.detected) {
+      showPiiWarning(pii.kinds);
+      return;
+    }
+    clearPiiWarning();
     input.value = "";
     syncSubmitButton();
     handleQuestion(text);
@@ -1204,6 +1291,7 @@ function mountChat(root) {
     activeController = null;
     requestSeq += 1;
     recentUserQuestions = [];
+    clearPiiWarning();
     logEl.replaceChildren();
     renderWelcome();
     input.focus();
