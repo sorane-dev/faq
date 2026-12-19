@@ -1,0 +1,75 @@
+{
+  "extends": "govbot-ja",
+  "checkedAt": "2026-12-19T00:00:00.000Z",
+  "title": "架空モデル市 くらしのFAQオーバーレイ（サンプル）",
+  "description": "国ベースパック（govbot-ja）に重ねて使う架空自治体の参照サンプルです。実在の自治体・制度情報ではありません。",
+  "municipality": {
+    "lgCode": "999997",
+    "name": "架空モデル市",
+    "prefecture": "テスト県",
+    "postalPrefixes": ["99900", "99901"],
+    "portalUrl": "https://example.lg.jp/"
+  },
+  "source": {
+    "id": "lg-999997-sample",
+    "title": "架空モデル市 公開FAQサンプル",
+    "publisher": "架空モデル市（サンプル）",
+    "url": "https://example.lg.jp/faq/",
+    "licenseUrl": "https://example.lg.jp/license/"
+  },
+  "faqs": [
+    {
+      "id": "lg-999997-f-ab26",
+      "topic": "子育て",
+      "overrides": "A-b-26",
+      "overrideMode": "supplement",
+      "question": "他の市区町村へ転居した場合、児童手当の手続きはどうなりますか。",
+      "answer": "架空モデル市へ転入された方は、本庁舎2階「子育て支援課」窓口または郵送で認定請求書をご提出ください。受付は平日8:30〜17:00です。",
+      "pageUrl": "https://example.lg.jp/faq/child-allowance-moving/",
+      "relatedContactId": "lg-999997-c-childcare",
+      "verifiedAt": "2026-12-01"
+    },
+    {
+      "id": "lg-999997-f-ce2",
+      "topic": "医療保険",
+      "overrides": "C-e-2",
+      "overrideMode": "replace",
+      "question": "高額療養費制度とは何ですか。",
+      "answer": "架空モデル市の国民健康保険に加入している方は、上限額を超えた分について市役所1階「国保医療課」で支給申請ができます（サンプルデータ）。",
+      "pageUrl": "https://example.lg.jp/faq/high-cost-medical/",
+      "verifiedAt": "2026-12-01"
+    },
+    {
+      "id": "lg-999997-f-medical",
+      "topic": "子育て",
+      "question": "架空モデル市の子ども医療費助成制度について教えてください。",
+      "answer": "架空モデル市では、0歳から18歳年度末までの子どもを対象に保険診療の自己負担額を助成しています。出生・転入時に受給者証の申請が必要です（サンプルデータ）。",
+      "pageUrl": "https://example.lg.jp/faq/child-medical-aid/",
+      "links": [
+        {
+          "label": "架空モデル市 子ども医療費助成（サンプル）",
+          "url": "https://example.lg.jp/childcare/medical-aid/"
+        }
+      ],
+      "relatedContactId": "lg-999997-c-childcare",
+      "verifiedAt": "2026-12-01"
+    }
+  ],
+  "contacts": [
+    {
+      "id": "lg-999997-c-childcare",
+      "topic": "子育て",
+      "name": "架空モデル市 子育て支援課窓口",
+      "service": "児童手当・子ども医療費助成の申請受付とご相談（サンプル窓口）。",
+      "pageUrl": "https://example.lg.jp/contacts/childcare/",
+      "operator": "架空モデル市 こども未来部",
+      "phone": "03-0000-1234",
+      "hours": "平日 8:30～17:00",
+      "address": "テスト県架空モデル市中央1-1-1 本庁舎2階",
+      "channels": [
+        { "kind": "phone", "number": "0300001234", "label": "03-0000-1234" },
+        { "kind": "web", "url": "https://example.lg.jp/contacts/childcare/", "label": "Web案内" }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPage, escapeHtml, isSafeUrl, mergeConfig, runBuild, type MergeConfigInput } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
@@ -14,7 +14,7 @@ import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { renderSourceList } from "./source-list.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
-import { buildGovbotPack, writeKnowledgePacks } from "./packs.ts";
+import { buildGovbotPack, buildOverlayPack, writeKnowledgePacks, type OverlayPackInput } from "./packs.ts";
 import { isDefaultCloudflareProfile, resolveSemanticProfile } from "./semantic.mjs";
 
 const semanticProfile = resolveSemanticProfile({
@@ -33,7 +33,19 @@ const cwd = import.meta.dirname;
 const config = parseYaml(readFileSync(join(cwd, "sorane.yaml"), "utf8")) as MergeConfigInput;
 const resolved = mergeConfig(config);
 const site = resolved.site;
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const args: string[] = [];
+let overlayDir = process.env.FAQ_OVERLAY_DIR?.trim() || undefined;
+for (let i = 0; i < rawArgs.length; i += 1) {
+  const arg = rawArgs[i];
+  if (arg === "--overlay-dir" && i + 1 < rawArgs.length) {
+    overlayDir = rawArgs[++i];
+  } else if (arg.startsWith("--overlay-dir=")) {
+    overlayDir = arg.slice("--overlay-dir=".length);
+  } else {
+    args.push(arg);
+  }
+}
 const collection = args[0] === "--collection"
   ? JSON.parse(readFileSync(args[1] ?? join(cwd, ".sorane", "collection.json"), "utf8")) as Collection
   : undefined;
@@ -478,7 +490,16 @@ const govbotPack = buildGovbotPack({
   entryUrl,
   contactUrl,
 });
-const writtenPacks = writeKnowledgePacks(dist, [govbotPack], collection?.checkedAt ?? snapshot.date);
+const overlayPacks = overlayDir
+  ? readdirSync(resolve(overlayDir))
+      .filter((name) => name.endsWith(".json"))
+      .sort()
+      .map((name) => {
+        const input = JSON.parse(readFileSync(join(resolve(overlayDir), name), "utf8")) as OverlayPackInput;
+        return buildOverlayPack(input);
+      })
+  : [];
+const writtenPacks = writeKnowledgePacks(dist, [govbotPack, ...overlayPacks], collection?.checkedAt ?? snapshot.date);
 
 const webmcpPages = [
   ...faqIndex.map((entry) => ({
@@ -581,6 +602,7 @@ const chatMenuHash = createHash("sha256").update(chatMenuJson).digest("hex").sli
 const chatMenuUrl = `/data/chat-menu-${chatMenuHash}.json`;
 write(join(dist, chatMenuUrl), chatMenuJson);
 const localAiScriptUrl = hashedModule("local-ai", readFileSync(join(cwd, "static", "local-ai.mjs"), "utf8"));
+const packOverlayScriptUrl = hashedModule("pack-overlay", readFileSync(join(cwd, "static", "pack-overlay.mjs"), "utf8"));
 const chatRetrievalScriptUrl = hashedModule("chat-retrieval", readFileSync(join(cwd, "static", "chat-retrieval.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl)));
@@ -589,6 +611,8 @@ const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "cha
   .replace('"./chat-retrieval.mjs"', JSON.stringify(chatRetrievalScriptUrl))
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl))
+  .replace('"./pack-overlay.mjs"', JSON.stringify(packOverlayScriptUrl))
+  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 
 const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
@@ -633,6 +657,7 @@ html("index.html", site.title, `
     <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
     <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
   </div>
+  <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
   <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
   <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack" hidden>
     <label for="chat-input" class="sr-only">FAQ・窓口を質問</label>
@@ -804,7 +829,7 @@ const pack = {
   }),
   assets: [
     searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
-    chatMenuUrl, localAiScriptUrl, chatRetrievalScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
+    chatMenuUrl, localAiScriptUrl, packOverlayScriptUrl, chatRetrievalScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };

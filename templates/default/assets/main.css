@@ -1013,6 +1013,55 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
 .chat-clarify-chip:active {
   background: var(--color-key-100);
 }
+.chat-overlay-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.9rem;
+  margin: 0.65rem 1.25rem;
+  padding: 0.65rem 0.9rem;
+  border-inline-start: 4px solid var(--color-key-900);
+  border-radius: 0 8px 8px 0;
+  background: var(--color-key-50);
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.chat-overlay-banner[hidden] { display: none; }
+.chat-overlay-banner-text {
+  margin: 0;
+  font-weight: 700;
+}
+.chat-overlay-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+.chat-overlay-banner-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+}
+.chat-overlay-clear {
+  min-height: 44px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.875rem;
+}
+.chat-scope-badge {
+  display: inline-block;
+  margin: 0 0 0.4rem;
+  padding: 0.15rem 0.65rem;
+  border: 1px solid var(--color-key-900);
+  border-radius: 9999px;
+  background: var(--color-key-50);
+  color: var(--color-key-1000);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
 .voice-status {
   margin: 0.45rem 0 0;
   color: var(--subtle);
@@ -1031,13 +1080,15 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
   .chat-bar-btn,
   .chat-choice,
   .chat-clarify-chip,
+  .chat-scope-badge,
   .chat-submit-btn,
   .chat-bubble--user {
     border: 1px solid ButtonText;
   }
   .chat-pii-warning,
   .chat-guard-note,
-  .chat-card-note--freshness {
+  .chat-card-note--freshness,
+  .chat-overlay-banner {
     border: 1px solid CanvasText;
   }
   .chat-submit-btn:disabled,
@@ -1058,7 +1109,7 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
   .breakdown-table :is(th, td) { padding-inline: 0.35rem; }
   .chat-app { margin-block: 0.85rem 2rem; }
   .chat-bar, .chat-composer { padding-inline: 0.9rem; }
-  .chat-ai-banner { margin-inline: 0.9rem; }
+  .chat-ai-banner, .chat-overlay-banner { margin-inline: 0.9rem; }
   .chat-log { min-height: 22rem; max-height: 60vh; padding: 0.9rem; }
   .chat-bubble { max-width: 96%; padding: 0.8rem 0.9rem; }
   .chat-input-box { padding-inline-start: 0.75rem; }

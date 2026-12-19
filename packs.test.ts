@@ -8,7 +8,7 @@ import { applyHeaders, parseHeaders } from "./aws/static-assets.mjs";
 import { extractContact } from "./contacts.ts";
 import { govbotAgency } from "./govbot.ts";
 import type { Entry, Snapshot } from "./model.ts";
-import { buildGovbotPack, safeHttpUrl, writeKnowledgePacks } from "./packs.ts";
+import { buildGovbotPack, buildOverlayPack, safeHttpUrl, validateLgCode, writeKnowledgePacks } from "./packs.ts";
 import { rankRelated, relatedTerms } from "./static/related-search.mjs";
 import { normalize } from "./static/search.mjs";
 
@@ -226,3 +226,67 @@ test("writeKnowledgePacks writes files with matching SHA-256 and byte lengths", 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("validateLgCode and buildOverlayPack produce deterministic, sanitized municipality overlay packs", () => {
+  assert.equal(validateLgCode("131041"), true);
+  assert.equal(validateLgCode("999997"), true);
+  assert.equal(validateLgCode("131042"), false);
+
+  const sample = JSON.parse(readFileSync(join(process.cwd(), "examples/municipality-overlay-sample.json"), "utf8"));
+  const packA = buildOverlayPack(sample);
+  const packB = buildOverlayPack(sample);
+  assert.deepEqual(packA.manifest, packB.manifest);
+  assert.equal(packA.recordsFile.content, packB.recordsFile.content);
+  assert.equal(packA.indexFile.content, packB.indexFile.content);
+  assert.equal(packA.packId, "lg-999997");
+  assert.equal(packA.manifest.kind, "overlay");
+  assert.equal(packA.manifest.extends, "govbot-ja");
+  assert.equal(packA.manifest.municipality?.lgCode, "999997");
+  assert.deepEqual(packA.manifest.counts, { total: 4, faq: 3, contact: 1, topics: 2 });
+
+  // Rejects invalid lgCode
+  assert.throws(
+    () => buildOverlayPack({ ...sample, municipality: { ...sample.municipality, lgCode: "999990" } }),
+    /lgCode/,
+  );
+
+  // Rejects unsafe URLs
+  assert.throws(
+    () => buildOverlayPack({ ...sample, source: { ...sample.source, url: "javascript:alert(1)" } }),
+    /Invalid overlay source URL/,
+  );
+
+  // Writing base + overlay keeps govbot-ja intact while propagating overlay registry metadata
+  const fixture = makeFixture();
+  const basePack = buildGovbotPack({
+    baseUrl: "https://faq.sorane.dev",
+    checkedAt: "2026-12-18T22:41:28.197Z",
+    snapshot: fixture.snapshot,
+    govbotFaqs: fixture.govbotFaqs,
+    contacts: fixture.contacts,
+    relatedContactIds: { "D-e-03": "U-15" },
+    govbotAgency,
+    entryUrl: (entry: Entry) => `/${entry.id.toLowerCase()}.html`,
+    contactUrl: (id: string) => `/contacts/${id.toLowerCase()}.html`,
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "sorane-faq-overlay-"));
+  try {
+    writeKnowledgePacks(dir, [basePack, packA], "2026-12-19T00:00:00.000Z");
+    const registry = JSON.parse(readFileSync(join(dir, "packs/registry.json"), "utf8"));
+    assert.equal(registry.packs.length, 2);
+    assert.equal(registry.packs[0].packId, "govbot-ja");
+    assert.equal("municipality" in registry.packs[0], false);
+    assert.equal(registry.packs[1].packId, "lg-999997");
+    assert.equal(registry.packs[1].kind, "overlay");
+    assert.equal(registry.packs[1].extends, "govbot-ja");
+    assert.equal(registry.packs[1].municipality.name, "架空モデル市");
+
+    const recordsBuf = readFileSync(join(dir, "packs/lg-999997", packA.manifest.files.records.path));
+    assert.equal(recordsBuf.byteLength, packA.manifest.files.records.bytes);
+    assert.equal(createHash("sha256").update(recordsBuf).digest("hex"), packA.manifest.files.records.sha256);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+

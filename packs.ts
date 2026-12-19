@@ -48,12 +48,22 @@ export interface PackRecord {
   answerStatus?: "official-referral";
   answerReferralUrl?: string;
   relatedContactId?: string;
+  overrides?: string;
+  overrideMode?: "replace" | "supplement";
   detail?: string;
   keywords?: string;
   verifiedAt?: string;
   effectiveFrom?: string;
   expiresAt?: string;
   contact?: PackContact;
+}
+
+export interface PackMunicipality {
+  lgCode: string;
+  name: string;
+  prefecture: string;
+  postalPrefixes?: string[];
+  portalUrl?: string;
 }
 
 export interface PackIndex {
@@ -85,9 +95,9 @@ export interface PackSource {
   role: "distribution" | "original";
   url: string;
   licenseUrl: string;
-  workbookUrl: string;
-  workbookDate: string;
-  workbookSha256: string;
+  workbookUrl?: string;
+  workbookDate?: string;
+  workbookSha256?: string;
 }
 
 export interface PackCounts {
@@ -100,6 +110,9 @@ export interface PackCounts {
 export interface PackManifest {
   schemaVersion: 1;
   packId: string;
+  kind?: "base" | "overlay";
+  extends?: string;
+  municipality?: PackMunicipality;
   title: string;
   lang: string;
   version: string;
@@ -115,6 +128,9 @@ export interface PackManifest {
 
 export interface PackRegistryEntry {
   packId: string;
+  kind?: "base" | "overlay";
+  extends?: string;
+  municipality?: PackMunicipality;
   title: string;
   description: string;
   lang: string;
@@ -165,6 +181,15 @@ export function safeHttpUrl(raw: string | undefined): string | undefined {
   if (!parsed || parsed.username || parsed.password) return undefined;
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
   return parsed.href;
+}
+
+export function validateLgCode(code: string | undefined): boolean {
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) return false;
+  const digits = [...code].map((ch) => ch.charCodeAt(0) - 48);
+  const sum = digits[0] * 6 + digits[1] * 5 + digits[2] * 4 + digits[3] * 3 + digits[4] * 2;
+  const rem = sum % 11;
+  const expected = rem === 0 ? 1 : rem === 1 ? 0 : 11 - rem;
+  return digits[5] === expected;
 }
 
 function answerText(answer: string): string {
@@ -431,6 +456,300 @@ export function buildGovbotPack(options: GovbotPackOptions): BuiltPack {
   };
 }
 
+export interface OverlayPackFaqInput {
+  id: string;
+  topic: string;
+  question: string;
+  answer: string;
+  pageUrl: string;
+  overrides?: string;
+  overrideMode?: "replace" | "supplement";
+  links?: PackLink[];
+  agency?: string;
+  agencyUrl?: string;
+  answerStatus?: "official-referral";
+  answerReferralUrl?: string;
+  relatedContactId?: string;
+  verifiedAt?: string;
+  effectiveFrom?: string;
+  expiresAt?: string;
+}
+
+export interface OverlayPackContactInput {
+  id: string;
+  topic: string;
+  name: string;
+  service: string;
+  pageUrl: string;
+  operator?: string;
+  phone?: string;
+  hours?: string;
+  address?: string;
+  email?: string;
+  fax?: string;
+  channels?: PackContactChannel[];
+}
+
+export interface OverlayPackInput {
+  packId?: string;
+  title?: string;
+  description?: string;
+  lang?: string;
+  checkedAt?: string;
+  extends?: string;
+  municipality: PackMunicipality;
+  source: {
+    id: string;
+    title: string;
+    publisher: string;
+    url: string;
+    licenseUrl: string;
+  };
+  faqs: OverlayPackFaqInput[];
+  contacts?: OverlayPackContactInput[];
+}
+
+const packIdPattern = /^[a-z0-9][a-z0-9-]{1,47}$/;
+const postalPrefixPattern = /^\d{3,7}$/;
+
+export function buildOverlayPack(input: OverlayPackInput): BuiltPack {
+  const { municipality, source } = input;
+  if (!municipality || !validateLgCode(municipality.lgCode)) {
+    throw new Error(`Invalid JIS X 0402 municipality lgCode: ${municipality?.lgCode ?? "(missing)"}`);
+  }
+  const name = collapseText(municipality.name ?? "");
+  const prefecture = collapseText(municipality.prefecture ?? "");
+  if (!name || !prefecture) {
+    throw new Error("Municipality name and prefecture are required");
+  }
+  const packId = (input.packId?.trim() || `lg-${municipality.lgCode}`).toLowerCase();
+  if (!packIdPattern.test(packId)) {
+    throw new Error(`Invalid overlay packId: ${packId}`);
+  }
+  const sourceUrl = safeHttpUrl(source?.url);
+  const licenseUrl = safeHttpUrl(source?.licenseUrl);
+  if (!sourceUrl || !licenseUrl) {
+    throw new Error("Invalid overlay source URL or licenseUrl");
+  }
+  const portalUrl = municipality.portalUrl ? safeHttpUrl(municipality.portalUrl) : undefined;
+  if (municipality.portalUrl && !portalUrl) {
+    throw new Error(`Invalid municipality portalUrl: ${municipality.portalUrl}`);
+  }
+  const postalPrefixes = (municipality.postalPrefixes ?? []).map((p) => {
+    const clean = String(p).replace(/\D/g, "");
+    if (!postalPrefixPattern.test(clean)) {
+      throw new Error(`Invalid postalPrefix: ${p}`);
+    }
+    return clean;
+  });
+
+  const cleanMunicipality: PackMunicipality = {
+    lgCode: municipality.lgCode,
+    name,
+    prefecture,
+    ...(postalPrefixes.length ? { postalPrefixes } : {}),
+    ...(portalUrl ? { portalUrl } : {}),
+  };
+
+  const checkedAt = input.checkedAt?.trim() || new Date().toISOString();
+  const baseExtends = input.extends?.trim() || GOVBOT_PACK_ID;
+  const lang = input.lang?.trim() || "ja";
+  const title = input.title?.trim() || `${name} くらしのFAQオーバーレイ`;
+  const description = input.description?.trim()
+    || `${name}（${prefecture}）の独自FAQ・窓口情報を ${baseExtends} に重ねるオーバーレイパックです。`;
+
+  const seenIds = new Set<string>();
+  const recordId = (id: string) => {
+    const clean = id.trim();
+    if (!clean || seenIds.has(clean)) {
+      throw new Error(`Duplicate or empty record id in overlay pack: ${id}`);
+    }
+    seenIds.add(clean);
+    return clean;
+  };
+
+  const contactList = input.contacts ?? [];
+  const contactIdSet = new Set(contactList.map((c) => c.id.trim()));
+
+  const faqRecords: PackRecord[] = (input.faqs ?? []).map((entry) => {
+    const pageUrl = safeHttpUrl(entry.pageUrl);
+    if (!pageUrl) throw new Error(`Invalid overlay FAQ pageUrl for ${entry.id}`);
+    const record: PackRecord = {
+      id: recordId(entry.id),
+      kind: "faq",
+      topic: collapseText(entry.topic),
+      question: collapseText(entry.question),
+      answer: collapseText(entry.answer),
+      pageUrl,
+    };
+
+    if (entry.overrides?.trim()) {
+      record.overrides = entry.overrides.trim();
+      record.overrideMode = entry.overrideMode === "replace" ? "replace" : "supplement";
+    }
+    const safeLinks = (entry.links ?? []).flatMap((link) => {
+      const url = safeHttpUrl(link.url);
+      return url ? [{ label: collapseText(link.label) || "公式の案内", url }] : [];
+    });
+    if (safeLinks.length) record.links = safeLinks;
+    if (entry.agency?.trim()) record.agency = collapseText(entry.agency);
+    const safeAgencyUrl = safeHttpUrl(entry.agencyUrl);
+    if (safeAgencyUrl) record.agencyUrl = safeAgencyUrl;
+    if (entry.answerStatus === "official-referral") {
+      record.answerStatus = "official-referral";
+      const safeRef = safeHttpUrl(entry.answerReferralUrl);
+      if (safeRef) record.answerReferralUrl = safeRef;
+    }
+    if (entry.relatedContactId?.trim() && contactIdSet.has(entry.relatedContactId.trim())) {
+      record.relatedContactId = entry.relatedContactId.trim();
+    }
+    if (entry.verifiedAt?.trim()) record.verifiedAt = entry.verifiedAt.trim();
+    if (entry.effectiveFrom?.trim()) record.effectiveFrom = entry.effectiveFrom.trim();
+    if (entry.expiresAt?.trim()) record.expiresAt = entry.expiresAt.trim();
+    return record;
+  });
+
+  const contactRecords: PackRecord[] = contactList.map((contact) => {
+    const pageUrl = safeHttpUrl(contact.pageUrl);
+    if (!pageUrl) throw new Error(`Invalid overlay contact pageUrl for ${contact.id}`);
+    const channels = sanitizeContactChannels(contact.channels ?? []);
+    const record: PackRecord = {
+      id: recordId(contact.id),
+      kind: "contact",
+      topic: collapseText(contact.topic),
+      question: collapseText(contact.name),
+      answer: collapseText(contact.service),
+      pageUrl,
+    };
+    const detail = contact.operator?.split("\n")[0]?.trim();
+    if (detail) record.detail = detail;
+    const keywords = collapseText(
+      [
+        name,
+        contact.operator,
+        contact.phone,
+        contact.hours,
+        contact.address,
+        contact.email,
+        contact.fax,
+        ...channels.flatMap((c) => (c.kind === "phone" ? [c.number] : [c.label, c.url])),
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    if (keywords) record.keywords = keywords;
+
+    const compact: PackContact = { channels };
+    const hasPhoneChannel = channels.some((c) => c.kind === "phone");
+    if (!hasPhoneChannel && contact.phone?.trim()) compact.phone = collapseText(contact.phone);
+    if (contact.hours?.trim()) compact.hours = collapseText(contact.hours);
+    if (contact.address?.trim()) compact.address = collapseText(contact.address);
+    if (contact.email?.trim()) compact.email = collapseText(contact.email);
+    if (contact.fax?.trim()) compact.fax = collapseText(contact.fax);
+    if (channels.length > 0 || compact.phone || compact.hours || compact.address || compact.email || compact.fax) {
+      record.contact = compact;
+    }
+    return record;
+  });
+
+  const records = [...faqRecords, ...contactRecords];
+  const indexInput = records.map((record) => ({
+    question: record.question,
+    answer: record.answer,
+    detail: [record.topic, name, record.agency, record.detail].filter(Boolean).join(" "),
+    keywords: record.keywords,
+  }));
+  const postings = buildRelatedIndex(indexInput, normalize) as Record<string, number[]>;
+
+  const indexPayload: PackIndex = {
+    schemaVersion: 1,
+    packId,
+    algorithm: "bm25f-ja-v1",
+    docCount: records.length,
+    normalization: {
+      form: "NFKC",
+      lowercase: true,
+      foldKatakanaToHiragana: true,
+    },
+    aliases: {
+      ...normalizeAliases,
+      ...qaSearchAliases,
+      ...relatedAliases,
+    },
+    stopWords: [...relatedStopWords],
+    generalQuestionWords: [...relatedGeneralQuestionWords],
+    postings,
+  };
+
+  const recordsContent = JSON.stringify({
+    schemaVersion: 1,
+    packId,
+    kind: "overlay",
+    extends: baseExtends,
+    municipality: cleanMunicipality,
+    records,
+  });
+  const indexContent = JSON.stringify(indexPayload);
+
+  const recordsSha256 = sha256Hex(recordsContent);
+  const indexSha256 = sha256Hex(indexContent);
+  const recordsBytes = Buffer.byteLength(recordsContent, "utf8");
+  const indexBytes = Buffer.byteLength(indexContent, "utf8");
+
+  const recordsFileName = `records-${recordsSha256.slice(0, 16)}.json`;
+  const indexFileName = `index-${indexSha256.slice(0, 16)}.json`;
+  const filesHash16 = sha256Hex(`${recordsSha256}\0${indexSha256}`).slice(0, 16);
+  const datePrefix = /^\d{4}-\d{2}-\d{2}/.test(checkedAt) ? checkedAt.slice(0, 10) : "overlay";
+
+  const manifest: PackManifest = {
+    schemaVersion: 1,
+    packId,
+    kind: "overlay",
+    extends: baseExtends,
+    municipality: cleanMunicipality,
+    title,
+    lang,
+    version: `${datePrefix}-${filesHash16}`,
+    generatedAt: checkedAt,
+    checkedAt,
+    source: {
+      id: source.id.trim(),
+      title: collapseText(source.title),
+      publisher: collapseText(source.publisher),
+      role: "original",
+      url: sourceUrl,
+      licenseUrl,
+    },
+    counts: {
+      total: records.length,
+      faq: faqRecords.length,
+      contact: contactRecords.length,
+      topics: new Set(faqRecords.map((r) => r.topic)).size,
+    },
+    files: {
+      records: {
+        path: recordsFileName,
+        bytes: recordsBytes,
+        sha256: recordsSha256,
+      },
+      index: {
+        path: indexFileName,
+        bytes: indexBytes,
+        sha256: indexSha256,
+      },
+    },
+  };
+
+  return {
+    packId,
+    title,
+    description,
+    manifest,
+    recordsFile: { name: recordsFileName, content: recordsContent, bytes: recordsBytes, sha256: recordsSha256 },
+    indexFile: { name: indexFileName, content: indexContent, bytes: indexBytes, sha256: indexSha256 },
+  };
+}
+
 function writeFile(targetPath: string, content: string): void {
   mkdirSync(dirname(targetPath), { recursive: true });
   writeFileSync(targetPath, content, "utf8");
@@ -452,6 +771,9 @@ export function writeKnowledgePacks(distDir: string, packs: BuiltPack[], generat
     );
     registryEntries.push({
       packId: pack.packId,
+      ...(pack.manifest.kind ? { kind: pack.manifest.kind } : {}),
+      ...(pack.manifest.extends ? { extends: pack.manifest.extends } : {}),
+      ...(pack.manifest.municipality ? { municipality: pack.manifest.municipality } : {}),
       title: pack.title,
       description: pack.description,
       lang: pack.manifest.lang,

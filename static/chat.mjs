@@ -21,6 +21,12 @@ import {
   safeHref,
   verifySummaryGrounding,
 } from "./local-ai.mjs";
+import {
+  composeOverlayRecords,
+  isAllowedOverlayManifestUrl,
+  loadOverlayPack,
+} from "./pack-overlay.mjs";
+import { buildRelatedIndex } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
 const offlineDateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
@@ -105,6 +111,12 @@ const UI_COPY = {
     clarifyLabel: "複数の分野に該当しました。どの分野について詳しく知りたいですか？",
     clarifyGroupAria: "分野で絞り込む",
     clarifyChip: (topic, count) => `${topic}（${count}件）`,
+    overlayActive: (name) => `${name}のFAQ・窓口を重ねて表示中`,
+    overlayPortal: (name) => `${name}の公式サイト`,
+    overlayClear: "国の共通FAQのみに戻す",
+    overlayError: "自治体パックを読み込めなかったため、国の共通FAQのみ表示しています。",
+    scopeMunicipality: (name) => `自治体案内（${name}）`,
+    openLocalOfficial: (name) => `${name}の公式案内`,
   },
   en: {
     kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
@@ -184,6 +196,12 @@ const UI_COPY = {
     clarifyLabel: "Matches span multiple topics. Which topic are you asking about?",
     clarifyGroupAria: "Narrow by topic",
     clarifyChip: (topic, count) => `${topic} (${count})`,
+    overlayActive: (name) => `Showing ${name} local guidance overlaid on national FAQs`,
+    overlayPortal: (name) => `${name} official website`,
+    overlayClear: "Reset to national FAQs",
+    overlayError: "Could not load municipality overlay pack; showing national FAQs only.",
+    scopeMunicipality: (name) => `Local guidance (${name})`,
+    openLocalOfficial: (name) => `${name} official page`,
   },
 };
 
@@ -256,6 +274,7 @@ function mountChat(root) {
   const aiBannerEl = root.querySelector("#chat-ai-banner");
   const aiBannerTextEl = root.querySelector("#chat-ai-banner-text");
   const aiSetupBtn = root.querySelector("#chat-ai-setup");
+  const overlayBannerEl = root.querySelector("#chat-overlay-banner");
   const piiWarningEl = root.querySelector("#chat-pii-warning");
   const noteEl = root.querySelector("#chat-note");
   if (!form || !input || !logEl || !aiSetupBtn) return;
@@ -278,7 +297,76 @@ function mountChat(root) {
   let menuPromise;
   let dataPromise;
   let offlineCache;
+  let activeOverlay = null;
+  let activeOverlayUrl = null;
   let recentUserQuestions = [];
+
+  function renderOverlayBanner(overlay, { errorText } = {}) {
+    if (!overlayBannerEl) return;
+    overlayBannerEl.replaceChildren();
+    if (errorText) {
+      overlayBannerEl.append(el("p", "chat-overlay-banner-text", errorText));
+      overlayBannerEl.hidden = false;
+      return;
+    }
+    if (!overlay?.manifest) {
+      overlayBannerEl.hidden = true;
+      return;
+    }
+    const municipality = overlay.manifest.municipality;
+    const name = municipality?.name ?? overlay.manifest.packId;
+    overlayBannerEl.append(el("p", "chat-overlay-banner-text", copy.overlayActive(name)));
+    const actions = el("div", "chat-overlay-banner-actions");
+    const portalHref = safeHref(municipality?.portalUrl);
+    if (portalHref !== "#") {
+      const portalLink = el("a", undefined, copy.overlayPortal(name));
+      portalLink.href = portalHref;
+      actions.append(portalLink);
+    }
+    const clearBtn = el("button", "secondary chat-overlay-clear", copy.overlayClear);
+    clearBtn.type = "button";
+    clearBtn.addEventListener("click", () => clearOverlay());
+    actions.append(clearBtn);
+    overlayBannerEl.append(actions);
+    overlayBannerEl.hidden = false;
+  }
+
+  function clearOverlay() {
+    activeOverlay = null;
+    activeOverlayUrl = null;
+    dataPromise = undefined;
+    renderOverlayBanner(null);
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.has("overlay")) {
+      params.delete("overlay");
+      const nextHash = params.toString();
+      history.replaceState(null, "", nextHash ? `#${nextHash}` : location.pathname + location.search);
+    }
+  }
+
+  async function activateOverlay(rawUrl) {
+    const trimmed = String(rawUrl ?? "").trim();
+    if (!trimmed) return false;
+    if (trimmed === activeOverlayUrl && activeOverlay) return true;
+    if (!isAllowedOverlayManifestUrl(trimmed, { baseOrigin: location.origin })) {
+      renderOverlayBanner(null, { errorText: copy.overlayError });
+      return false;
+    }
+    try {
+      const loaded = await loadOverlayPack(trimmed, { baseOrigin: location.origin });
+      activeOverlay = loaded;
+      activeOverlayUrl = trimmed;
+      dataPromise = undefined;
+      renderOverlayBanner(loaded);
+      return true;
+    } catch {
+      activeOverlay = null;
+      activeOverlayUrl = null;
+      dataPromise = undefined;
+      renderOverlayBanner(null, { errorText: copy.overlayError });
+      return false;
+    }
+  }
 
   function clearPiiWarning() {
     if (piiWarningEl) {
@@ -382,6 +470,13 @@ function mountChat(root) {
         records = await res.json();
         let relatedCache;
         relatedLoader = () => (relatedCache ??= fetch(form.dataset.related).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+      }
+      const overlaySnapshot = activeOverlay;
+      if (overlaySnapshot) {
+        const composed = composeOverlayRecords(records, overlaySnapshot);
+        records = composed.records;
+        const composedRelated = buildRelatedIndex(records, normalize);
+        relatedLoader = async () => composedRelated;
       }
       const all = prepareIndex(records);
       const faqs = prepareFaqs(records);
@@ -525,6 +620,9 @@ function mountChat(root) {
 
   function renderFaqQuoteCard(container, record) {
     const card = el("div", "chat-card");
+    if (record.scope === "municipality" && record.municipalityName) {
+      card.append(el("p", "chat-scope-badge", copy.scopeMunicipality(record.municipalityName)));
+    }
     const freshness = evaluateRecordFreshness(record);
     let metaText = buildMetaLine(record, copy);
     if (freshness.verifiedAt && !(freshness.status === "snapshot" && metaText.includes("保存版"))) {
@@ -565,6 +663,12 @@ function mountChat(root) {
       const officialLink = el("a", undefined, copy.openOfficial(record.agency));
       officialLink.href = officialHref;
       links.append(officialLink);
+    }
+    const localHref = safeHref(record.localUrl);
+    if (record.scope === "municipality" && localHref !== "#" && localHref !== pageLink.href && localHref !== officialHref) {
+      const localLink = el("a", undefined, copy.openLocalOfficial(record.municipalityName || ""));
+      localLink.href = localHref;
+      links.append(localLink);
     }
     card.append(links);
     container.append(card);
@@ -806,6 +910,7 @@ function mountChat(root) {
       onlineEnabled: Boolean(navigator.onLine),
       aiState,
       hasSavedOffline: Boolean(saved),
+      forceLocal: Boolean(activeOverlay),
       searchOnline,
       loadRecords,
       signal,
@@ -1422,8 +1527,12 @@ function mountChat(root) {
     },
   });
 
-  function loadHashQuery() {
+  async function loadHashQuery() {
     const params = new URLSearchParams(location.hash.slice(1));
+    const overlayParam = (params.get("overlay") ?? form.dataset.overlayPack ?? "").trim();
+    if (overlayParam) {
+      await activateOverlay(overlayParam);
+    }
     const q = (params.get("q") ?? "").trim().slice(0, 160);
     if (q) {
       handleQuestion(q);
