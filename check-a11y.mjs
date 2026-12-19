@@ -62,10 +62,15 @@ try {
   await page.locator("#chat-log .chat-choice").first().waitFor();
   await auditPage(page, "/ (desktop ja-JP idle)");
 
-  // Exact FAQ quote card + freshness metadata
+  // Exact FAQ quote card + freshness metadata + zero-PII feedback controls
   await submitChat(page, "A-b-26");
-  await page.locator("#chat-log .chat-msg--bot").last().locator("blockquote.chat-quote").waitFor();
+  const lastBot = page.locator("#chat-log .chat-msg--bot").last();
+  await lastBot.locator("blockquote.chat-quote").waitFor();
+  await lastBot.locator(".chat-feedback-btn").first().waitFor();
   await auditPage(page, "/ (desktop ja-JP quote card)");
+  await lastBot.locator('.chat-feedback-btn[data-feedback-outcome="helpful"]').click();
+  await expect(lastBot.locator(".chat-feedback-status")).toBeVisible();
+  await auditPage(page, "/ (desktop ja-JP feedback submitted)");
 
   // Broad multi-topic query -> clarification chips + candidates
   await submitChat(page, "申請");
@@ -119,6 +124,27 @@ try {
   await enPage.locator("#chat-log .chat-choice").first().waitFor();
   await auditPage(enPage, "/ (desktop en-US idle)");
   await enCtx.close();
+
+  // 4. Embed page (desktop & 390px mobile)
+  const embedCtx = await browser.newContext({ locale: "ja-JP", viewport: { width: 420, height: 640 } });
+  const embedPage = await embedCtx.newPage();
+  await embedPage.addInitScript(() => {
+    delete globalThis.LanguageModel;
+  });
+  await embedPage.goto(new URL("/embed.html", origin).href, { waitUntil: "domcontentloaded" });
+  await embedPage.locator("#chat-log .chat-choice").first().waitFor();
+  assert.ok(
+    await embedPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    "Expected zero horizontal overflow on /embed.html (420px)",
+  );
+  await auditPage(embedPage, "/embed.html (420px ja-JP idle)");
+  await embedPage.setViewportSize({ width: 390, height: 640 });
+  assert.ok(
+    await embedPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    "Expected zero horizontal overflow on /embed.html (390px)",
+  );
+  await auditPage(embedPage, "/embed.html (390px ja-JP idle)");
+  await embedCtx.close();
 
   console.log(`FAQ accessibility checks passed (WCAG 2.1 AA / JIS X 8341-3:2016 AA) for ${origin}`);
 } finally {

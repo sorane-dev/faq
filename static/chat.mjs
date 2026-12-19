@@ -21,6 +21,12 @@ import {
   safeHref,
   verifySummaryGrounding,
 } from "./local-ai.mjs";
+import {
+  composeOverlayRecords,
+  isAllowedOverlayManifestUrl,
+  loadOverlayPack,
+} from "./pack-overlay.mjs";
+import { buildRelatedIndex } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
 
 const offlineDateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
@@ -105,6 +111,17 @@ const UI_COPY = {
     clarifyLabel: "複数の分野に該当しました。どの分野について詳しく知りたいですか？",
     clarifyGroupAria: "分野で絞り込む",
     clarifyChip: (topic, count) => `${topic}（${count}件）`,
+    overlayActive: (name) => `${name}のFAQ・窓口を重ねて表示中`,
+    overlayPortal: (name) => `${name}の公式サイト`,
+    overlayClear: "国の共通FAQのみに戻す",
+    overlayError: "自治体パックを読み込めなかったため、国の共通FAQのみ表示しています。",
+    scopeMunicipality: (name) => `自治体案内（${name}）`,
+    openLocalOfficial: (name) => `${name}の公式案内`,
+    feedbackGroupAria: "この回答は役に立ちましたか？",
+    feedbackHelpful: "解決した",
+    feedbackNotHelpful: "解決しなかった",
+    feedbackOutdated: "情報が古い・リンク切れ",
+    feedbackThanks: "ご回答ありがとうございます。",
   },
   en: {
     kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
@@ -184,6 +201,17 @@ const UI_COPY = {
     clarifyLabel: "Matches span multiple topics. Which topic are you asking about?",
     clarifyGroupAria: "Narrow by topic",
     clarifyChip: (topic, count) => `${topic} (${count})`,
+    overlayActive: (name) => `Showing ${name} local guidance overlaid on national FAQs`,
+    overlayPortal: (name) => `${name} official website`,
+    overlayClear: "Reset to national FAQs",
+    overlayError: "Could not load municipality overlay pack; showing national FAQs only.",
+    scopeMunicipality: (name) => `Local guidance (${name})`,
+    openLocalOfficial: (name) => `${name} official page`,
+    feedbackGroupAria: "Was this answer helpful?",
+    feedbackHelpful: "Helpful",
+    feedbackNotHelpful: "Not helpful",
+    feedbackOutdated: "Outdated or broken link",
+    feedbackThanks: "Thank you for your feedback.",
   },
 };
 
@@ -206,7 +234,52 @@ function isAbortError(error) {
   return error?.name === "AbortError" || error?.code === 20;
 }
 
-function buildContactDetails(contact, copy) {
+function applyEmbedLinkTarget(link, isEmbed) {
+  if (!isEmbed || !link) return link;
+  const href = link.getAttribute("href") ?? "";
+  if (!href || href === "#" || href.toLowerCase().startsWith("tel:")) return link;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function isCrossOriginFrame() {
+  try {
+    if (window.self === window.top) return false;
+    return window.top.location.origin !== location.origin;
+  } catch {
+    return true;
+  }
+}
+
+function isAllowedEmbedParentOrigin(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) return null;
+    if (parsed.protocol === "https:") return parsed.origin;
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getEmbedParentOrigin() {
+  try {
+    if (window.self === window.top) return null;
+  } catch {
+    // Cross-origin frame; inspect ancestorOrigins / referrer below.
+  }
+  const ancestor = location.ancestorOrigins?.[0];
+  const fromAncestor = isAllowedEmbedParentOrigin(ancestor);
+  if (fromAncestor) return fromAncestor;
+  return isAllowedEmbedParentOrigin(document.referrer);
+}
+
+function buildContactDetails(contact, copy, { isEmbed = false } = {}) {
   const content = document.createDocumentFragment();
   const channels = el("p", "result-contact-links");
   for (const channel of contact.channels ?? []) {
@@ -216,6 +289,7 @@ function buildContactDetails(contact, copy) {
     if (href === "#") continue;
     const link = el("a", undefined, channel.label);
     link.href = href;
+    applyEmbedLinkTarget(link, isEmbed);
     channels.append(link);
   }
   if (channels.childElementCount) content.append(channels);
@@ -256,6 +330,7 @@ function mountChat(root) {
   const aiBannerEl = root.querySelector("#chat-ai-banner");
   const aiBannerTextEl = root.querySelector("#chat-ai-banner-text");
   const aiSetupBtn = root.querySelector("#chat-ai-setup");
+  const overlayBannerEl = root.querySelector("#chat-overlay-banner");
   const piiWarningEl = root.querySelector("#chat-pii-warning");
   const noteEl = root.querySelector("#chat-note");
   if (!form || !input || !logEl || !aiSetupBtn) return;
@@ -278,7 +353,81 @@ function mountChat(root) {
   let menuPromise;
   let dataPromise;
   let offlineCache;
+  let activeOverlay = null;
+  let activeOverlayUrl = null;
   let recentUserQuestions = [];
+
+  const isEmbed = form.dataset.embed === "true";
+  const parentOrigin = isEmbed ? getEmbedParentOrigin() : null;
+
+  function renderOverlayBanner(overlay, { errorText } = {}) {
+    if (!overlayBannerEl) return;
+    overlayBannerEl.replaceChildren();
+    if (errorText) {
+      overlayBannerEl.append(el("p", "chat-overlay-banner-text", errorText));
+      overlayBannerEl.hidden = false;
+      return;
+    }
+    if (!overlay?.manifest) {
+      overlayBannerEl.hidden = true;
+      return;
+    }
+    const municipality = overlay.manifest.municipality;
+    const name = municipality?.name ?? overlay.manifest.packId;
+    overlayBannerEl.append(el("p", "chat-overlay-banner-text", copy.overlayActive(name)));
+    const actions = el("div", "chat-overlay-banner-actions");
+    const portalHref = safeHref(municipality?.portalUrl);
+    if (portalHref !== "#") {
+      const portalLink = el("a", undefined, copy.overlayPortal(name));
+      portalLink.href = portalHref;
+      applyEmbedLinkTarget(portalLink, isEmbed);
+      actions.append(portalLink);
+    }
+    const clearBtn = el("button", "secondary chat-overlay-clear", copy.overlayClear);
+    clearBtn.type = "button";
+    clearBtn.addEventListener("click", () => clearOverlay());
+    actions.append(clearBtn);
+    overlayBannerEl.append(actions);
+    overlayBannerEl.hidden = false;
+  }
+
+  function clearOverlay() {
+    activeOverlay = null;
+    activeOverlayUrl = null;
+    dataPromise = undefined;
+    renderOverlayBanner(null);
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.has("overlay")) {
+      params.delete("overlay");
+      const nextHash = params.toString();
+      history.replaceState(null, "", nextHash ? `#${nextHash}` : location.pathname + location.search);
+    }
+  }
+
+  async function activateOverlay(rawUrl) {
+    const trimmed = String(rawUrl ?? "").trim();
+    if (!trimmed) return false;
+    if (trimmed === activeOverlayUrl && activeOverlay) return true;
+    const allowedOrigins = isEmbed && parentOrigin ? [parentOrigin] : [];
+    if (!isAllowedOverlayManifestUrl(trimmed, { baseOrigin: location.origin, allowedOrigins })) {
+      renderOverlayBanner(null, { errorText: copy.overlayError });
+      return false;
+    }
+    try {
+      const loaded = await loadOverlayPack(trimmed, { baseOrigin: location.origin, allowedOrigins });
+      activeOverlay = loaded;
+      activeOverlayUrl = trimmed;
+      dataPromise = undefined;
+      renderOverlayBanner(loaded);
+      return true;
+    } catch {
+      activeOverlay = null;
+      activeOverlayUrl = null;
+      dataPromise = undefined;
+      renderOverlayBanner(null, { errorText: copy.overlayError });
+      return false;
+    }
+  }
 
   function clearPiiWarning() {
     if (piiWarningEl) {
@@ -383,6 +532,13 @@ function mountChat(root) {
         let relatedCache;
         relatedLoader = () => (relatedCache ??= fetch(form.dataset.related).then((r) => (r.ok ? r.json() : null)).catch(() => null));
       }
+      const overlaySnapshot = activeOverlay;
+      if (overlaySnapshot) {
+        const composed = composeOverlayRecords(records, overlaySnapshot);
+        records = composed.records;
+        const composedRelated = buildRelatedIndex(records, normalize);
+        relatedLoader = async () => composedRelated;
+      }
       const all = prepareIndex(records);
       const faqs = prepareFaqs(records);
       const byId = new Map(all.map((record) => [String(record.id).toLowerCase(), record]));
@@ -444,6 +600,7 @@ function mountChat(root) {
       if (item.href) {
         const link = el("a", layout === "inline" ? itemClass : `${itemClass} chat-choice--link`, item.label);
         link.href = safeHref(item.href);
+        applyEmbedLinkTarget(link, isEmbed);
         group.append(link);
       } else {
         const button = el("button", itemClass, item.label);
@@ -525,6 +682,9 @@ function mountChat(root) {
 
   function renderFaqQuoteCard(container, record) {
     const card = el("div", "chat-card");
+    if (record.scope === "municipality" && record.municipalityName) {
+      card.append(el("p", "chat-scope-badge", copy.scopeMunicipality(record.municipalityName)));
+    }
     const freshness = evaluateRecordFreshness(record);
     let metaText = buildMetaLine(record, copy);
     if (freshness.verifiedAt && !(freshness.status === "snapshot" && metaText.includes("保存版"))) {
@@ -551,12 +711,13 @@ function mountChat(root) {
     card.append(quote);
 
     if (record.contact) {
-      card.append(buildContactDetails(record.contact, copy));
+      card.append(buildContactDetails(record.contact, copy, { isEmbed }));
     }
 
     const links = el("div", "chat-card-links");
     const pageLink = el("a", undefined, record.kind === "faq" ? copy.openFaqPage : copy.openDetailPage);
     pageLink.href = recordLinkHref(record);
+    applyEmbedLinkTarget(pageLink, isEmbed);
     links.append(pageLink);
 
     const officialRaw = record.answerReferralUrl || record.agencyUrl || record.sourceUrl;
@@ -564,7 +725,15 @@ function mountChat(root) {
     if (officialHref !== "#" && officialHref !== pageLink.href) {
       const officialLink = el("a", undefined, copy.openOfficial(record.agency));
       officialLink.href = officialHref;
+      applyEmbedLinkTarget(officialLink, isEmbed);
       links.append(officialLink);
+    }
+    const localHref = safeHref(record.localUrl);
+    if (record.scope === "municipality" && localHref !== "#" && localHref !== pageLink.href && localHref !== officialHref) {
+      const localLink = el("a", undefined, copy.openLocalOfficial(record.municipalityName || ""));
+      localLink.href = localHref;
+      applyEmbedLinkTarget(localLink, isEmbed);
+      links.append(localLink);
     }
     card.append(links);
     container.append(card);
@@ -590,11 +759,13 @@ function mountChat(root) {
         if (!compact) {
           const link = el("a", "chat-candidate-link", copy.candidateLink);
           link.href = recordLinkHref(record);
+          applyEmbedLinkTarget(link, isEmbed);
           item.append(link);
         }
       } else {
         const link = el("a", "chat-candidate-link", record.question);
         link.href = recordLinkHref(record);
+        applyEmbedLinkTarget(link, isEmbed);
         item.append(link);
       }
 
@@ -604,7 +775,7 @@ function mountChat(root) {
           item.append(el("p", "chat-candidate-snippet", excerpt));
         }
         if (record.contact) {
-          item.append(buildContactDetails(record.contact, copy));
+          item.append(buildContactDetails(record.contact, copy, { isEmbed }));
         }
       }
       list.append(item);
@@ -620,15 +791,88 @@ function mountChat(root) {
       const link = el("a", undefined, record.question);
       link.href = recordLinkHref(record);
       link.lang = "ja";
+      applyEmbedLinkTarget(link, isEmbed);
       li.append(link);
       list.append(li);
     }
     container.append(list);
   }
 
-  function renderReplyFooter(container, metaText) {
+  const FEEDBACK_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+  const FEEDBACK_PACK_RE = /^[a-z0-9][a-z0-9-]{1,47}$/;
+
+  function extractRecordFeedbackId(record) {
+    if (!record) return undefined;
+    const rawId = typeof record.id === "string" ? record.id.trim() : "";
+    if (FEEDBACK_ID_RE.test(rawId)) return rawId;
+    const rawUrl = typeof record.url === "string" ? record.url.trim() : "";
+    const match = /^\/([a-z0-9][a-z0-9_-]{0,63})\.html(?:[?#].*)?$/i.exec(rawUrl);
+    if (match && FEEDBACK_ID_RE.test(match[1])) return match[1];
+    return undefined;
+  }
+
+  function mapFeedbackRetrieval(retrieval) {
+    if (activeOverlay) return "overlay";
+    if (retrieval?.savedAt) return "offline";
+    if (retrieval?.source === "semantic") return "semantic";
+    if (retrieval?.source === "semantic-contact") return "contact-semantic";
+    if (retrieval?.source === "online") return "online";
+    if (retrieval?.source === "local") return "local";
+    return "none";
+  }
+
+  function submitFeedback(payload) {
+    if (isEmbed && isCrossOriginFrame()) return;
+    fetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  function renderReplyFooter(container, metaText, feedbackContext) {
     const footer = el("div", "chat-footer");
     footer.append(el("span", "chat-meta", metaText));
+    if (feedbackContext && feedbackContext.mode && feedbackContext.retrieval) {
+      const group = el("div", "chat-feedback");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", copy.feedbackGroupAria);
+      const buttons = [];
+      const choices = [
+        ["helpful", copy.feedbackHelpful],
+        ["not_helpful", copy.feedbackNotHelpful],
+        ...(feedbackContext.faqId ? [["outdated", copy.feedbackOutdated]] : []),
+      ];
+      for (const [outcome, label] of choices) {
+        const btn = el("button", "chat-feedback-btn", label);
+        btn.type = "button";
+        btn.dataset.feedbackOutcome = outcome;
+        btn.setAttribute("aria-pressed", "false");
+        btn.addEventListener("click", () => {
+          for (const other of buttons) {
+            other.disabled = true;
+            other.setAttribute("aria-pressed", other === btn ? "true" : "false");
+          }
+          const status = el("span", "chat-feedback-status", copy.feedbackThanks);
+          status.setAttribute("role", "status");
+          group.append(status);
+          const packId = activeOverlay?.manifest?.packId;
+          const payload = {
+            outcome,
+            ...(feedbackContext.faqId ? { faqId: feedbackContext.faqId } : {}),
+            mode: feedbackContext.mode,
+            retrieval: feedbackContext.retrieval,
+            locale: browserLang.base,
+            ...(packId && FEEDBACK_PACK_RE.test(packId) ? { packId } : {}),
+          };
+          submitFeedback(payload);
+        });
+        buttons.push(btn);
+        group.append(btn);
+      }
+      footer.append(group);
+    }
     container.append(footer);
   }
 
@@ -801,11 +1045,13 @@ function mountChat(root) {
   async function retrieveForQuery(queryText, { aiState, signal } = {}) {
     const saved = await savedSet().catch(() => null);
     signal?.throwIfAborted();
+    const crossOriginEmbed = isEmbed && isCrossOriginFrame();
     return executeChatRetrieval({
       queryText,
-      onlineEnabled: Boolean(navigator.onLine),
+      onlineEnabled: Boolean(navigator.onLine) && !crossOriginEmbed,
       aiState,
       hasSavedOffline: Boolean(saved),
+      forceLocal: Boolean(activeOverlay) || crossOriginEmbed,
       searchOnline,
       loadRecords,
       signal,
@@ -900,7 +1146,11 @@ function mountChat(root) {
     if (contacts.length && retrieval.results.every((item) => item.kind === "contact" || item.kind === "directory")) {
       hideStatusRow();
       renderRelatedContacts(bodyEl, contacts, { heading: copy.matchedContacts });
-      renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`);
+      renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`, {
+        faqId: extractRecordFeedbackId(contacts[0]),
+        mode: "contact",
+        retrieval: mapFeedbackRetrieval(retrieval),
+      });
       return;
     }
 
@@ -936,7 +1186,11 @@ function mountChat(root) {
         renderCandidateList(more, others, { onPick: showFaqDetailBubble });
         bodyEl.append(more);
       }
-      renderReplyFooter(bodyEl, `${copy.footerQuote} · ${retrievalLabel}`);
+      renderReplyFooter(bodyEl, `${copy.footerQuote} · ${retrievalLabel}`, {
+        faqId: extractRecordFeedbackId(matched),
+        mode: "strict",
+        retrieval: mapFeedbackRetrieval(retrieval),
+      });
       return;
     }
 
@@ -951,7 +1205,11 @@ function mountChat(root) {
     if (extraContacts.length) {
       renderRelatedContacts(bodyEl, extraContacts);
     }
-    renderReplyFooter(bodyEl, retrievalLabel);
+    renderReplyFooter(bodyEl, retrievalLabel, {
+      faqId: extractRecordFeedbackId(topResults[0]),
+      mode: "strict",
+      retrieval: mapFeedbackRetrieval(retrieval),
+    });
   }
 
   async function handleQuestion(rawText) {
@@ -1133,7 +1391,11 @@ function mountChat(root) {
       if (contacts.length && retrieval.results.every((item) => item.kind === "contact" || item.kind === "directory")) {
         hideStatusRow();
         renderRelatedContacts(bodyEl, contacts, { heading: copy.matchedContacts });
-        renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`);
+        renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`, {
+          faqId: extractRecordFeedbackId(contacts[0]),
+          mode: "contact",
+          retrieval: mapFeedbackRetrieval(retrieval),
+        });
         return;
       }
 
@@ -1275,7 +1537,11 @@ function mountChat(root) {
             activeCitationsWrap = null;
             activeContactsWrap = null;
             renderClarificationChips(bodyEl, text, retrieval);
-            renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`);
+            renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`, {
+              faqId: extractRecordFeedbackId(summarySources[0]),
+              mode: "summary",
+              retrieval: mapFeedbackRetrieval(retrieval),
+            });
           }
         }
       }
@@ -1422,8 +1688,12 @@ function mountChat(root) {
     },
   });
 
-  function loadHashQuery() {
+  async function loadHashQuery() {
     const params = new URLSearchParams(location.hash.slice(1));
+    const overlayParam = (params.get("overlay") ?? form.dataset.overlayPack ?? "").trim();
+    if (overlayParam) {
+      await activateOverlay(overlayParam);
+    }
     const q = (params.get("q") ?? "").trim().slice(0, 160);
     if (q) {
       handleQuestion(q);

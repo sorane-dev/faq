@@ -169,6 +169,49 @@ function verifyPackagedBundleStandalone(bundleDir) {
       body: JSON.stringify({ query: "A-b-26" }),
     }));
     assert.equal(crossOriginSearch.statusCode, 403);
+
+    const validFeedback = await handler(v1Event("POST", "/api/feedback", {
+      headers: {
+        "content-type": "application/json",
+        origin: "https://faq.sorane.dev",
+      },
+      body: JSON.stringify({
+        outcome: "helpful",
+        faqId: "A-b-26",
+        mode: "strict",
+        retrieval: "online",
+        locale: "ja",
+      }),
+    }));
+    assert.equal(validFeedback.statusCode, 202);
+    assert.deepEqual(JSON.parse(validFeedback.body), { ok: true });
+
+    const piiFeedback = await handler(v1Event("POST", "/api/feedback", {
+      headers: {
+        "content-type": "application/json",
+        origin: "https://faq.sorane.dev",
+      },
+      body: JSON.stringify({
+        outcome: "not_helpful",
+        mode: "strict",
+        retrieval: "online",
+        query: "should be rejected",
+      }),
+    }));
+    assert.equal(piiFeedback.statusCode, 400);
+
+    const crossOriginFeedback = await handler(v1Event("POST", "/api/feedback", {
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({
+        outcome: "helpful",
+        mode: "strict",
+        retrieval: "online",
+      }),
+    }));
+    assert.equal(crossOriginFeedback.statusCode, 403);
   `;
 
   execFileSync(process.execPath, ["--input-type=module", "-e", script], {

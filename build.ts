@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPage, escapeHtml, isSafeUrl, mergeConfig, runBuild, type MergeConfigInput } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
@@ -14,7 +14,7 @@ import { contactBrowse, renderContacts } from "./contact-pages.ts";
 import { renderSourceList } from "./source-list.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
-import { buildGovbotPack, writeKnowledgePacks } from "./packs.ts";
+import { buildGovbotPack, buildOverlayPack, writeKnowledgePacks, type OverlayPackInput } from "./packs.ts";
 import { isDefaultCloudflareProfile, resolveSemanticProfile } from "./semantic.mjs";
 
 const semanticProfile = resolveSemanticProfile({
@@ -33,7 +33,19 @@ const cwd = import.meta.dirname;
 const config = parseYaml(readFileSync(join(cwd, "sorane.yaml"), "utf8")) as MergeConfigInput;
 const resolved = mergeConfig(config);
 const site = resolved.site;
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const args: string[] = [];
+let overlayDir = process.env.FAQ_OVERLAY_DIR?.trim() || undefined;
+for (let i = 0; i < rawArgs.length; i += 1) {
+  const arg = rawArgs[i];
+  if (arg === "--overlay-dir" && i + 1 < rawArgs.length) {
+    overlayDir = rawArgs[++i];
+  } else if (arg.startsWith("--overlay-dir=")) {
+    overlayDir = arg.slice("--overlay-dir=".length);
+  } else {
+    args.push(arg);
+  }
+}
 const collection = args[0] === "--collection"
   ? JSON.parse(readFileSync(args[1] ?? join(cwd, ".sorane", "collection.json"), "utf8")) as Collection
   : undefined;
@@ -478,7 +490,16 @@ const govbotPack = buildGovbotPack({
   entryUrl,
   contactUrl,
 });
-const writtenPacks = writeKnowledgePacks(dist, [govbotPack], collection?.checkedAt ?? snapshot.date);
+const overlayPacks = overlayDir
+  ? readdirSync(resolve(overlayDir))
+      .filter((name) => name.endsWith(".json"))
+      .sort()
+      .map((name) => {
+        const input = JSON.parse(readFileSync(join(resolve(overlayDir), name), "utf8")) as OverlayPackInput;
+        return buildOverlayPack(input);
+      })
+  : [];
+const writtenPacks = writeKnowledgePacks(dist, [govbotPack, ...overlayPacks], collection?.checkedAt ?? snapshot.date);
 
 const webmcpPages = [
   ...faqIndex.map((entry) => ({
@@ -581,6 +602,7 @@ const chatMenuHash = createHash("sha256").update(chatMenuJson).digest("hex").sli
 const chatMenuUrl = `/data/chat-menu-${chatMenuHash}.json`;
 write(join(dist, chatMenuUrl), chatMenuJson);
 const localAiScriptUrl = hashedModule("local-ai", readFileSync(join(cwd, "static", "local-ai.mjs"), "utf8"));
+const packOverlayScriptUrl = hashedModule("pack-overlay", readFileSync(join(cwd, "static", "pack-overlay.mjs"), "utf8"));
 const chatRetrievalScriptUrl = hashedModule("chat-retrieval", readFileSync(join(cwd, "static", "chat-retrieval.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl)));
@@ -589,6 +611,8 @@ const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "cha
   .replace('"./chat-retrieval.mjs"', JSON.stringify(chatRetrievalScriptUrl))
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl))
+  .replace('"./pack-overlay.mjs"', JSON.stringify(packOverlayScriptUrl))
+  .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 
 const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
@@ -633,6 +657,7 @@ html("index.html", site.title, `
     <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
     <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
   </div>
+  <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
   <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
   <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack" hidden>
     <label for="chat-input" class="sr-only">FAQ・窓口を質問</label>
@@ -701,6 +726,64 @@ ${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
   voiceScript,
   `<script type="module" src="${pwaScriptUrl}"></script>`,
 ]);
+
+const embedCoreSource = readFileSync(join(cwd, "static", "embed-core.mjs"), "utf8")
+  .replace(/^export\s+(?=(?:async\s+)?function\b|const\b|let\b)/gm, "");
+const embedLoaderSource = readFileSync(join(cwd, "static", "embed-loader.js"), "utf8");
+write(join(dist, "embed.js"), `(() => {\n"use strict";\n${embedCoreSource}\n${embedLoaderSource}\n})();\n`);
+
+write(join(dist, "embed.html"), `<!DOCTYPE html>
+<html lang="ja" class="embed-page">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(site.title)}</title>
+<link rel="stylesheet" href="/assets/main.css?v=${themeVersion}">
+<link rel="modulepreload" href="${localAiScriptUrl}">
+<script type="module" src="${chatScriptUrl}"></script>
+</head>
+<body class="embed-body">
+<main class="embed-main">
+<section class="chat-app chat-app--embed" aria-labelledby="chat-heading">
+  <header class="chat-bar">
+    <div class="chat-bar-title">
+      <h1 id="chat-heading">暮らしの手続きを、チャットで探す。</h1>
+      <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
+    </div>
+    <div class="chat-bar-actions">
+      <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
+    </div>
+  </header>
+  <div id="chat-ai-banner" class="chat-ai-banner" hidden>
+    <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
+    <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
+  </div>
+  <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
+  <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
+  <form id="chat-form" class="chat-composer" data-embed="true" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" hidden>
+    <label for="chat-input" class="sr-only">FAQ・窓口を質問</label>
+    <div class="chat-input-box">
+      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
+      <div class="chat-input-actions">
+        <button type="submit" class="chat-icon-btn chat-submit-btn" aria-label="送信" title="送信" hidden disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19V5"></path>
+            <path d="M6 11l6-6 6 6"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div id="chat-pii-warning" class="chat-pii-warning" role="alert" hidden></div>
+    <p id="voice-status" class="voice-status" role="status"></p>
+    <p id="chat-note" class="chat-note">マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。</p>
+  </form>
+  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。</p></noscript>
+</section>
+</main>
+</body>
+</html>
+`);
 
 const icons = [192, 512].map((size) => {
   const src = `/static/faq-icon-${size}.png`;
@@ -804,7 +887,7 @@ const pack = {
   }),
   assets: [
     searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
-    chatMenuUrl, localAiScriptUrl, chatRetrievalScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
+    chatMenuUrl, localAiScriptUrl, packOverlayScriptUrl, chatRetrievalScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };
@@ -865,11 +948,29 @@ const packHeaders = [
   ]),
   "",
 ].join("\n");
+const embedHeaders = [
+  "",
+  "/embed.html",
+  "  ! X-Frame-Options",
+  "  ! Content-Security-Policy",
+  "  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors https: http://localhost:* http://127.0.0.1:*",
+  "  X-Robots-Tag: noindex",
+  "  ! Permissions-Policy",
+  `  Permissions-Policy: ${policy}`,
+  "",
+  "/embed.js",
+  "  ! Cross-Origin-Resource-Policy",
+  "  Cross-Origin-Resource-Policy: cross-origin",
+  "  Access-Control-Allow-Origin: *",
+  "  Cache-Control: public, max-age=300",
+  "",
+].join("\n");
 // Match non-root paths separately so the home page never gets two microphone policies.
 write(headers, baseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
   ["/:page", "/:directory/*"].map((path) =>
     `\n${path}\n  Permissions-Policy: ${policy}\n`).join("") +
   ["/", "/index.html"].map((path) =>
     `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join("") +
-  packHeaders);
+  packHeaders +
+  embedHeaders);
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);

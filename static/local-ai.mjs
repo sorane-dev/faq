@@ -126,12 +126,15 @@ export function dedupeRecords(records) {
       continue;
     }
     const earlier = distinct[position];
-    if (
-      record.kind === "faq"
+    const replaceWithLocal = record.scope === "municipality" && earlier.scope !== "municipality";
+    const replaceDistribution = (
+      earlier.scope !== "municipality"
+      && record.kind === "faq"
       && record.sourceRole === "original"
       && earlier.sourceRole === "distribution"
       && (!record.related || earlier.related)
-    ) {
+    );
+    if (replaceWithLocal || replaceDistribution) {
       distinct[position] = record;
       byContent.set(key, position);
       if (urlKey) byUrl.set(urlKey, position);

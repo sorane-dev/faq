@@ -17,6 +17,7 @@ export async function executeChatRetrieval({
   onlineEnabled = true,
   aiState = "unavailable",
   hasSavedOffline = false,
+  forceLocal = false,
   searchOnline,
   loadRecords,
   signal,
@@ -27,7 +28,8 @@ export async function executeChatRetrieval({
   signal?.throwIfAborted?.();
 
   const shouldLoadLocal = Boolean(
-    hasSavedOffline
+    forceLocal
+    || hasSavedOffline
     || aiState === "available"
     || hasLocalSearchAlias(queryText)
     || online?.results?.some((item) => item?.relatedContactId)
