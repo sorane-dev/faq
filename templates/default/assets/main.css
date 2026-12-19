@@ -222,7 +222,6 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
 }
 .topic-cloud li { max-width: 100%; }
 .topic-card:any-link {
-  --topic-size: 1rem;
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -236,17 +235,17 @@ main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inlin
   font-weight: 700;
   line-height: 1.35;
 }
-.topic-size-0 { --topic-size: 0.9375rem; }
-.topic-size-1 { --topic-size: 1rem; }
-.topic-size-2 { --topic-size: 1.0625rem; }
-.topic-size-3 { --topic-size: 1.125rem; }
-.topic-size-4 { --topic-size: 1.25rem; }
-.topic-size-5 { --topic-size: 1.375rem; }
-.topic-size-6 { --topic-size: 1.5rem; }
-.topic-size-7 { --topic-size: 1.6875rem; }
-.topic-size-8 { --topic-size: 1.95rem; }
-.topic-name { font-size: var(--topic-size); overflow-wrap: anywhere; }
-.topic-size-7, .topic-size-8 {
+.topic-card.topic-size-0 { --topic-size: 0.9375rem; }
+.topic-card.topic-size-1 { --topic-size: 1rem; }
+.topic-card.topic-size-2 { --topic-size: 1.0625rem; }
+.topic-card.topic-size-3 { --topic-size: 1.125rem; }
+.topic-card.topic-size-4 { --topic-size: 1.25rem; }
+.topic-card.topic-size-5 { --topic-size: 1.375rem; }
+.topic-card.topic-size-6 { --topic-size: 1.5rem; }
+.topic-card.topic-size-7 { --topic-size: 1.6875rem; }
+.topic-card.topic-size-8 { --topic-size: 1.95rem; }
+.topic-name { font-size: var(--topic-size, 1rem); overflow-wrap: anywhere; }
+.topic-card.topic-size-7, .topic-card.topic-size-8 {
   background: var(--surface-tint);
   border-color: var(--color-key-400);
 }
