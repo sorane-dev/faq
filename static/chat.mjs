@@ -224,7 +224,52 @@ function isAbortError(error) {
   return error?.name === "AbortError" || error?.code === 20;
 }
 
-function buildContactDetails(contact, copy) {
+function applyEmbedLinkTarget(link, isEmbed) {
+  if (!isEmbed || !link) return link;
+  const href = link.getAttribute("href") ?? "";
+  if (!href || href === "#" || href.toLowerCase().startsWith("tel:")) return link;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function isCrossOriginFrame() {
+  try {
+    if (window.self === window.top) return false;
+    return window.top.location.origin !== location.origin;
+  } catch {
+    return true;
+  }
+}
+
+function isAllowedEmbedParentOrigin(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) return null;
+    if (parsed.protocol === "https:") return parsed.origin;
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getEmbedParentOrigin() {
+  try {
+    if (window.self === window.top) return null;
+  } catch {
+    // Cross-origin frame; inspect ancestorOrigins / referrer below.
+  }
+  const ancestor = location.ancestorOrigins?.[0];
+  const fromAncestor = isAllowedEmbedParentOrigin(ancestor);
+  if (fromAncestor) return fromAncestor;
+  return isAllowedEmbedParentOrigin(document.referrer);
+}
+
+function buildContactDetails(contact, copy, { isEmbed = false } = {}) {
   const content = document.createDocumentFragment();
   const channels = el("p", "result-contact-links");
   for (const channel of contact.channels ?? []) {
@@ -234,6 +279,7 @@ function buildContactDetails(contact, copy) {
     if (href === "#") continue;
     const link = el("a", undefined, channel.label);
     link.href = href;
+    applyEmbedLinkTarget(link, isEmbed);
     channels.append(link);
   }
   if (channels.childElementCount) content.append(channels);
@@ -301,6 +347,9 @@ function mountChat(root) {
   let activeOverlayUrl = null;
   let recentUserQuestions = [];
 
+  const isEmbed = form.dataset.embed === "true";
+  const parentOrigin = isEmbed ? getEmbedParentOrigin() : null;
+
   function renderOverlayBanner(overlay, { errorText } = {}) {
     if (!overlayBannerEl) return;
     overlayBannerEl.replaceChildren();
@@ -321,6 +370,7 @@ function mountChat(root) {
     if (portalHref !== "#") {
       const portalLink = el("a", undefined, copy.overlayPortal(name));
       portalLink.href = portalHref;
+      applyEmbedLinkTarget(portalLink, isEmbed);
       actions.append(portalLink);
     }
     const clearBtn = el("button", "secondary chat-overlay-clear", copy.overlayClear);
@@ -348,12 +398,13 @@ function mountChat(root) {
     const trimmed = String(rawUrl ?? "").trim();
     if (!trimmed) return false;
     if (trimmed === activeOverlayUrl && activeOverlay) return true;
-    if (!isAllowedOverlayManifestUrl(trimmed, { baseOrigin: location.origin })) {
+    const allowedOrigins = isEmbed && parentOrigin ? [parentOrigin] : [];
+    if (!isAllowedOverlayManifestUrl(trimmed, { baseOrigin: location.origin, allowedOrigins })) {
       renderOverlayBanner(null, { errorText: copy.overlayError });
       return false;
     }
     try {
-      const loaded = await loadOverlayPack(trimmed, { baseOrigin: location.origin });
+      const loaded = await loadOverlayPack(trimmed, { baseOrigin: location.origin, allowedOrigins });
       activeOverlay = loaded;
       activeOverlayUrl = trimmed;
       dataPromise = undefined;
@@ -539,6 +590,7 @@ function mountChat(root) {
       if (item.href) {
         const link = el("a", layout === "inline" ? itemClass : `${itemClass} chat-choice--link`, item.label);
         link.href = safeHref(item.href);
+        applyEmbedLinkTarget(link, isEmbed);
         group.append(link);
       } else {
         const button = el("button", itemClass, item.label);
@@ -649,12 +701,13 @@ function mountChat(root) {
     card.append(quote);
 
     if (record.contact) {
-      card.append(buildContactDetails(record.contact, copy));
+      card.append(buildContactDetails(record.contact, copy, { isEmbed }));
     }
 
     const links = el("div", "chat-card-links");
     const pageLink = el("a", undefined, record.kind === "faq" ? copy.openFaqPage : copy.openDetailPage);
     pageLink.href = recordLinkHref(record);
+    applyEmbedLinkTarget(pageLink, isEmbed);
     links.append(pageLink);
 
     const officialRaw = record.answerReferralUrl || record.agencyUrl || record.sourceUrl;
@@ -662,12 +715,14 @@ function mountChat(root) {
     if (officialHref !== "#" && officialHref !== pageLink.href) {
       const officialLink = el("a", undefined, copy.openOfficial(record.agency));
       officialLink.href = officialHref;
+      applyEmbedLinkTarget(officialLink, isEmbed);
       links.append(officialLink);
     }
     const localHref = safeHref(record.localUrl);
     if (record.scope === "municipality" && localHref !== "#" && localHref !== pageLink.href && localHref !== officialHref) {
       const localLink = el("a", undefined, copy.openLocalOfficial(record.municipalityName || ""));
       localLink.href = localHref;
+      applyEmbedLinkTarget(localLink, isEmbed);
       links.append(localLink);
     }
     card.append(links);
@@ -694,11 +749,13 @@ function mountChat(root) {
         if (!compact) {
           const link = el("a", "chat-candidate-link", copy.candidateLink);
           link.href = recordLinkHref(record);
+          applyEmbedLinkTarget(link, isEmbed);
           item.append(link);
         }
       } else {
         const link = el("a", "chat-candidate-link", record.question);
         link.href = recordLinkHref(record);
+        applyEmbedLinkTarget(link, isEmbed);
         item.append(link);
       }
 
@@ -708,7 +765,7 @@ function mountChat(root) {
           item.append(el("p", "chat-candidate-snippet", excerpt));
         }
         if (record.contact) {
-          item.append(buildContactDetails(record.contact, copy));
+          item.append(buildContactDetails(record.contact, copy, { isEmbed }));
         }
       }
       list.append(item);
@@ -724,6 +781,7 @@ function mountChat(root) {
       const link = el("a", undefined, record.question);
       link.href = recordLinkHref(record);
       link.lang = "ja";
+      applyEmbedLinkTarget(link, isEmbed);
       li.append(link);
       list.append(li);
     }
@@ -905,12 +963,13 @@ function mountChat(root) {
   async function retrieveForQuery(queryText, { aiState, signal } = {}) {
     const saved = await savedSet().catch(() => null);
     signal?.throwIfAborted();
+    const crossOriginEmbed = isEmbed && isCrossOriginFrame();
     return executeChatRetrieval({
       queryText,
-      onlineEnabled: Boolean(navigator.onLine),
+      onlineEnabled: Boolean(navigator.onLine) && !crossOriginEmbed,
       aiState,
       hasSavedOffline: Boolean(saved),
-      forceLocal: Boolean(activeOverlay),
+      forceLocal: Boolean(activeOverlay) || crossOriginEmbed,
       searchOnline,
       loadRecords,
       signal,

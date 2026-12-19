@@ -55,13 +55,24 @@ export function isAllowedOverlayManifestUrl(rawUrl, { baseOrigin, allowedOrigins
     return resolved.pathname.startsWith("/packs/");
   }
 
-  if (resolved.protocol !== "https:") return false;
+  const isLocalOrigin = (value) => {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+    } catch {
+      return false;
+    }
+  };
+  const allowLocalDev = Boolean(normalizedBaseOrigin && isLocalOrigin(normalizedBaseOrigin));
+  if (resolved.protocol !== "https:" && !(allowLocalDev && isLocalOrigin(resolved.origin))) return false;
   const normalizedAllowed = new Set(
     (Array.isArray(allowedOrigins) ? allowedOrigins : [])
       .map((origin) => {
         try {
           const parsed = new URL(origin);
-          return parsed.protocol === "https:" ? parsed.origin : null;
+          if (parsed.protocol === "https:") return parsed.origin;
+          if (allowLocalDev && isLocalOrigin(parsed.origin)) return parsed.origin;
+          return null;
         } catch {
           return null;
         }

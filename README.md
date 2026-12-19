@@ -11,7 +11,7 @@
 本プロジェクトは、国の共通FAQを土台に自治体・外部サイト・AIエージェントまで共通で使える**「公共FAQのオープン基盤（配信仕様＋リファレンスUI）」**を目指しています。
 
 - **国ベース × 自治体オーバーレイ**: 全国共通の府省庁FAQパック（[Knowledge Pack v1](packs.ts)）の上に、自治体ごとの独自制度・窓口パックを重ねて利用できる構成を前提とします。仕様とビルドCLIは [自治体オーバーレイパック仕様](docs/overlay-pack-spec.md)（`build-overlay-pack.ts`）を参照してください。
-- **マルチチャネル展開**: `faq.sorane.dev`（DADS準拠UI・オフラインPWA）と同じ検索API・パックから、埋め込みウィジェット・LINEアダプタ・WebMCPまで一本化します。
+- **マルチチャネル展開**: `faq.sorane.dev`（DADS準拠UI・オフラインPWA）と同じ検索API・パックから、1タグ埋め込みウィジェット（`/embed.js`）・ステートレス LINE アダプタ（`channel-adapter/line.mjs`）・WebMCPまで一本化します。仕様は [外部埋め込みウィジェットとチャネルアダプタ仕様](docs/embed-and-channels.md) を参照してください。
 - **公共運用の自動品質保証**: 鮮度メタデータ（`verifiedAt` / `expiresAt` / `snapshotAt`）による古いFAQの注意表示、ゼロPIIの評価・ログ、Playwright + `@axe-core/playwright`（`check-a11y.mjs`）による JIS X 8341-3:2016 AA / WCAG 2.1 AA の自動検証を継続実行します。
 
 あえてやらないこと:

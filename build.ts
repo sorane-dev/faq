@@ -727,6 +727,64 @@ ${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
   `<script type="module" src="${pwaScriptUrl}"></script>`,
 ]);
 
+const embedCoreSource = readFileSync(join(cwd, "static", "embed-core.mjs"), "utf8")
+  .replace(/^export\s+(?=(?:async\s+)?function\b|const\b|let\b)/gm, "");
+const embedLoaderSource = readFileSync(join(cwd, "static", "embed-loader.js"), "utf8");
+write(join(dist, "embed.js"), `(() => {\n"use strict";\n${embedCoreSource}\n${embedLoaderSource}\n})();\n`);
+
+write(join(dist, "embed.html"), `<!DOCTYPE html>
+<html lang="ja" class="embed-page">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(site.title)}</title>
+<link rel="stylesheet" href="/assets/main.css?v=${themeVersion}">
+<link rel="modulepreload" href="${localAiScriptUrl}">
+<script type="module" src="${chatScriptUrl}"></script>
+</head>
+<body class="embed-body">
+<main class="embed-main">
+<section class="chat-app chat-app--embed" aria-labelledby="chat-heading">
+  <header class="chat-bar">
+    <div class="chat-bar-title">
+      <h1 id="chat-heading">暮らしの手続きを、チャットで探す。</h1>
+      <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
+    </div>
+    <div class="chat-bar-actions">
+      <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
+    </div>
+  </header>
+  <div id="chat-ai-banner" class="chat-ai-banner" hidden>
+    <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
+    <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
+  </div>
+  <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
+  <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
+  <form id="chat-form" class="chat-composer" data-embed="true" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" hidden>
+    <label for="chat-input" class="sr-only">FAQ・窓口を質問</label>
+    <div class="chat-input-box">
+      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
+      <div class="chat-input-actions">
+        <button type="submit" class="chat-icon-btn chat-submit-btn" aria-label="送信" title="送信" hidden disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19V5"></path>
+            <path d="M6 11l6-6 6 6"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div id="chat-pii-warning" class="chat-pii-warning" role="alert" hidden></div>
+    <p id="voice-status" class="voice-status" role="status"></p>
+    <p id="chat-note" class="chat-note">マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。</p>
+  </form>
+  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。</p></noscript>
+</section>
+</main>
+</body>
+</html>
+`);
+
 const icons = [192, 512].map((size) => {
   const src = `/static/faq-icon-${size}.png`;
   copyFileSync(join(cwd, src), join(dist, src));
@@ -890,11 +948,29 @@ const packHeaders = [
   ]),
   "",
 ].join("\n");
+const embedHeaders = [
+  "",
+  "/embed.html",
+  "  ! X-Frame-Options",
+  "  ! Content-Security-Policy",
+  "  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors https: http://localhost:* http://127.0.0.1:*",
+  "  X-Robots-Tag: noindex",
+  "  ! Permissions-Policy",
+  `  Permissions-Policy: ${policy}`,
+  "",
+  "/embed.js",
+  "  ! Cross-Origin-Resource-Policy",
+  "  Cross-Origin-Resource-Policy: cross-origin",
+  "  Access-Control-Allow-Origin: *",
+  "  Cache-Control: public, max-age=300",
+  "",
+].join("\n");
 // Match non-root paths separately so the home page never gets two microphone policies.
 write(headers, baseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
   ["/:page", "/:directory/*"].map((path) =>
     `\n${path}\n  Permissions-Policy: ${policy}\n`).join("") +
   ["/", "/index.html"].map((path) =>
     `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join("") +
-  packHeaders);
+  packHeaders +
+  embedHeaders);
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);
