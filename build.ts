@@ -79,9 +79,12 @@ function provenance(entry: Entry) {
 }
 const content = join(cwd, ".sorane", "content");
 const dist = join(cwd, "dist");
-const themeVersion = createHash("sha256").update(readFileSync(
-  join(cwd, "templates", "default", "assets", "main.css"),
-)).digest("hex").slice(0, 12);
+const dadsTokensCss = readFileSync(
+  fileURLToPath(import.meta.resolve("@digital-go-jp/design-tokens/dist/tokens.css")),
+  "utf8",
+);
+const mainCss = readFileSync(join(cwd, "templates", "default", "assets", "main.css"), "utf8");
+const themeVersion = createHash("sha256").update(dadsTokensCss).update(mainCss).digest("hex").slice(0, 12);
 const pageSize = 40;
 const topicOrder = ["子育て", "マイナンバー", "医療保険", "税", "年金", "戸籍", "防災・災害対応"];
 const majorTopicSlugs: Record<string, string> = {
@@ -340,6 +343,7 @@ await runBuild({
   },
   clean: true,
 });
+write(join(dist, "assets", "main.css"), `${dadsTokensCss}\n${mainCss}`);
 for (const topic of orderedTopics) {
   if (!existsSync(join(dist, "okf", "units", `${topic.key}.okfc`))) {
     throw new Error(`The OKFC pack for ${topic.label} was not generated`);
@@ -601,31 +605,9 @@ html("index.html", site.title, `
       <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
     </div>
     <div class="chat-bar-actions">
-      <button type="button" id="chat-settings-toggle" class="chat-bar-btn" aria-expanded="false" aria-controls="chat-settings">設定</button>
       <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
     </div>
   </header>
-  <div id="chat-settings" class="chat-settings" hidden>
-    <div class="chat-settings-row">
-      <fieldset class="chat-mode-switch">
-        <legend>回答方式</legend>
-        <label class="chat-mode-option">
-          <input type="radio" name="chat-ai-mode" value="summary" checked>
-          <span>要約（ストリーミング）</span>
-        </label>
-        <label class="chat-mode-option">
-          <input type="radio" name="chat-ai-mode" value="strict">
-          <span>厳格（引用のみ）</span>
-        </label>
-      </fieldset>
-      <label class="chat-online-option">
-        <input type="checkbox" id="chat-online-toggle" checked>
-        <span>オンライン検索を併用</span>
-      </label>
-    </div>
-    <p id="chat-ai-status" class="chat-settings-note" role="status"></p>
-    <p class="chat-settings-note">総務省 Govbot や各府省庁等の公開FAQ（${entryCount}件・${topics.size}分野${contacts.length ? `・窓口${countFormat.format(contacts.length)}件` : ""}）から案内します。「オンライン検索を併用」が有効で接続中の場合は検索語を <code>/api/search</code> へ送ります。端末内AIの処理は端末内で完結します。手続きの前に必ず公式ページをご確認ください。</p>
-  </div>
   <div id="chat-ai-banner" class="chat-ai-banner" hidden>
     <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
     <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
@@ -690,7 +672,7 @@ ${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-headi
 ${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
-  '<meta name="theme-color" content="#174755">',
+  '<meta name="theme-color" content="#0017c1">',
   `<link rel="modulepreload" href="${localAiScriptUrl}">`,
   `<script type="module" src="${chatScriptUrl}"></script>`,
   voiceScript,
@@ -705,7 +687,7 @@ const icons = [192, 512].map((size) => {
 copyFileSync(join(cwd, "static", "favicon.ico"), join(dist, "favicon.ico"));
 write(join(dist, "manifest.webmanifest"), JSON.stringify({
   id: "/", start_url: "/", scope: "/", display: "standalone", lang: "ja",
-  name: site.title, short_name: "行政FAQ", background_color: "#ffffff", theme_color: "#174755", icons,
+  name: site.title, short_name: "行政FAQ", background_color: "#ffffff", theme_color: "#0017c1", icons,
 }));
 
 const offlineDetail = "offline-detail.html";

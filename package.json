@@ -22,6 +22,7 @@
     "verify:aws": "node aws/verify-parity.mjs"
   },
   "dependencies": {
+    "@digital-go-jp/design-tokens": "2.1.0",
     "@sorane/core": "0.7.0",
     "@sorane/okf": "0.7.0",
     "@sorane/search": "0.7.0",
