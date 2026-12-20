@@ -84,14 +84,17 @@ try {
   if (multiSource) {
     await page.goto(origin);
     await submitChat(page, "教科書 海外赴任");
-    const textbook = lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "文部科学省" }).filter({ hasText: "海外赴任" });
+    const textbook = lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "海外赴任" }).filter({ hasText: "教科書" });
     await expect(textbook.first()).toBeVisible();
     await textbook.first().locator("a[href$='#answer']").first().click();
     await expect(page.locator(".faq-answer").getByRole("link", { name: /文部科学省.+教科書/ })).toHaveAttribute(
       "href", "https://www.mext.go.jp/a_menu/shotou/kyoukasho/010301.htm#10");
     await page.goto(origin);
     await submitChat(page, "公金受取口座 金融機関");
-    await expect(lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "デジタル庁" }).first()).toBeVisible();
+    const digitalAccount = lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "公金受取口座" }).first();
+    await expect(digitalAccount).toBeVisible();
+    await digitalAccount.locator("a[href$='#answer']").first().click();
+    await expect(page.locator(".faq-answer").getByText("デジタル庁", { exact: false })).toBeVisible();
   }
 
   await page.getByRole("link", { name: "FAQデータ", exact: true }).click();
