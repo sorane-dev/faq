@@ -5,6 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { executeChatRetrieval } from "../static/chat-retrieval.mjs";
+import { needsLocalOffice } from "../contact-routing/rank.mjs";
+import {
+  buildClarificationOptions,
+  detectSensitiveInput,
+  evaluateRecordFreshness,
+  isNonJapaneseQuery,
+} from "../static/local-ai.mjs";
 import { buildRelatedIndex } from "../static/related-search.mjs";
 import { normalize, prepareFaqs, prepareIndex } from "../static/search.mjs";
 import {
@@ -236,3 +243,70 @@ test("chat-eval/benchmark.mjs runs end-to-end in hybrid-lexical mode with markdo
   assert.match(stdout, /# Chat Pipeline Evaluation/);
   assert.match(fs.readFileSync(mdPath, "utf8"), /## Chat-Specific Cases/);
 });
+
+test("chat-eval/cases.jsonl maintains valid schema, unique IDs, and full category coverage", () => {
+  const validGroups = new Set([
+    "alias",
+    "linked-contact",
+    "direct-contact",
+    "local-guard",
+    "cross-lingual",
+    "negative",
+  ]);
+  const rawLines = fs.readFileSync(new URL("./cases.jsonl", import.meta.url), "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line.trim());
+  assert.ok(rawLines.length >= 20, `Expected at least 20 chat-eval cases, got ${rawLines.length}`);
+
+  const ids = new Set();
+  const groups = new Set();
+  for (const line of rawLines) {
+    const entry = JSON.parse(line);
+    assert.equal(typeof entry.id, "string");
+    assert.ok(entry.id.trim().length > 0);
+    assert.equal(ids.has(entry.id), false, `Duplicate chat-eval case id: ${entry.id}`);
+    ids.add(entry.id);
+    assert.ok(validGroups.has(entry.group), `Unexpected group "${entry.group}" for ${entry.id}`);
+    groups.add(entry.group);
+    assert.equal(typeof entry.query, "string");
+    assert.ok(entry.query.trim().length > 0);
+    assert.ok(Array.isArray(entry.expectedFaqs));
+    assert.ok(Array.isArray(entry.expectedContacts));
+    if (entry.group !== "local-guard" && entry.group !== "negative") {
+      assert.ok(
+        entry.expectedFaqs.length > 0 || entry.expectedContacts.length > 0,
+        `Non-negative case ${entry.id} must declare expectedFaqs or expectedContacts`,
+      );
+    }
+  }
+  for (const group of validGroups) {
+    assert.ok(groups.has(group), `Missing chat-eval group: ${group}`);
+  }
+});
+
+test("deterministic quality regression gates pass for guards, freshness, clarification, and cross-lingual routing", () => {
+  assert.equal(needsLocalOffice("区役所の住民票担当の電話番号を教えて"), true);
+  assert.equal(needsLocalOffice("市役所の粗大ごみ予約の電話番号"), true);
+  assert.equal(needsLocalOffice("ねんきんダイヤル"), false);
+
+  assert.equal(detectSensitiveInput("マイナンバー 1234-5678-9012").detected, true);
+  assert.equal(detectSensitiveInput("児童手当は年間120000円ですか").detected, false);
+  assert.equal(detectSensitiveInput("teamnite@nite.go.jp").detected, false);
+
+  assert.equal(evaluateRecordFreshness({ verifiedAt: "2026-12-01" }, { now: new Date("2026-12-19T00:00:00Z") }).status, "current");
+  assert.equal(evaluateRecordFreshness({ verifiedAt: "2026-01-01", expiresAt: "2026-06-30" }, { now: new Date("2026-12-19T00:00:00Z") }).status, "expired");
+  assert.equal(evaluateRecordFreshness({ snapshotAt: "2026-11-15" }, { now: new Date("2026-12-19T00:00:00Z") }).status, "snapshot");
+
+  const clarify = buildClarificationOptions("申請", [
+    { kind: "faq", topic: "子育て", question: "児童手当の申請" },
+    { kind: "faq", topic: "医療保険", question: "高額療養費の申請" },
+  ]);
+  assert.equal(clarify.needed, true);
+  assert.equal(clarify.topics.length, 2);
+
+  assert.equal(isNonJapaneseQuery("child allowance after moving"), true);
+  assert.equal(isNonJapaneseQuery("怎么办理居住证"), true);
+  assert.equal(isNonJapaneseQuery("児童手当の手続き"), false);
+  assert.equal(isNonJapaneseQuery("A-b-26"), false);
+});
+

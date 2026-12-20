@@ -57,7 +57,7 @@ jobs:
 
       - name: Check collectors and crawl official sources
         run: |
-          node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs packs.test.ts pack-overlay.test.mjs csv-overlay.test.ts embed.test.mjs feedback.test.mjs
+          node --test collector.test.ts worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs packs.test.ts pack-overlay.test.mjs csv-overlay.test.ts embed.test.mjs feedback.test.mjs ops-tools.test.mjs
           node crawl.ts
 
       - name: Build and check the static site
@@ -185,12 +185,13 @@ jobs:
 
       - name: Run AWS unit tests and runtime hygiene
         run: |
-          node --test worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs packs.test.ts pack-overlay.test.mjs csv-overlay.test.ts embed.test.mjs feedback.test.mjs
+          node --test worker.test.mjs bedrock.test.mjs aws/handler.test.mjs cloudflare-auth.test.mjs local-ai.test.mjs chat-eval/benchmark.test.mjs packs.test.ts pack-overlay.test.mjs csv-overlay.test.ts embed.test.mjs feedback.test.mjs ops-tools.test.mjs
           for file in bedrock.mjs \
             aws-credentials.mjs semantic.mjs semantic-cli.mjs benchmark-ai.mjs prepare-semantic.mjs cloudflare-auth.mjs \
             static/local-ai.mjs static/chat-retrieval.mjs static/chat.mjs static/pack-overlay.mjs static/embed-core.mjs \
             channel-adapter/line.mjs examples/line-worker/worker.mjs \
             chat-eval/metrics.mjs chat-eval/benchmark.mjs chat-eval/kpi.mjs check-a11y.mjs check-public-smoke.mjs \
+            diff-collection.mjs check-links.mjs \
             worker.mjs aws/static-assets.mjs aws/handler.mjs aws/package.mjs aws/dev-server.mjs aws/verify-parity.mjs; do
             node --check "$file"
           done
