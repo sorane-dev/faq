@@ -82,6 +82,17 @@ Parameters:
     Default: 30
     MinValue: 1
     Description: Fallback per-instance Lambda memory rate limit on /api/search per 60 seconds.
+  FeedbackRateLimitPerMinute:
+    Type: Number
+    Default: 20
+    MinValue: 10
+    MaxValue: 20000000
+    Description: WAFv2 per-IP 60-second request limit on POST requests ending with /api/feedback.
+  LambdaFeedbackRateLimitPerMinute:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Fallback per-instance Lambda memory rate limit on /api/feedback per 60 seconds.
   BedrockTimeoutMs:
     Type: Number
     Default: 2500
@@ -186,6 +197,8 @@ Resources:
           FAQ_CONTACT_MIN_MARGIN: !Ref ContactMinMargin
           FAQ_LAMBDA_RATE_LIMIT: !Ref LambdaRateLimitPerMinute
           FAQ_LAMBDA_RATE_WINDOW_SEC: '60'
+          FAQ_LAMBDA_FEEDBACK_RATE_LIMIT: !Ref LambdaFeedbackRateLimitPerMinute
+          FAQ_LAMBDA_FEEDBACK_RATE_WINDOW_SEC: '60'
       Policies:
         - Statement:
             - Sid: BedrockInvokeModelRegional
@@ -281,6 +294,41 @@ Resources:
             SampledRequestsEnabled: true
             CloudWatchMetricsEnabled: true
             MetricName: !Sub '${AWS::StackName}-search-rate-limit'
+        - Name: RateLimitFeedbackApi
+          Priority: 15
+          Action:
+            Block:
+              CustomResponse:
+                ResponseCode: 429
+                CustomResponseBodyKey: RateLimitExceededJson
+          Statement:
+            RateBasedStatement:
+              Limit: !Ref FeedbackRateLimitPerMinute
+              EvaluationWindowSec: 60
+              AggregateKeyType: IP
+              ScopeDownStatement:
+                AndStatement:
+                  Statements:
+                    - ByteMatchStatement:
+                        SearchString: POST
+                        FieldToMatch:
+                          Method: {}
+                        TextTransformations:
+                          - Priority: 0
+                            Type: NONE
+                        PositionalConstraint: EXACTLY
+                    - ByteMatchStatement:
+                        SearchString: /api/feedback
+                        FieldToMatch:
+                          UriPath: {}
+                        TextTransformations:
+                          - Priority: 0
+                            Type: LOWERCASE
+                        PositionalConstraint: ENDS_WITH
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: !Sub '${AWS::StackName}-feedback-rate-limit'
         - Name: AWSManagedRulesAmazonIpReputationList
           Priority: 20
           OverrideAction:

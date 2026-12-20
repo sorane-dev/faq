@@ -243,6 +243,9 @@ function createLambdaResponseHandler({
   const rateLimit = parseOptionalNumber(env.FAQ_LAMBDA_RATE_LIMIT, "FAQ_LAMBDA_RATE_LIMIT") ?? 30;
   const rateWindow = parseOptionalNumber(env.FAQ_LAMBDA_RATE_WINDOW_SEC, "FAQ_LAMBDA_RATE_WINDOW_SEC") ?? 60;
   const SEARCH_LIMIT = createMemoryRateLimiter({ limit: rateLimit, windowSeconds: rateWindow });
+  const feedbackRateLimit = parseOptionalNumber(env.FAQ_LAMBDA_FEEDBACK_RATE_LIMIT, "FAQ_LAMBDA_FEEDBACK_RATE_LIMIT") ?? 20;
+  const feedbackRateWindow = parseOptionalNumber(env.FAQ_LAMBDA_FEEDBACK_RATE_WINDOW_SEC, "FAQ_LAMBDA_FEEDBACK_RATE_WINDOW_SEC") ?? 60;
+  const FEEDBACK_LIMIT = createMemoryRateLimiter({ limit: feedbackRateLimit, windowSeconds: feedbackRateWindow });
   const workerLogger = logger ?? (env.FAQ_LOG_LEVEL?.trim().toLowerCase() === "silent" ? () => {} : undefined);
 
   const worker = createWorker({
@@ -259,6 +262,7 @@ function createLambdaResponseHandler({
       ASSETS,
       AI,
       SEARCH_LIMIT,
+      FEEDBACK_LIMIT,
       __clientIp: sourceIp,
     });
     return { response, isV2, method: request.method };

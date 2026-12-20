@@ -218,3 +218,71 @@ test("chat-eval/kpi.mjs aggregates search/feedback KPIs, attention queue, and fl
   assert.equal(dirty.piiAudit.clean, false);
   assert.equal(dirty.piiAudit.violations[0].field, "query");
 });
+
+test("AWS Lambda enforces independent FEEDBACK_LIMIT quota without blocking /api/search", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "faq-fb-limit-"));
+  try {
+    fs.writeFileSync(path.join(tmpDir, "offline.json"), JSON.stringify({ index: "/idx.json", related: "/rel.json" }));
+    fs.writeFileSync(path.join(tmpDir, "idx.json"), JSON.stringify([
+      { id: "A-b-26", kind: "faq", topic: "子育て", question: "児童手当", answer: "申請手続き", url: "/a-b-26.html" },
+    ]));
+    fs.writeFileSync(path.join(tmpDir, "rel.json"), JSON.stringify({}));
+    const handler = createLambdaHandler({
+      assetsDir: tmpDir,
+      env: {
+        FAQ_DISABLE_AI: "true",
+        FAQ_LAMBDA_RATE_LIMIT: "10",
+        FAQ_LAMBDA_FEEDBACK_RATE_LIMIT: "1",
+      },
+      logger: () => {},
+    });
+    const baseEvent = (reqPath, body) => ({
+      httpMethod: "POST",
+      path: reqPath,
+      headers: {
+        host: "faq.sorane.dev",
+        "x-forwarded-proto": "https",
+        "content-type": "application/json",
+        origin: "https://faq.sorane.dev",
+      },
+      requestContext: { domainName: "faq.sorane.dev", identity: { sourceIp: "203.0.113.50" } },
+      body: JSON.stringify(body),
+    });
+
+    const fb1 = await handler(baseEvent("/api/feedback", { outcome: "helpful", mode: "strict", retrieval: "online" }));
+    assert.equal(fb1.statusCode, 202);
+    const fb2 = await handler(baseEvent("/api/feedback", { outcome: "helpful", mode: "strict", retrieval: "online" }));
+    assert.equal(fb2.statusCode, 429);
+
+    const search = await handler(baseEvent("/api/search", { query: "A-b-26" }));
+    assert.equal(search.statusCode, 200);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("parseNdjsonLines supports Cloudflare wrangler tail JSON and AWS CloudWatch filter-log-events formats", () => {
+  const wranglerTail = [
+    JSON.stringify({
+      logs: [
+        { message: [JSON.stringify({ event: "api.search", status: 200, retrieval: "exact", zeroResults: false, latencyMs: 12 })] },
+        { message: [JSON.stringify({ event: "api.feedback", status: 202, outcome: "helpful", faqId: "A-b-26", mode: "strict", retrieval: "online" })] },
+      ],
+    }),
+  ].join("\n");
+  const fromTail = aggregateKpiLogs(parseNdjsonLines(wranglerTail));
+  assert.equal(fromTail.search.total, 1);
+  assert.equal(fromTail.feedback.helpful, 1);
+
+  const cloudWatchDoc = JSON.stringify({
+    events: [
+      { message: JSON.stringify({ event: "api.search", status: 200, retrieval: "semantic", zeroResults: true, latencyMs: 35 }) },
+      { message: JSON.stringify({ event: "api.feedback", status: 202, outcome: "outdated", faqId: "C-e-2", mode: "strict", retrieval: "online" }) },
+    ],
+  });
+  const fromCw = aggregateKpiLogs(parseNdjsonLines(cloudWatchDoc));
+  assert.equal(fromCw.search.zeroResultsCount, 1);
+  assert.equal(fromCw.feedback.outdated, 1);
+  assert.equal(fromCw.feedback.attentionQueue[0].faqId, "C-e-2");
+});
+

@@ -41,4 +41,13 @@ npm run eval:kpi -- logs.ndjson
 
 # Markdown レポート出力（stdin 可）
 cat logs.ndjson | npm run eval:kpi -- --markdown
+
+# Cloudflare Workers ライブログから直接集計
+npx wrangler tail sorane-faq --format json | npm run eval:kpi -- --markdown
+
+# AWS CloudWatch Logs から集計
+aws logs filter-log-events --log-group-name /aws/lambda/<stack-name> --start-time <epochMs> \
+  | npm run eval:kpi -- --markdown
 ```
+
+`chat-eval/kpi.mjs` は素の NDJSON、`wrangler tail --format json`、CloudWatch `filter-log-events` の3形式を自動判別して集計します。また、レート制限は `SEARCH_LIMIT`（検索）と `FEEDBACK_LIMIT`（フィードバック）で独立に管理します。
