@@ -12,6 +12,7 @@ export const MIME_TYPES = Object.freeze({
   ".json": "application/json; charset=utf-8",
   ".map": "application/json; charset=utf-8",
   ".jsonld": "application/ld+json; charset=utf-8",
+  ".ttl": "text/turtle; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",

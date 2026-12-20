@@ -328,6 +328,19 @@ write(join(content, "data.md"), doc({
   publisher: { name: "空音", url: "https://sorane.dev" },
   profile: "sorane-okf/0.3",
   distributions,
+  schema: [
+    { name: "ID", type: "string", required: true, description: "FAQの識別子" },
+    { name: "第一階層", type: "string", required: true, description: "分野（カテゴリ）" },
+    { name: "問い", type: "string", required: true, description: "質問文" },
+    { name: "回答", type: "string", required: true, description: "回答本文" },
+    { name: "回答ページ", type: "string", required: true, description: "公開回答ページのURL" },
+    { name: "原典ID", type: "string", required: true, description: "原典での質問ID" },
+    { name: "出典URL", type: "string", required: true, description: "出典の公式URL" },
+    { name: "出典機関", type: "string", required: true, description: "出典機関名" },
+    { name: "出典の役割", type: "string", required: true, description: "原典または配布元の区分" },
+    { name: "制度の案内機関", type: "string", required: false, description: "制度の所管・案内機関名" },
+    { name: "公式案内URL", type: "string", required: false, description: "制度の公式案内ページURL" },
+  ],
 }, `${sourceSummary}
 各データの利用条件は、出典に記載しています。掲載内容は閲覧用に整形しています。
 
@@ -799,7 +812,7 @@ html("data.html", "FAQデータ", `
   <p>出典の内容を閲覧用に整形しました。総務省 Govbot は${dateLabel}版を収録しています。</p>
   <p>Govbotの配布元は総務省です。制度の案内機関を確認できたFAQには、公式案内へのリンクも掲載しています。原本の分野に誤りを確認した場合は、公式案内と照合して分類を補正しています。</p>
   <ul class="items" id="faq-sources">${originalLinks}</ul>
-  <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
+  <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT JSON-LD）</a> · <a href="/catalog-dcat.ttl">DCAT（Turtle）</a> · <a href="/datapackage.json">Frictionless Data Package</a> · <a href="/csvw/data-metadata.json">CSVW メタデータ</a> · <a href="/policy.odrl.jsonld">利用ポリシー（ODRL 2.2）</a> · <a href="/.well-known/tdmrep.json">TDMRep</a></p>
   ${candidateCatalogue}
   <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
 </article>`, [`<script type="module" src="${pwaScriptUrl}"></script>`]);

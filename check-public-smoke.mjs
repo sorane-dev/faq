@@ -77,4 +77,39 @@ const crossOriginFeedback = await fetch(`${origin}/api/feedback`, {
 });
 assert.equal(crossOriginFeedback.status, 403, `Expected HTTP 403 for cross-origin POST /api/feedback, got ${crossOriginFeedback.status}`);
 
+const homeRes = await fetch(`${origin}/`, { signal: AbortSignal.timeout(15_000) });
+assert.equal(homeRes.status, 200, `Expected HTTP 200 for /, got ${homeRes.status}`);
+const contentSignal = homeRes.headers.get("content-signal") ?? "";
+assert.match(contentSignal, /ai-train=yes/i, `Expected Content-Signal ai-train=yes on /, got "${contentSignal}"`);
+assert.match(contentSignal, /search=yes/i, `Expected Content-Signal search=yes on /, got "${contentSignal}"`);
+assert.match(contentSignal, /ai-input=yes/i, `Expected Content-Signal ai-input=yes on /, got "${contentSignal}"`);
+assert.equal(homeRes.headers.get("tdm-reservation"), "0", "Expected TDM-Reservation: 0 on /");
+
+const dcatTtlRes = await fetch(`${origin}/catalog-dcat.ttl`, { signal: AbortSignal.timeout(15_000) });
+assert.equal(dcatTtlRes.status, 200, `Expected HTTP 200 for /catalog-dcat.ttl, got ${dcatTtlRes.status}`);
+assert.match(await dcatTtlRes.text(), /dcat:Catalog/, "Expected dcat:Catalog in /catalog-dcat.ttl");
+
+const dpRes = await fetch(`${origin}/datapackage.json`, { signal: AbortSignal.timeout(15_000) });
+assert.equal(dpRes.status, 200, `Expected HTTP 200 for /datapackage.json, got ${dpRes.status}`);
+const dp = await dpRes.json();
+assert.ok(Array.isArray(dp.resources) && dp.resources.length > 0, "Expected non-empty resources in /datapackage.json");
+
+const csvwRes = await fetch(`${origin}/csvw/data-metadata.json`, { signal: AbortSignal.timeout(15_000) });
+assert.equal(csvwRes.status, 200, `Expected HTTP 200 for /csvw/data-metadata.json, got ${csvwRes.status}`);
+const csvw = await csvwRes.json();
+assert.equal(csvw.tableSchema?.columns?.length, 11, "Expected 11 columns in /csvw/data-metadata.json");
+
+const odrlRes = await fetch(`${origin}/policy.odrl.jsonld`, { signal: AbortSignal.timeout(15_000) });
+assert.equal(odrlRes.status, 200, `Expected HTTP 200 for /policy.odrl.jsonld, got ${odrlRes.status}`);
+const odrl = await odrlRes.json();
+assert.ok(Array.isArray(odrl["@graph"]) && odrl["@graph"].length > 0, "Expected non-empty @graph in /policy.odrl.jsonld");
+
+const tdmRepRes = await fetch(`${origin}/.well-known/tdmrep.json`, { signal: AbortSignal.timeout(15_000) });
+assert.equal(tdmRepRes.status, 200, `Expected HTTP 200 for /.well-known/tdmrep.json, got ${tdmRepRes.status}`);
+const tdmRep = await tdmRepRes.json();
+assert.ok(
+  Array.isArray(tdmRep) && tdmRep.some((entry) => entry.location === "/*" && entry["tdm-reservation"] === 0),
+  "Expected wildcard tdm-reservation=0 entry in /.well-known/tdmrep.json",
+);
+
 console.log(`FAQ public smoke checks passed for ${origin}`);
