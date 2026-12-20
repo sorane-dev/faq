@@ -194,7 +194,7 @@ function withReadingControls(page: string): string {
 </header>`)
     .replace("</footer>", `<nav class="footer-nav" aria-label="サイト情報">
   <a href="/data.html">FAQデータ</a>
-  ${contacts.length ? '<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}
+  ${govbotContacts.length ? '<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}
   <a href="/terms.html">利用規約</a>
   <a href="/accessibility.html">アクセシビリティ方針</a>
   <a href="/privacy.html">プライバシー・AI利用方針</a>
@@ -312,7 +312,7 @@ for (const entry of entries) {
     answerMarkdown(entry.answer),
     "### 次の案内",
     `- [${next[0]}](<${next[1]}>)`,
-    ...(contacts.length ? [contact
+    ...(govbotContacts.length ? [contact
       ? `- [窓口情報を見る — ${markdownText(contact.name)}](${contactUrl(contact.id)})`
       : `- [窓口一覧](${contactsHome})`] : []),
     `- [${markdownText(entry.topic)}の質問一覧](${topicUrl(topic)})`,
@@ -358,7 +358,7 @@ write(join(content, "data.md"), doc({
 - [データカタログ（DCAT）](/catalog-dcat.jsonld)
 - [${generatorLinkLabel}](${generatorRepository})`));
 
-if (contacts.length) {
+if (govbotContacts.length) {
   write(join(content, "contact-data.md"), doc({
     type: "dataset", title: "窓口データ", identifier: "sorane-government-contacts",
     description: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(govbotContacts.length)}件の窓口データです。`,
@@ -451,7 +451,9 @@ const faqIndex = entries.map((entry) => {
 const contactIndex = contacts.map((contact) => ({
   id: contact.id,
   kind: "contact",
-  url: contactUrl(contact.id),
+  url: contact.sourceKind === "municipal-chatbot"
+    ? (contact.channels[0]?.url ?? contact.sourceUrl ?? snapshot.source)
+    : contactUrl(contact.id),
   question: contact.name,
   answer: answerText(contact.service),
   keywords: answerText([
@@ -540,14 +542,14 @@ const webmcpPages = [
     passages: [{ id: entry.id, heading_id: null, heading: [entry.question], text: entry.answer,
       sources: entry.sourceUrl ? [{ title: entry.sourcePublisher ?? entry.sourceUrl, resource: entry.sourceUrl }] : [] }],
   })),
-  ...contactIndex.map((contact) => ({
+  ...contactIndex.filter((contact) => contact.url.startsWith("/")).map((contact) => ({
     url: contact.url.replace(/^\//, ""), title: contact.question, doc_type: "reference", lang: "ja",
     tags: [], body: contact.answer, body_format: "text", sections: [],
     sources: [{ title: contact.sourcePublisher, resource: contact.sourceUrl }], verified: [],
     passages: [{ id: contact.id, heading_id: null, heading: [contact.question], text: contact.answer,
       sources: [{ title: contact.sourcePublisher, resource: contact.sourceUrl }] }],
   })),
-  ...(contacts.length ? [{
+  ...(govbotContacts.length ? [{
     url: "contact-data.html", title: "窓口データ", doc_type: "dataset", lang: "ja", tags: [],
     body: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(govbotContacts.length)}件の窓口データです。`,
     body_format: "text", sections: [],
@@ -583,7 +585,7 @@ const voiceScriptUrl = hashedModule("voice", readFileSync(join(cwd, "static", "v
 const voiceScript = `<script type="module" src="${voiceScriptUrl}"></script>`;
 
 const generatedReadingPages = entries.map((entry) => entryUrl(entry));
-if (contacts.length) generatedReadingPages.push("/contact-data.html");
+if (govbotContacts.length) generatedReadingPages.push("/contact-data.html");
 for (const url of generatedReadingPages) {
   const path = join(dist, url);
   write(path, withReadingControls(readFileSync(path, "utf8")));
@@ -603,7 +605,7 @@ const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", 
 const chatMenuPayload = {
   checkedAt: collection?.checkedAt ?? snapshot.date,
   totalFaqs: entries.length,
-  totalContacts: contacts.length,
+  totalContacts: govbotContacts.length,
   majorTopics: orderedTopics.slice(0, 8).map((topic) => ({
     key: topic.key,
     label: topic.label,
@@ -633,6 +635,7 @@ const chatMenuUrl = `/data/chat-menu-${chatMenuHash}.json`;
 write(join(dist, chatMenuUrl), chatMenuJson);
 const localAiScriptUrl = hashedModule("local-ai", readFileSync(join(cwd, "static", "local-ai.mjs"), "utf8"));
 const packOverlayScriptUrl = hashedModule("pack-overlay", readFileSync(join(cwd, "static", "pack-overlay.mjs"), "utf8"));
+const speechScriptUrl = hashedModule("speech", readFileSync(join(cwd, "static", "speech.mjs"), "utf8"));
 const chatRetrievalScriptUrl = hashedModule("chat-retrieval", readFileSync(join(cwd, "static", "chat-retrieval.mjs"), "utf8")
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl)));
@@ -642,6 +645,7 @@ const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "cha
   .replace('"./search.mjs"', JSON.stringify(searchScriptUrl))
   .replace('"./local-ai.mjs"', JSON.stringify(localAiScriptUrl))
   .replace('"./pack-overlay.mjs"', JSON.stringify(packOverlayScriptUrl))
+  .replace('"./speech.mjs"', JSON.stringify(speechScriptUrl))
   .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 
@@ -654,6 +658,7 @@ html("index.html", site.title, `
       <h1 id="chat-heading">行政相談チャット</h1>
     </div>
     <div class="chat-bar-actions">
+      <button type="button" id="chat-tts-toggle" class="chat-bar-btn chat-tts-toggle" aria-pressed="false" hidden>自動読み上げ</button>
       <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
     </div>
   </header>
@@ -691,7 +696,7 @@ html("index.html", site.title, `
     <p id="voice-status" class="voice-status" role="status"></p>
     <p id="chat-note" class="chat-note">名前、住所、収入、マイナンバーなどの個人情報は入力しないでください。回答は一般的な事項の案内であり、最新・個別の内容は公式ページや窓口でご確認ください。ご利用前に<a href="/terms.html">利用規約</a>をご確認ください。</p>
   </form>
-  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="/data.html#breakdown">分野別のFAQ</a>${contacts.length ? 'や<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
+  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="/data.html#breakdown">分野別のFAQ</a>${govbotContacts.length ? 'や<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
 </section>`, [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
@@ -726,6 +731,7 @@ write(join(dist, "embed.html"), `<!DOCTYPE html>
       <h1 id="chat-heading">くらしの行政FAQ</h1>
     </div>
     <div class="chat-bar-actions">
+      <button type="button" id="chat-tts-toggle" class="chat-bar-btn chat-tts-toggle" aria-pressed="false" hidden>自動読み上げ</button>
       <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
     </div>
   </header>
@@ -813,7 +819,7 @@ html("data.html", "FAQデータ", `
   <h2>ダウンロード</h2>
   <ul class="items">${distributions.map((dist) => `<li><a href="${safeHrefAttr(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
   <p>CSV・JSONには分野、問い、回答、回答ページURLと原典のURLを収録しています。OKFC（SQLite）は分野別です。</p>
-  ${contacts.length ? '<p>窓口の名称、連絡手段、受付時間などは<a href="/contact-data.html">窓口一覧・データ</a>で閲覧・配布しています。</p>' : ""}
+  ${govbotContacts.length ? '<p>窓口の名称、連絡手段、受付時間などは<a href="/contact-data.html">窓口一覧・データ</a>で閲覧・配布しています。</p>' : ""}
   <h2 id="breakdown">分野別の内訳</h2>
   <table class="breakdown-table">
     <caption>分野ごとの収録件数と、全FAQに占める割合</caption>
@@ -857,7 +863,7 @@ html("accessibility.html", "アクセシビリティ方針・試験結果", `
   <h2>現時点の対象外・制約</h2>
   <ul>
     <li>各府省庁・自治体などの外部リンク先ページおよび PDF 原典資料は本方針の自動試験対象外です。</li>
-    <li>音声入力は端末内音声認識に対応したブラウザーでのみ利用できます。キーボード入力・選択肢ボタンから同等の操作が可能です。</li>
+    <li>音声入力は端末内音声認識に対応したブラウザーでのみ利用でき、発話の終了後に自動で送信されます（個人情報ガードが有効です）。回答の読み上げはブラウザーの音声合成（<code>speechSynthesis</code>）に対応した環境で利用でき、各回答の「読み上げ／停止」ボタンおよび「自動読み上げ」切替から制御できます。キーボード入力・画面表示から同等の操作が可能です。</li>
   </ul>
 </article>`);
 
@@ -1002,13 +1008,12 @@ html("terms.html", "利用規約", `
   </ul>
 </article>`);
 
-if (contacts.length) {
+if (govbotContacts.length) {
   renderContacts({
-    contacts,
+    contacts: govbotContacts,
     source: { url: snapshot.source, workbook: snapshot.workbook, license: sourceTerms, date: snapshot.date },
     checkedAt: collection?.checkedAt,
     officialDirectories,
-    municipalChatbots,
     baseUrl: site.base_url,
     html,
     write: (path, body) => write(join(dist, path), body),
@@ -1041,7 +1046,7 @@ const pack = {
   }),
   assets: [
     searchScriptUrl, webmcpScriptUrl, relatedScriptUrl, offlineDataUrl, pwaScriptUrl, offlineDetailUrl,
-    chatMenuUrl, localAiScriptUrl, packOverlayScriptUrl, chatRetrievalScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
+    chatMenuUrl, localAiScriptUrl, packOverlayScriptUrl, speechScriptUrl, chatRetrievalScriptUrl, chatScriptUrl, voiceScriptUrl, readingScriptUrl,
     `/assets/main.css?v=${themeVersion}`, "/manifest.webmanifest", "/favicon.ico", ...icons.map(({ src }) => src),
   ],
 };
@@ -1064,12 +1069,10 @@ write(join(dist, "_redirects"), [
   "/sources/index.html /data.html#sources 301",
   "/sources/faq.html /data.html#sources 301",
   ...(sswPledgeTarget && sswPledgeAlias ? [`/${sswPledgeAlias}.html /${sswPledgeTarget}.html 301`] : []),
-  ...(contacts.length ? [
+  ...(govbotContacts.length ? [
     `/contacts ${contactsHome} 301`,
     `/contacts/ ${contactsHome} 301`,
     `/contacts/index.html ${contactsHome} 301`,
-    `/municipal-chatbots /contact-data.html#municipal-chatbots 301`,
-    `/municipal-chatbots/ /contact-data.html#municipal-chatbots 301`,
     `/topics/${topicKey(contactTopic)}.html ${contactsHome} 301`,
     ...govbotContacts.map(({ id }) => `/${id.toLowerCase()}.html ${contactUrl(id)} 301`),
     `/topics/${topicKey(contactTopic)}-page-* ${contactsHome} 301`,

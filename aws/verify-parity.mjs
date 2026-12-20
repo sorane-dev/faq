@@ -149,8 +149,7 @@ function verifyPackagedBundleStandalone(bundleDir) {
     assert.equal(redirect.headers.location, "/contact-data.html#contacts");
 
     const muniRedirect = await handler(v1Event("GET", "/municipal-chatbots"));
-    assert.equal(muniRedirect.statusCode, 301);
-    assert.equal(muniRedirect.headers.location, "/contact-data.html#municipal-chatbots");
+    assert.equal(muniRedirect.statusCode, 404);
 
     const methodNotAllowed = await handler(v1Event("DELETE", "/"));
     assert.equal(methodNotAllowed.statusCode, 405);

@@ -84,14 +84,17 @@ try {
   if (multiSource) {
     await page.goto(origin);
     await submitChat(page, "教科書 海外赴任");
-    const textbook = lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "文部科学省" }).filter({ hasText: "海外赴任" });
+    const textbook = lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "海外赴任" }).filter({ hasText: "教科書" });
     await expect(textbook.first()).toBeVisible();
     await textbook.first().locator("a[href$='#answer']").first().click();
     await expect(page.locator(".faq-answer").getByRole("link", { name: /文部科学省.+教科書/ })).toHaveAttribute(
       "href", "https://www.mext.go.jp/a_menu/shotou/kyoukasho/010301.htm#10");
     await page.goto(origin);
     await submitChat(page, "公金受取口座 金融機関");
-    await expect(lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "デジタル庁" }).first()).toBeVisible();
+    const digitalAccount = lastBot(page).locator(".chat-card, .chat-candidate-item").filter({ hasText: "公金受取口座" }).first();
+    await expect(digitalAccount).toBeVisible();
+    await digitalAccount.locator("a[href$='#answer']").first().click();
+    await expect(page.locator(".faq-answer").getByText("デジタル庁", { exact: false })).toBeVisible();
   }
 
   await page.getByRole("link", { name: "FAQデータ", exact: true }).click();
@@ -219,10 +222,9 @@ try {
   assert.equal(directory.source.workbook, govbot.workbook);
   const contactIds = new Set(directory.entries.map(({ id }) => id));
   const govbotContactIds = new Set(directory.entries.filter(({ sourceKind }) => sourceKind !== "municipal-chatbot").map(({ id }) => id));
-  const municipalContactIds = new Set(directory.entries.filter(({ sourceKind }) => sourceKind === "municipal-chatbot").map(({ id }) => id));
   assert.equal(contactIds.size, directory.entries.length);
+  assert.equal(govbotContactIds.size, directory.entries.length);
   assert.ok(govbotContactIds.size > 0);
-  assert.ok(municipalContactIds.size >= 100);
   assert.ok(entries.every(({ id }) => !contactIds.has(id)));
   assert.ok(directory.entries.every(({ service, originalText, url }) =>
     service && originalText && new URL(url).pathname.startsWith("/contacts/")));
@@ -280,11 +282,15 @@ try {
   await expect(page).toHaveURL(new URL("/contact-data.html#contacts", origin).href);
   await expect(page.getByRole("heading", { name: "窓口一覧・データ", exact: true })).toBeVisible();
   await expect(page.locator("#contacts > summary")).toHaveText("窓口一覧");
-  await expect(page.locator("#municipal-chatbots")).toBeVisible();
-  const municipalResponse = await page.request.get(new URL("/data/municipal-chatbots-current.json", origin).href);
-  assert.ok(municipalResponse.ok());
-  const municipalData = await municipalResponse.json();
-  assert.ok(Array.isArray(municipalData.entries) && municipalData.entries.length >= 100);
+  await expect(page.locator("#municipal-chatbots")).toHaveCount(0);
+  for (const removedPath of [
+    "/data/municipal-chatbots-current.json",
+    "/municipal-chatbots",
+    "/contacts/muni-cb-0000000000.html",
+  ]) {
+    const removedResponse = await page.request.get(new URL(removedPath, origin).href, { maxRedirects: 0 });
+    assert.equal(removedResponse.status(), 404, `Expected 404 for ${removedPath}`);
+  }
   await page.goto(new URL("/terms.html", origin).href);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("利用規約");
   await expect(page.locator('a[href^="https://www.govbot.go.jp/"]').first()).toBeVisible();
@@ -292,17 +298,24 @@ try {
   assert.equal(await page.locator("input[type=search]").count(), 1);
   await expect(page.locator(".chat-app .summary-count")).toHaveCount(0);
   await expect(page.locator("#chat-note").getByRole("link", { name: "利用規約" })).toHaveAttribute("href", "/terms.html");
-  await expect(page.locator("#chat-log").getByRole("link", { name: "自治体のチャットボットを探す" })).toHaveAttribute("href", "/contact-data.html#municipal-chatbots");
+  await expect(page.locator("#chat-log").locator('a[href*="municipal-chatbots"]')).toHaveCount(0);
   await submitChat(page, "横浜市のチャットボット");
   await expect(lastBot(page).locator(".chat-candidate-item, .chat-card").filter({ hasText: "横浜市" }).first()).toBeVisible();
+  await expect(lastBot(page).locator('a[href^="https://"]').first()).toBeVisible();
   await submitChat(page, "自治体のチャットボット");
-  await expect(lastBot(page).locator('a[href*="municipal-chatbots"], a[href^="/contacts/"]').first()).toBeVisible();
+  await expect(lastBot(page).locator('a[href^="https://"]').first()).toBeVisible();
   await page.goto(origin);
   const indexPath = await page.locator("#chat-form").getAttribute("data-index");
   const indexResponse = await page.request.get(new URL(indexPath, origin).href);
   assert.ok(indexResponse.ok());
   const index = await indexResponse.json();
-  assert.deepEqual(index.filter(({ kind }) => kind === "contact").map(({ id }) => id).sort(), [...contactIds].sort());
+  const muniIndexRecords = index.filter(({ kind, id }) => kind === "contact" && String(id).startsWith("muni-cb-"));
+  assert.ok(muniIndexRecords.length >= 100, `Expected >= 100 municipal chatbot records in search index, got ${muniIndexRecords.length}`);
+  assert.ok(muniIndexRecords.every(({ url }) => /^https?:\/\//.test(url)));
+  assert.deepEqual(
+    index.filter(({ kind, id }) => kind === "contact" && !String(id).startsWith("muni-cb-")).map(({ id }) => id).sort(),
+    [...contactIds].sort(),
+  );
   assert.deepEqual(index.filter(({ kind }) => kind === "faq").map(({ id }) => id).sort(), entries.map(({ id }) => id).sort());
   assert.equal(index.find(({ id }) => id === "D-e-03")?.relatedContactId, "U-15");
   assert.ok(!entries.some(({ id, topic }) => /^MF-[BC]-/i.test(id) && topic === "植物品種の権利と制度（種苗法）"));
@@ -524,6 +537,28 @@ async function checkVoiceInput(origin) {
       abort() { this.aborted = true; this.onend(); }
     }
     globalThis.SpeechRecognition = Recognition;
+    globalThis.testSpeech = { spoken: [], cancels: 0, last: null };
+    globalThis.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+        this.lang = "";
+        this.onend = null;
+        this.onerror = null;
+      }
+    };
+    Object.defineProperty(globalThis, "speechSynthesis", {
+      configurable: true,
+      value: {
+        getVoices: () => [{ name: "Test JA", lang: "ja-JP", localService: true }],
+        speak(u) {
+          globalThis.testSpeech.spoken.push({ text: u.text, lang: u.lang });
+          globalThis.testSpeech.last = u;
+        },
+        cancel() {
+          globalThis.testSpeech.cancels += 1;
+        },
+      },
+    });
   });
 
   for (const path of ["/", "/index.html", "/a-b-26.html"]) {
@@ -541,6 +576,7 @@ async function checkVoiceInput(origin) {
 
   await page.goto(origin);
   const button = page.locator(".chat-voice-btn");
+  const ttsToggle = page.locator("#chat-tts-toggle");
   const submit = page.locator(".chat-submit-btn");
   const status = page.locator("#voice-status");
   const query = page.getByLabel("ご質問を入力してください");
@@ -549,6 +585,8 @@ async function checkVoiceInput(origin) {
     if (request.method() === "POST") requests.push(request.url());
   });
   await expect(button).toBeVisible();
+  await expect(ttsToggle).toBeVisible();
+  await expect(ttsToggle).toHaveAttribute("aria-pressed", "false");
   await expect(button).toHaveAccessibleName("音声で入力");
   await expect(submit).toBeHidden();
   await button.click();
@@ -559,18 +597,49 @@ async function checkVoiceInput(origin) {
   await expect(button).toHaveAccessibleName("音声入力を終了");
   await expect(button).toHaveAttribute("data-voice-state", "recording");
   await page.evaluate(() => {
-    const recognition = globalThis.testRecognition;
-    recognition.onresult({ results: [Object.assign([{ transcript: "児童手当 引っ越し" }], { isFinal: true })] });
-    recognition.onend();
+    globalThis.testRecognition.onresult({ results: [Object.assign([{ transcript: "児童手当 引っ越し" }], { isFinal: true })] });
   });
   await expect(query).toHaveValue("児童手当 引っ越し");
   await expect(submit).toBeVisible();
-  await expect(status).toContainText("内容を確認");
   assert.deepEqual(requests, []);
 
-  await query.press("Enter");
+  await page.evaluate(() => {
+    globalThis.testRecognition.onend();
+  });
   await expect(submit).toBeHidden();
+  await expect(status).toContainText("音声で送信しました。");
   await expect(lastBot(page).locator("a[href='/a-b-26.html#answer']").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => globalThis.testSpeech.spoken.length)).toBeGreaterThan(0);
+  const spokenTexts = await page.evaluate(() => globalThis.testSpeech.spoken.map((item) => item.text).join(" "));
+  assert.ok(!spokenTexts.includes("https://"), `Expected spoken text without raw URLs, got: ${spokenTexts}`);
+
+  const speakBtn = lastBot(page).locator(".chat-speak-btn").first();
+  await expect(speakBtn).toBeVisible();
+  await expect(speakBtn).toHaveAttribute("aria-pressed", "true");
+  await speakBtn.click();
+  await expect(speakBtn).toHaveAttribute("aria-pressed", "false");
+
+  await ttsToggle.click();
+  await expect(ttsToggle).toHaveAttribute("aria-pressed", "true");
+  await speakBtn.click();
+  await expect(speakBtn).toHaveAttribute("aria-pressed", "true");
+  const cancelsBeforeMic = await page.evaluate(() => globalThis.testSpeech.cancels);
+  await button.click();
+  await expect.poll(() => page.evaluate(() => globalThis.testSpeech.cancels)).toBeGreaterThan(cancelsBeforeMic);
+  await expect(speakBtn).toHaveAttribute("aria-pressed", "false");
+
+  await ttsToggle.click();
+  await expect(ttsToggle).toHaveAttribute("aria-pressed", "false");
+
+  const requestsBeforePii = requests.length;
+  await page.evaluate(() => {
+    const recognition = globalThis.testRecognition;
+    recognition.onresult({ results: [Object.assign([{ transcript: "マイナンバー 1234-5678-9012" }], { isFinal: true })] });
+    recognition.onend();
+  });
+  await expect(page.locator("#chat-pii-warning")).toBeVisible();
+  assert.equal(requests.length, requestsBeforePii);
+  await query.fill("");
 
   await button.click();
   await query.fill("手入力");
@@ -939,7 +1008,7 @@ async function checkMultilingualChat(origin, index) {
   assert.deepEqual(hallErrors, []);
   await hallCtx.close();
 
-  // Case 6: Quote card displays verification date and broad multi-topic query renders clarification chips
+  // Case 6: Quote card hides source metadata line (Govbot-aligned) and broad multi-topic query renders clarification chips
   const m2aCtx = await browser.newContext({ locale: "ja-JP" });
   const m2aPage = await m2aCtx.newPage();
   const m2aErrors = [];
@@ -947,10 +1016,12 @@ async function checkMultilingualChat(origin, index) {
   await m2aPage.addInitScript(() => { delete globalThis.LanguageModel; });
   await m2aPage.goto(origin, { waitUntil: "domcontentloaded" });
   await submitChat(m2aPage, "A-b-26");
-  await expect(lastBot(m2aPage).locator(".chat-card-meta")).toContainText("確認");
+  await expect(lastBot(m2aPage).locator("blockquote.chat-quote")).toBeVisible();
+  await expect(lastBot(m2aPage).locator(".chat-card-meta")).toHaveCount(0);
   await submitChat(m2aPage, "申請");
   const clarify = lastBot(m2aPage).locator(".chat-clarify");
   await expect(clarify).toBeVisible();
+  await expect(lastBot(m2aPage).locator(".chat-candidate-meta")).toHaveCount(0);
   const chipCount = await clarify.locator(".chat-clarify-chip").count();
   assert.ok(chipCount >= 2, `Expected >= 2 clarification chips for broad query "申請", got ${chipCount}`);
   await clarify.locator(".chat-clarify-chip").first().click();

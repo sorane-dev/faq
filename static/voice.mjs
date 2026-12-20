@@ -53,9 +53,11 @@ function mountVoice(button) {
     recognition.lang = lang;
     recognition.processLocally = true;
     let complete = false;
+    let truncated = false;
     const original = input.value;
+    let lastSetValue = original;
     recognition.onresult = ({ results }) => {
-      if (active !== recognition || input.value !== original) return;
+      if (active !== recognition || input.value !== lastSetValue) return;
       const transcript = Array.from(results)
         .filter((result) => result.isFinal).map((result) => result[0].transcript).join(" ").trim();
       if (!transcript) return;
@@ -63,11 +65,13 @@ function mountVoice(button) {
       const value = text.slice(0, input.maxLength).replace(/[\uD800-\uDBFF]$/u, "").trimEnd();
       if (value === draft) return;
       input.value = value;
+      lastSetValue = value;
       input.dispatchEvent(new CustomEvent("voiceinput", { bubbles: true }));
       complete = true;
-      status.textContent = text.length > input.maxLength
-        ? "文字数の上限まで入力しました。内容を確認してください。"
-        : "入力しました。内容を確認してから送信できます。";
+      truncated = text.length > input.maxLength;
+      status.textContent = truncated
+        ? "文字数の上限まで入力しました。内容を確認してから送信してください。"
+        : "音声を認識しています…";
     };
     recognition.onerror = ({ error }) => {
       if (active !== recognition) return;
@@ -77,9 +81,30 @@ function mountVoice(button) {
     recognition.onend = () => {
       if (active !== recognition) return;
       reset();
-      if (!complete) status.textContent = errors["no-speech"];
+      if (!complete) {
+        status.textContent = errors["no-speech"];
+        return;
+      }
+      if (truncated) {
+        status.textContent = "文字数の上限まで入力しました。内容を確認してから送信してください。";
+        return;
+      }
+      if (!input.value.trim()) return;
+      form.dataset.inputSource = "voice";
+      try {
+        form.requestSubmit();
+      } finally {
+        delete form.dataset.inputSource;
+      }
+      status.textContent = input.value.trim() ? "" : "音声で送信しました。";
     };
 
+    window.dispatchEvent(new CustomEvent("faq:voice-start"));
+    try {
+      globalThis.speechSynthesis?.cancel();
+    } catch {
+      // Ignore synthesis cancellation failures on restricted runtimes.
+    }
     active = recognition;
     setState("recording", recordingLabel);
     status.textContent = "端末内で音声を認識します。検索したい言葉を話してください。";

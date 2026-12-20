@@ -29,13 +29,13 @@ import {
 } from "./pack-overlay.mjs";
 import { buildRelatedIndex } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
+import { buildReplySpeechText, createSpeechController } from "./speech.mjs";
 
 const offlineDateFormat = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
 const enDateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "Asia/Tokyo" });
 
 const UI_COPY = {
   ja: {
-    kinds: { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" },
     welcome: "お聞きになりたいことはどのようなことですか？\n分野を選ぶか、下の入力欄からそのまま質問できます。",
     placeholder: "ご質問を入力してください。",
     reset: "はじめから",
@@ -48,7 +48,12 @@ const UI_COPY = {
     menuError: "分野一覧を読み込めませんでした。下の入力欄から検索できます。",
     openTopics: "分野一覧ページを開く",
     openContacts: "国等の相談窓口はこちら",
-    openMunicipalChatbots: "自治体のチャットボットを探す",
+    ttsAutoLabel: "自動読み上げ",
+    ttsAutoAria: "回答の自動読み上げ",
+    ttsSpeak: "読み上げ",
+    ttsStop: "停止",
+    ttsSpeakAria: "回答を音声で読み上げる",
+    ttsStopAria: "読み上げを停止",
     loadingFaq: "FAQ本文を読み込んでいます…",
     loadFaqError: "FAQ本文を読み込めませんでした。ページリンクからご確認ください。",
     detailLinkFallback: "詳細ページでご確認ください。",
@@ -108,7 +113,6 @@ const UI_COPY = {
     },
     piiBlocked: (labels) => `個人情報と思われる情報（${labels.join("・")}）が含まれているため送信を止めました。該当箇所を削除してからお試しください。`,
     groundingFallback: "要約内の数値や連絡先を公式FAQと照合できなかったため、公式FAQの原文を表示しています。",
-    verifiedDate: (dateStr) => `${dateStr}確認`,
     freshnessExpired: (dateStr) => `掲載期限目安（${dateStr}）を過ぎています。最新の制度内容は公式ページや窓口でご確認ください。`,
     freshnessSnapshot: (dateStr) => `${dateStr}取得の保存版です。最新の内容は公式ページでご確認ください。`,
     freshnessStale: (dateStr) => `最終確認日（${dateStr}）から時間が経っています。最新の内容は公式ページでご確認ください。`,
@@ -134,7 +138,6 @@ const UI_COPY = {
     overlayPickerNoMatch: "該当する自治体パックが見つかりません。",
   },
   en: {
-    kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
     welcome: "What would you like to ask about?\nChoose a topic or type your question directly below.",
     placeholder: "Enter your question.",
     reset: "Start over",
@@ -147,7 +150,12 @@ const UI_COPY = {
     menuError: "Could not load topics. You can search using the input box below.",
     openTopics: "Browse topics",
     openContacts: "Government consultation offices",
-    openMunicipalChatbots: "Find local government chatbots",
+    ttsAutoLabel: "Auto-read",
+    ttsAutoAria: "Auto-read answers aloud",
+    ttsSpeak: "Read aloud",
+    ttsStop: "Stop",
+    ttsSpeakAria: "Read aloud",
+    ttsStopAria: "Stop reading aloud",
     loadingFaq: "Loading FAQ details…",
     loadFaqError: "Could not load FAQ details. Please open the linked page.",
     detailLinkFallback: "Please check the official detail page.",
@@ -207,7 +215,6 @@ const UI_COPY = {
     },
     piiBlocked: (labels) => `Submission blocked because possible personal information (${labels.join(", ")}) was detected. Please remove it and try again.`,
     groundingFallback: "Some numbers or contact details in the summary could not be verified against the official FAQ, so the verbatim original is shown instead.",
-    verifiedDate: (dateStr) => `Verified ${dateStr}`,
     freshnessExpired: (dateStr) => `This FAQ is past its review/expiry date (${dateStr}). Please check the official page or contact office for current rules.`,
     freshnessSnapshot: (dateStr) => `Archived snapshot captured on ${dateStr}. Please check the official page for the latest information.`,
     freshnessStale: (dateStr) => `Last verified on ${dateStr}. Please confirm the latest details on the official page.`,
@@ -328,24 +335,13 @@ function buildContactDetails(contact, copy, { isEmbed = false } = {}) {
   return content;
 }
 
-function buildMetaLine(record, copy, { short = false } = {}) {
-  if (short) {
-    const parts = [];
-    if (record.kind !== "faq") parts.push(copy.kinds[record.kind] ?? copy.kinds.source);
-    if (record.detail) parts.push(record.detail);
-    return parts.join(" · ");
-  }
-  const parts = [copy.kinds[record.kind] ?? copy.kinds.source];
-  if (record.detail) parts.push(record.detail);
-  return parts.join(" · ");
-}
-
 function mountChat(root) {
   const form = root.querySelector("#chat-form");
   const input = root.querySelector("#chat-input");
   const submitBtn = form?.querySelector(".chat-submit-btn") ?? form?.querySelector('button[type="submit"]');
   const logEl = root.querySelector("#chat-log");
   const resetBtn = root.querySelector("#chat-reset");
+  const ttsToggleBtn = root.querySelector("#chat-tts-toggle");
   const aiBannerEl = root.querySelector("#chat-ai-banner");
   const aiBannerTextEl = root.querySelector("#chat-ai-banner-text");
   const aiSetupBtn = root.querySelector("#chat-ai-setup");
@@ -366,6 +362,114 @@ function mountChat(root) {
 
   const provider = createLocalAiProvider({ lang: "ja", outputLang: browserLang.tag });
   const localTranslator = createLocalTranslator();
+  const TTS_AUTO_KEY = "sorane-faq-tts-auto";
+  const speakButtons = new Map();
+  let speakIdSeq = 0;
+  let autoSpeak = false;
+
+  function syncSpeakButton(btn, isSpeaking) {
+    if (!btn) return;
+    const labelEl = btn.querySelector(".chat-speak-label");
+    btn.setAttribute("aria-pressed", isSpeaking ? "true" : "false");
+    btn.setAttribute("aria-label", isSpeaking ? copy.ttsStopAria : copy.ttsSpeakAria);
+    if (isSpeaking) btn.dataset.speaking = "true";
+    else delete btn.dataset.speaking;
+    if (labelEl) labelEl.textContent = isSpeaking ? copy.ttsStop : copy.ttsSpeak;
+  }
+
+  const speech = createSpeechController({
+    onStateChange({ speaking, id }) {
+      for (const [entryId, btn] of speakButtons.entries()) {
+        if (!btn.isConnected) {
+          speakButtons.delete(entryId);
+          continue;
+        }
+        syncSpeakButton(btn, Boolean(speaking && id === entryId));
+      }
+    },
+  });
+
+  function syncTtsToggle() {
+    if (!ttsToggleBtn) return;
+    ttsToggleBtn.textContent = copy.ttsAutoLabel;
+    ttsToggleBtn.setAttribute("aria-label", copy.ttsAutoAria);
+    ttsToggleBtn.setAttribute("aria-pressed", autoSpeak ? "true" : "false");
+  }
+
+  if (ttsToggleBtn && speech.isSupported()) {
+    try {
+      autoSpeak = localStorage.getItem(TTS_AUTO_KEY) === "on";
+    } catch {
+      autoSpeak = false;
+    }
+    syncTtsToggle();
+    ttsToggleBtn.hidden = false;
+    ttsToggleBtn.addEventListener("click", () => {
+      autoSpeak = !autoSpeak;
+      syncTtsToggle();
+      try {
+        localStorage.setItem(TTS_AUTO_KEY, autoSpeak ? "on" : "off");
+      } catch {
+        // Keep the current page setting when browser storage is blocked.
+      }
+      if (!autoSpeak && speech.isSpeaking()) speech.stop();
+    });
+  }
+
+  function makeSvgIcon(className, paths) {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", className);
+    for (const attrs of paths) {
+      const node = document.createElementNS(svgNS, attrs.tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k !== "tag") node.setAttribute(k, v);
+      }
+      svg.append(node);
+    }
+    return svg;
+  }
+
+  function createSpeakControl(getSpeechPayload) {
+    if (!speech.isSupported() || typeof getSpeechPayload !== "function") return null;
+    const entryId = `tts-${++speakIdSeq}`;
+    const btn = el("button", "chat-speak-btn");
+    btn.type = "button";
+    const speakerIcon = makeSvgIcon("icon-speaker", [
+      { tag: "polygon", points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linejoin": "round" },
+      { tag: "path", d: "M15.5 8.5a5 5 0 0 1 0 7", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round" },
+      { tag: "path", d: "M18.8 5.5a9.5 9.5 0 0 1 0 13", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round" },
+    ]);
+    const stopIcon = makeSvgIcon("icon-stop", [
+      { tag: "rect", x: "6", y: "6", width: "12", height: "12", rx: "2", fill: "currentColor" },
+    ]);
+    const labelEl = el("span", "chat-speak-label", copy.ttsSpeak);
+    btn.append(speakerIcon, stopIcon, labelEl);
+    syncSpeakButton(btn, false);
+    speakButtons.set(entryId, btn);
+
+    const speak = () => {
+      const payload = getSpeechPayload();
+      const { text, lang } = buildReplySpeechText(payload);
+      if (!text) return false;
+      return speech.speak(text, { id: entryId, lang });
+    };
+
+    btn.addEventListener("click", () => {
+      if (speech.isSpeaking() && speech.activeId() === entryId) {
+        speech.stop();
+        return;
+      }
+      speak();
+    });
+
+    return { button: btn, speak, id: entryId };
+  }
+
   let lastAiState = "unavailable";
   let activeController = null;
   let requestSeq = 0;
@@ -802,12 +906,6 @@ function mountChat(root) {
       card.append(el("p", "chat-scope-badge", copy.scopeMunicipality(record.municipalityName)));
     }
     const freshness = evaluateRecordFreshness(record);
-    let metaText = buildMetaLine(record, copy);
-    if (freshness.verifiedAt && !(freshness.status === "snapshot" && metaText.includes("保存版"))) {
-      const formattedVerified = copy.verifiedDate(formatRecordDate(freshness.verifiedAt));
-      metaText = metaText ? `${metaText} · ${formattedVerified}` : formattedVerified;
-    }
-    if (metaText) card.append(el("p", "chat-card-meta", metaText));
     card.append(el("p", "chat-card-title", record.question));
 
     if (record.answerStatus === "official-referral" && record.answerReferralUrl) {
@@ -862,10 +960,6 @@ function mountChat(root) {
     const list = el("ul", "chat-candidate-list");
     for (const record of records) {
       const item = el("li", "chat-candidate-item");
-      if (!compact) {
-        const meta = buildMetaLine(record, copy, { short: true });
-        if (meta) item.append(el("span", "chat-candidate-meta", meta));
-      }
 
       if (record.kind === "faq" && onPick) {
         const pickBtn = el("button", "chat-candidate-btn", record.question);
@@ -947,9 +1041,12 @@ function mountChat(root) {
     }).catch(() => {});
   }
 
-  function renderReplyFooter(container, metaText, feedbackContext) {
+  function renderReplyFooter(container, metaText, feedbackContext, getSpeechPayload) {
     const footer = el("div", "chat-footer");
-    footer.append(el("span", "chat-meta", metaText));
+    if (metaText) footer.append(el("span", "chat-meta", metaText));
+    const actions = el("div", "chat-footer-actions");
+    const speakControl = createSpeakControl(getSpeechPayload);
+    if (speakControl) actions.append(speakControl.button);
     if (feedbackContext && feedbackContext.mode && feedbackContext.retrieval) {
       const group = el("div", "chat-feedback");
       group.setAttribute("role", "group");
@@ -987,9 +1084,11 @@ function mountChat(root) {
         buttons.push(btn);
         group.append(btn);
       }
-      footer.append(group);
+      actions.append(group);
     }
+    if (actions.childElementCount) footer.append(actions);
     container.append(footer);
+    return { footer, speakControl };
   }
 
   function renderRelatedContacts(container, contacts, { heading = copy.relatedContacts } = {}) {
@@ -1007,9 +1106,17 @@ function mountChat(root) {
   }
 
   function showFaqDetailBubble(record) {
+    speech.stop();
     appendUserBubble(record.question);
     const { bubble } = appendBotBubble();
     const card = renderFaqQuoteCard(bubble, record);
+    let translatedRef = null;
+    const { speakControl } = renderReplyFooter(bubble, copy.footerQuote, null, () => ({
+      kind: "faq",
+      record,
+      translated: translatedRef,
+      lang: translatedRef ? browserLang.tag : "ja-JP",
+    }));
     const actions = el("div");
     renderChoiceButtons(actions, [
       { label: copy.backToTopics, onClick: () => renderWelcome() },
@@ -1018,9 +1125,12 @@ function mountChat(root) {
     if (!browserLang.isJapanese) {
       translateRecordForBrowser(record, { allowDownload: true }).then((translated) => {
         if (!translated || !bubble.isConnected) return;
+        translatedRef = translated;
         renderTranslationCallout(bubble, translated.question, translated.answer, browserLang.tag, { insertBefore: card });
         scrollToLatest(bubble, { onlyIfNearBottom: true });
       }).catch(() => {});
+    } else if (autoSpeak) {
+      speakControl?.speak();
     }
     if (record.relatedContactId) {
       resolveLinkedContact(record).then((linked) => {
@@ -1078,6 +1188,7 @@ function mountChat(root) {
   }
 
   async function handleSampleFaq(sample, topic) {
+    speech.stop();
     appendUserBubble(sample.question);
     const { bubble } = appendBotBubble();
     const status = el("p", "chat-status", copy.loadingFaq);
@@ -1092,9 +1203,11 @@ function mountChat(root) {
       }
       status.remove();
       const card = renderFaqQuoteCard(bubble, record);
+      let translatedRef = null;
       if (!browserLang.isJapanese) {
         const translated = await translateRecordForBrowser(record, { allowDownload: true }).catch(() => null);
         if (translated && bubble.isConnected) {
+          translatedRef = translated;
           renderTranslationCallout(bubble, translated.question, translated.answer, browserLang.tag, { insertBefore: card });
         }
       }
@@ -1102,6 +1215,13 @@ function mountChat(root) {
         const linked = byId.get(String(record.relatedContactId).toLowerCase());
         if (linked) renderRelatedContacts(bubble, [linked]);
       }
+      const { speakControl } = renderReplyFooter(bubble, copy.footerQuote, null, () => ({
+        kind: "faq",
+        record,
+        translated: translatedRef,
+        lang: translatedRef ? browserLang.tag : "ja-JP",
+      }));
+      if (autoSpeak) speakControl?.speak();
       renderChoiceButtons(bubble, [
         ...(topic ? [{ label: copy.backToTopic(topic.label), onClick: () => handleTopicSelect(topic) }] : []),
         { label: copy.backToTopics, onClick: () => renderWelcome() },
@@ -1126,7 +1246,6 @@ function mountChat(root) {
       renderChoiceButtons(bubble, topicItems, { layout: "grid" });
       const subActions = [
         ...(menu.otherTopics?.length ? [{ label: copy.allTopics, onClick: () => renderAllTopics() }] : []),
-        { label: copy.openMunicipalChatbots, href: "/contact-data.html#municipal-chatbots" },
       ];
       renderChoiceButtons(bubble, subActions, { layout: "inline" });
     } catch {
@@ -1257,16 +1376,23 @@ function mountChat(root) {
     retrievalLabel,
     mySeq,
     signal,
+    shouldAutoSpeak = false,
   }) {
     const contacts = retrieval.contacts ?? [];
     if (contacts.length && retrieval.results.every((item) => item.kind === "contact" || item.kind === "directory")) {
       hideStatusRow();
       renderRelatedContacts(bodyEl, contacts, { heading: copy.matchedContacts });
-      renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`, {
-        faqId: extractRecordFeedbackId(contacts[0]),
-        mode: "contact",
-        retrieval: mapFeedbackRetrieval(retrieval),
-      });
+      const { speakControl } = renderReplyFooter(
+        bodyEl,
+        `${copy.footerContact} · ${retrievalLabel}`,
+        {
+          faqId: extractRecordFeedbackId(contacts[0]),
+          mode: "contact",
+          retrieval: mapFeedbackRetrieval(retrieval),
+        },
+        () => ({ kind: "contact", contacts }),
+      );
+      if (shouldAutoSpeak && mySeq === requestSeq) speakControl?.speak();
       return;
     }
 
@@ -1279,10 +1405,12 @@ function mountChat(root) {
     if (matched) {
       hideStatusRow();
       const card = renderFaqQuoteCard(bodyEl, matched);
+      let translatedRef = null;
       if (!browserLang.isJapanese) {
         const translated = await translateRecordForBrowser(matched, { allowDownload: true, signal }).catch(() => null);
         if (mySeq !== requestSeq) return;
         if (translated && bodyEl.isConnected) {
+          translatedRef = translated;
           renderTranslationCallout(bodyEl, translated.question, translated.answer, browserLang.tag, { insertBefore: card });
         }
       }
@@ -1302,11 +1430,22 @@ function mountChat(root) {
         renderCandidateList(more, others, { onPick: showFaqDetailBubble });
         bodyEl.append(more);
       }
-      renderReplyFooter(bodyEl, `${copy.footerQuote} · ${retrievalLabel}`, {
-        faqId: extractRecordFeedbackId(matched),
-        mode: "strict",
-        retrieval: mapFeedbackRetrieval(retrieval),
-      });
+      const { speakControl } = renderReplyFooter(
+        bodyEl,
+        `${copy.footerQuote} · ${retrievalLabel}`,
+        {
+          faqId: extractRecordFeedbackId(matched),
+          mode: "strict",
+          retrieval: mapFeedbackRetrieval(retrieval),
+        },
+        () => ({
+          kind: "faq",
+          record: matched,
+          translated: translatedRef,
+          lang: translatedRef ? browserLang.tag : "ja-JP",
+        }),
+      );
+      if (shouldAutoSpeak && mySeq === requestSeq) speakControl?.speak();
       return;
     }
 
@@ -1321,17 +1460,30 @@ function mountChat(root) {
     if (extraContacts.length) {
       renderRelatedContacts(bodyEl, extraContacts);
     }
-    renderReplyFooter(bodyEl, retrievalLabel, {
-      faqId: extractRecordFeedbackId(topResults[0]),
-      mode: "strict",
-      retrieval: mapFeedbackRetrieval(retrieval),
-    });
+    const { speakControl } = renderReplyFooter(
+      bodyEl,
+      retrievalLabel,
+      {
+        faqId: extractRecordFeedbackId(topResults[0]),
+        mode: "strict",
+        retrieval: mapFeedbackRetrieval(retrieval),
+      },
+      () => ({
+        kind: "candidates",
+        statusText: copy.relatedStatus,
+        candidates: topResults,
+        lang: browserLang.tag,
+      }),
+    );
+    if (shouldAutoSpeak && mySeq === requestSeq) speakControl?.speak();
   }
 
-  async function handleQuestion(rawText) {
+  async function handleQuestion(rawText, { viaVoice = false } = {}) {
     const text = String(rawText ?? "").trim();
     if (!text) return;
+    const shouldAutoSpeak = autoSpeak || viaVoice;
 
+    speech.stop();
     activeController?.abort();
     const controller = new AbortController();
     activeController = controller;
@@ -1364,6 +1516,7 @@ function mountChat(root) {
     }
     stopBtn.addEventListener("click", () => {
       if (mySeq === requestSeq && activeController === controller) {
+        speech.stop();
         controller.abort();
       }
     });
@@ -1496,10 +1649,15 @@ function mountChat(root) {
         stopThinking();
         clearStopBtn();
         statusEl.textContent = copy.noResults;
+        const { speakControl } = renderReplyFooter(bodyEl, "", null, () => ({
+          kind: "empty",
+          noResultsText: copy.noResults,
+          lang: browserLang.tag,
+        }));
+        if (shouldAutoSpeak && mySeq === requestSeq) speakControl?.speak();
         renderChoiceButtons(bodyEl, [
           { label: copy.backToTopics, onClick: () => renderWelcome() },
           { label: copy.openContacts, href: "/contact-data.html#contacts" },
-          { label: copy.openMunicipalChatbots, href: "/contact-data.html#municipal-chatbots" },
         ], { layout: "inline" });
         return;
       }
@@ -1508,11 +1666,17 @@ function mountChat(root) {
       if (contacts.length && retrieval.results.every((item) => item.kind === "contact" || item.kind === "directory")) {
         hideStatusRow();
         renderRelatedContacts(bodyEl, contacts, { heading: copy.matchedContacts });
-        renderReplyFooter(bodyEl, `${copy.footerContact} · ${retrievalLabel}`, {
-          faqId: extractRecordFeedbackId(contacts[0]),
-          mode: "contact",
-          retrieval: mapFeedbackRetrieval(retrieval),
-        });
+        const { speakControl } = renderReplyFooter(
+          bodyEl,
+          `${copy.footerContact} · ${retrievalLabel}`,
+          {
+            faqId: extractRecordFeedbackId(contacts[0]),
+            mode: "contact",
+            retrieval: mapFeedbackRetrieval(retrieval),
+          },
+          () => ({ kind: "contact", contacts }),
+        );
+        if (shouldAutoSpeak && mySeq === requestSeq) speakControl?.speak();
         return;
       }
 
@@ -1529,6 +1693,7 @@ function mountChat(root) {
           retrievalLabel,
           mySeq,
           signal,
+          shouldAutoSpeak,
         });
       } else {
         const summarySources = retrieval.results.slice(0, 3);
@@ -1598,6 +1763,7 @@ function mountChat(root) {
             retrievalLabel,
             mySeq,
             signal,
+            shouldAutoSpeak,
           });
         } else {
           let finalText = summaryText;
@@ -1642,6 +1808,7 @@ function mountChat(root) {
               retrievalLabel,
               mySeq,
               signal,
+              shouldAutoSpeak,
             });
           } else {
             hideStatusRow();
@@ -1654,11 +1821,17 @@ function mountChat(root) {
             activeCitationsWrap = null;
             activeContactsWrap = null;
             renderClarificationChips(bodyEl, text, retrieval);
-            renderReplyFooter(bodyEl, `${copy.footerSummary} · ${retrievalLabel}`, {
-              faqId: extractRecordFeedbackId(summarySources[0]),
-              mode: "summary",
-              retrieval: mapFeedbackRetrieval(retrieval),
-            });
+            const { speakControl } = renderReplyFooter(
+              bodyEl,
+              `${copy.footerSummary} · ${retrievalLabel}`,
+              {
+                faqId: extractRecordFeedbackId(summarySources[0]),
+                mode: "summary",
+                retrieval: mapFeedbackRetrieval(retrieval),
+              },
+              () => ({ kind: "summary", summaryText: finalText, lang: finalLang }),
+            );
+            if (shouldAutoSpeak && mySeq === requestSeq) speakControl?.speak();
           }
         }
       }
@@ -1720,6 +1893,7 @@ function mountChat(root) {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    const viaVoice = form.dataset.inputSource === "voice";
     const text = input.value.trim();
     if (!text) return;
     const pii = detectSensitiveInput(text);
@@ -1730,14 +1904,16 @@ function mountChat(root) {
     clearPiiWarning();
     input.value = "";
     syncSubmitButton();
-    handleQuestion(text);
+    handleQuestion(text, { viaVoice });
   });
 
   resetBtn?.addEventListener("click", () => {
+    speech.stop();
     activeController?.abort();
     activeController = null;
     requestSeq += 1;
     recentUserQuestions = [];
+    speakButtons.clear();
     clearPiiWarning();
     logEl.replaceChildren();
     renderWelcome();
@@ -1818,7 +1994,9 @@ function mountChat(root) {
   }
 
   window.addEventListener("hashchange", loadHashQuery);
+  window.addEventListener("faq:voice-start", () => speech.stop());
   window.addEventListener("pagehide", () => {
+    speech.stop();
     provider.dispose?.();
     localTranslator.dispose?.();
   });
