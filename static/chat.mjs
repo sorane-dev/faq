@@ -36,18 +36,19 @@ const enDateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", tim
 const UI_COPY = {
   ja: {
     kinds: { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" },
-    welcome: "こんにちは。暮らしの手続きや制度をご案内します。分野を選ぶか、下の入力欄から質問してください。",
-    placeholder: "例：引っ越すと児童手当はどうなりますか？",
+    welcome: "お聞きになりたいことはどのようなことですか？\n分野を選ぶか、下の入力欄からそのまま質問できます。",
+    placeholder: "ご質問を入力してください。",
     reset: "はじめから",
-    allTopics: "すべての分野を見る",
+    allTopics: "その他の分野はこちら",
     backToTopics: "分野一覧に戻る",
     backToTopic: (label) => `「${label}」の質問に戻る`,
-    topicListCount: (count) => `収録している全${count}分野から選択できます。`,
-    topicSamples: (label, count) => `「${label}」（${count}件）の代表的な質問です。`,
+    topicListCount: () => "お聞きになりたいことを次の中からお選びください。",
+    topicSamples: (label) => `「${label}」について、お聞きになりたいことを次の中からお選びください。`,
     topicAllFaqs: (label) => `「${label}」の全FAQを見る`,
     menuError: "分野一覧を読み込めませんでした。下の入力欄から検索できます。",
     openTopics: "分野一覧ページを開く",
-    openContacts: "窓口一覧を見る",
+    openContacts: "国等の相談窓口はこちら",
+    openMunicipalChatbots: "自治体のチャットボットを探す",
     loadingFaq: "FAQ本文を読み込んでいます…",
     loadFaqError: "FAQ本文を読み込めませんでした。ページリンクからご確認ください。",
     detailLinkFallback: "詳細ページでご確認ください。",
@@ -57,7 +58,7 @@ const UI_COPY = {
     generatingStart: "端末内AIで回答を準備しています…",
     generatingStream: "回答を生成しています…",
     stop: "中断",
-    noResults: "該当する公式FAQや窓口が見つかりませんでした。短いキーワードや制度名でお試しください。",
+    noResults: "お調べの内容に該当する回答が見つかりませんでした。表現を変えて入力するか、分野や相談窓口からお選びください。",
     relatedHeading: "関連する公式FAQ・窓口",
     relatedStatus: "関連する公式FAQ・窓口を表示します。",
     relatedContacts: "関連する相談窓口",
@@ -95,7 +96,9 @@ const UI_COPY = {
       email: "メール",
       fax: "FAX",
     },
-    note: "マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。",
+    noteBeforeTerms: "名前、住所、収入、マイナンバーなどの個人情報は入力しないでください。回答は一般的な事項の案内であり、最新・個別の内容は公式ページや窓口でご確認ください。ご利用前に",
+    termsLink: "利用規約",
+    noteAfterTerms: "をご確認ください。",
     piiKinds: {
       mynumber: "マイナンバー",
       "pension-number": "基礎年金番号",
@@ -132,18 +135,19 @@ const UI_COPY = {
   },
   en: {
     kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
-    welcome: "Ask about Japanese government procedures, benefits, or consultation offices. Choose a topic or type your question below.",
-    placeholder: "e.g. How do I apply for child allowance after moving?",
+    welcome: "What would you like to ask about?\nChoose a topic or type your question directly below.",
+    placeholder: "Enter your question.",
     reset: "Start over",
-    allTopics: "View all topics",
+    allTopics: "Other topics",
     backToTopics: "Back to topics",
     backToTopic: (label) => `Back to ${label}`,
-    topicListCount: (count) => `Browse all ${count} available topics (Japanese FAQs).`,
-    topicSamples: (label, count) => `Sample questions for "${label}" (${count} FAQs).`,
+    topicListCount: () => "Please choose a topic below (Japanese FAQs).",
+    topicSamples: (label) => `Choose a question about "${label}" below.`,
     topicAllFaqs: (label) => `View all FAQs in "${label}"`,
     menuError: "Could not load topics. You can search using the input box below.",
     openTopics: "Browse topics",
-    openContacts: "Browse contacts",
+    openContacts: "Government consultation offices",
+    openMunicipalChatbots: "Find local government chatbots",
     loadingFaq: "Loading FAQ details…",
     loadFaqError: "Could not load FAQ details. Please open the linked page.",
     detailLinkFallback: "Please check the official detail page.",
@@ -153,7 +157,7 @@ const UI_COPY = {
     generatingStart: "Preparing an on-device summary…",
     generatingStream: "Generating answer…",
     stop: "Stop",
-    noResults: "No matching official FAQs or contacts were found. Try shorter keywords or Japanese terms.",
+    noResults: "No matching answer was found. Try rephrasing your question, or browse topics and consultation offices below.",
     relatedHeading: "Related official FAQs and contacts",
     relatedStatus: "Showing related official FAQs and contacts (Japanese originals).",
     relatedContacts: "Related consultation offices",
@@ -191,7 +195,9 @@ const UI_COPY = {
       email: "Email",
       fax: "FAX",
     },
-    note: "Do not enter personal information (such as My Number, name, or address). Answers are based on published Japanese FAQs; confirm current or case-specific details on official pages or with the relevant office.",
+    noteBeforeTerms: "Do not enter personal information (such as name, address, income, or My Number). Answers provide general information based on published FAQs; confirm current or case-specific details on official pages or with the relevant office. See the ",
+    termsLink: "Terms of Use",
+    noteAfterTerms: " before use.",
     piiKinds: {
       mynumber: "My Number (12 digits)",
       "pension-number": "Basic Pension Number",
@@ -356,7 +362,6 @@ function mountChat(root) {
     if (resetBtn) resetBtn.textContent = copy.reset;
     aiSetupBtn.textContent = copy.aiBannerSetup;
     if (aiBannerTextEl) aiBannerTextEl.textContent = copy.aiBannerReady;
-    if (noteEl) noteEl.textContent = copy.note;
   }
 
   const provider = createLocalAiProvider({ lang: "ja", outputLang: browserLang.tag });
@@ -373,6 +378,16 @@ function mountChat(root) {
 
   const isEmbed = form.dataset.embed === "true";
   const parentOrigin = isEmbed ? getEmbedParentOrigin() : null;
+  if (noteEl && !browserLang.isJapanese) {
+    const termsAnchor = el("a", "", copy.termsLink);
+    termsAnchor.href = "/terms.html";
+    applyEmbedLinkTarget(termsAnchor, isEmbed);
+    noteEl.replaceChildren(
+      document.createTextNode(copy.noteBeforeTerms),
+      termsAnchor,
+      document.createTextNode(copy.noteAfterTerms),
+    );
+  }
 
   function renderOverlayBanner(overlay, { errorText } = {}) {
     if (!overlayBannerEl) return;
@@ -1109,11 +1124,11 @@ function mountChat(root) {
         onClick: () => handleTopicSelect(topic),
       }));
       renderChoiceButtons(bubble, topicItems, { layout: "grid" });
-      if (menu.otherTopics?.length) {
-        renderChoiceButtons(bubble, [
-          { label: copy.allTopics, onClick: () => renderAllTopics() },
-        ], { layout: "inline" });
-      }
+      const subActions = [
+        ...(menu.otherTopics?.length ? [{ label: copy.allTopics, onClick: () => renderAllTopics() }] : []),
+        { label: copy.openMunicipalChatbots, href: "/contact-data.html#municipal-chatbots" },
+      ];
+      renderChoiceButtons(bubble, subActions, { layout: "inline" });
     } catch {
       bubble.append(el("p", "chat-text", copy.menuError));
       renderChoiceButtons(bubble, [
@@ -1484,6 +1499,7 @@ function mountChat(root) {
         renderChoiceButtons(bodyEl, [
           { label: copy.backToTopics, onClick: () => renderWelcome() },
           { label: copy.openContacts, href: "/contact-data.html#contacts" },
+          { label: copy.openMunicipalChatbots, href: "/contact-data.html#municipal-chatbots" },
         ], { layout: "inline" });
         return;
       }

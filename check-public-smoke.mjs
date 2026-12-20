@@ -15,6 +15,13 @@ async function checkHtmlPage(pathname, headingPattern) {
 
 await checkHtmlPage("/accessibility.html", /アクセシビリティ方針・試験結果/);
 await checkHtmlPage("/privacy.html", /プライバシー・AI利用方針/);
+await checkHtmlPage("/terms.html", /利用規約/);
+await checkHtmlPage("/contact-data.html", /municipal-chatbots/);
+
+const muniJsonRes = await fetch(`${origin}/data/municipal-chatbots-current.json`, { signal: AbortSignal.timeout(15_000) });
+assert.equal(muniJsonRes.status, 200, `Expected HTTP 200 for /data/municipal-chatbots-current.json, got ${muniJsonRes.status}`);
+const muniJson = await muniJsonRes.json();
+assert.ok(Array.isArray(muniJson.entries) && muniJson.entries.length >= 100, "Expected >= 100 municipal chatbots in JSON");
 
 const embedHtmlRes = await fetch(`${origin}/embed.html`, { signal: AbortSignal.timeout(15_000) });
 assert.equal(embedHtmlRes.status, 200, `Expected HTTP 200 for /embed.html, got ${embedHtmlRes.status}`);

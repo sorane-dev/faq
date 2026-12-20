@@ -11,6 +11,12 @@ import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govb
 import { reviewAnswer } from "./reviewed-answers.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
 import { renderContacts } from "./contact-pages.ts";
+import {
+  loadMunicipalChatbotsSnapshot,
+  municipalChatbotDirectoryEntry,
+  municipalChatbotsToContacts,
+  MUNICIPAL_CHATBOTS_PAGE_URL,
+} from "./municipal-chatbots.ts";
 import { renderSourceList } from "./source-list.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
@@ -55,11 +61,14 @@ const snapshot: Snapshot = collection?.govbot ?? JSON.parse(execFileSync(
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 ));
 const govbotEntries = snapshot.entries.map(correctGovbotTopic);
-const contacts = govbotEntries.flatMap((entry) => {
+const govbotContacts = govbotEntries.flatMap((entry) => {
   const contact = extractContact(entry);
   return contact ? [contact] : [];
 });
-const contactIds = new Set(contacts.map(({ id }) => id));
+const contactIds = new Set(govbotContacts.map(({ id }) => id));
+const municipalChatbots = collection?.municipalChatbots ?? loadMunicipalChatbotsSnapshot();
+const municipalContacts = municipalChatbotsToContacts(municipalChatbots);
+const contacts = [...govbotContacts, ...municipalContacts];
 const entries = [...govbotEntries.filter(({ id }) => !contactIds.has(id)), ...collection?.entries ?? []].map(reviewAnswer);
 const sourcesById = new Map([govbotSource, ...collection?.sources ?? []].map((source) => [source.id, source]));
 const countsBySource = new Map<string, number>();
@@ -186,6 +195,7 @@ function withReadingControls(page: string): string {
     .replace("</footer>", `<nav class="footer-nav" aria-label="サイト情報">
   <a href="/data.html">FAQデータ</a>
   ${contacts.length ? '<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}
+  <a href="/terms.html">利用規約</a>
   <a href="/accessibility.html">アクセシビリティ方針</a>
   <a href="/privacy.html">プライバシー・AI利用方針</a>
 </nav>
@@ -351,7 +361,7 @@ write(join(content, "data.md"), doc({
 if (contacts.length) {
   write(join(content, "contact-data.md"), doc({
     type: "dataset", title: "窓口データ", identifier: "sorane-government-contacts",
-    description: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(contacts.length)}件の窓口データです。`,
+    description: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(govbotContacts.length)}件の窓口データです。`,
     resource: site.base_url + contactsData,
     license: sourceTerms,
     publisher: { name: "空音", url: "https://sorane.dev" },
@@ -446,6 +456,8 @@ const contactIndex = contacts.map((contact) => ({
   answer: answerText(contact.service),
   keywords: answerText([
     contact.originalLabel, contact.operator, contact.phone, contact.hours, contact.address, contact.email, contact.fax,
+    contact.region, contact.prefecture, contact.municipality,
+    contact.sourceKind === "municipal-chatbot" ? "自治体 チャットボット 市区町村 AIチャットボット 地方公共団体" : undefined,
     ...contact.channels.flatMap((channel) => channel.kind === "phone" ? [channel.number] : [channel.label, channel.url]),
   ].filter(Boolean).join(" ")),
   contact: {
@@ -457,8 +469,8 @@ const contactIndex = contacts.map((contact) => ({
     fax: contact.fax && answerText(contact.fax),
   },
   detail: contact.operator?.split("\n")[0],
-  sourceUrl: snapshot.source,
-  sourcePublisher: govbotSource.publisher,
+  sourceUrl: contact.sourceUrl ?? snapshot.source,
+  sourcePublisher: contact.sourceLabel ?? govbotSource.publisher,
   sourceRole: "distribution",
 }));
 const employmentBenefitsUrl = "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000139508.html";
@@ -466,22 +478,25 @@ const questionKey = (text: string) => text.normalize("NFKC").replace(/\s+/g, " "
 const employmentBenefitQuestions = new Set(faqIndex
   .filter(({ sourceUrl }) => sourceUrl.split("#", 1)[0] === employmentBenefitsUrl)
   .map(({ question }) => questionKey(question)));
-const referenceIndex = references.flatMap((source) => {
-  if (source.status === "collected" || source.status === "unavailable" ||
-      source.kind === "index" || source.kind === "review") return [];
-  const questions = source.questions?.length ? source.questions : [{ title: source.title, url: source.url }];
-  // Both agencies list some of the same employment benefit questions.
-  const uniqueQuestions = source.url === "https://www.hellowork.mhlw.go.jp/help/question05.html"
-    ? questions.filter(({ title }) => !employmentBenefitQuestions.has(questionKey(title)))
-    : questions;
-  return uniqueQuestions.map(({ title, url }) => ({
-    id: "source-" + createHash("sha256").update(url + "\0" + title).digest("hex").slice(0, 20),
-    kind: source.kind === "contact" ? "directory" : "source",
-    question: title, url, sourceUrl: url,
-    answer: source.kind === "contact" ? "相談先と連絡方法は公式の窓口一覧でご確認ください。" : "詳しくは公式ページをご確認ください。",
-    detail: source.publisher, keywords: source.title, sourcePublisher: source.publisher, sourceRole: "original",
-  }));
-});
+const referenceIndex = [
+  ...references.flatMap((source) => {
+    if (source.status === "collected" || source.status === "unavailable" ||
+        source.kind === "index" || source.kind === "review") return [];
+    const questions = source.questions?.length ? source.questions : [{ title: source.title, url: source.url }];
+    // Both agencies list some of the same employment benefit questions.
+    const uniqueQuestions = source.url === "https://www.hellowork.mhlw.go.jp/help/question05.html"
+      ? questions.filter(({ title }) => !employmentBenefitQuestions.has(questionKey(title)))
+      : questions;
+    return uniqueQuestions.map(({ title, url }) => ({
+      id: "source-" + createHash("sha256").update(url + "\0" + title).digest("hex").slice(0, 20),
+      kind: source.kind === "contact" ? "directory" : "source",
+      question: title, url, sourceUrl: url,
+      answer: source.kind === "contact" ? "相談先と連絡方法は公式の窓口一覧でご確認ください。" : "詳しくは公式ページをご確認ください。",
+      detail: source.publisher, keywords: source.title, sourcePublisher: source.publisher, sourceRole: "original",
+    }));
+  }),
+  ...(municipalChatbots.entries.length ? [municipalChatbotDirectoryEntry(municipalChatbots)] : []),
+];
 if (references.length) write(join(dist, "data/faq-sources-current.json"),
   JSON.stringify({ checkedAt: collection?.checkedAt, sources: references }, null, 2) + "\n");
 const searchRecords = [...faqIndex, ...contactIndex, ...referenceIndex];
@@ -499,7 +514,7 @@ const govbotPack = buildGovbotPack({
   checkedAt: collection?.checkedAt ?? snapshot.date,
   snapshot,
   govbotFaqs,
-  contacts,
+  contacts: govbotContacts,
   relatedContactIds,
   govbotAgency,
   entryUrl,
@@ -534,12 +549,12 @@ const webmcpPages = [
   })),
   ...(contacts.length ? [{
     url: "contact-data.html", title: "窓口データ", doc_type: "dataset", lang: "ja", tags: [],
-    body: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(contacts.length)}件の窓口データです。`,
+    body: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(govbotContacts.length)}件の窓口データです。`,
     body_format: "text", sections: [],
     sources: [{ title: sourceLabel, resource: snapshot.source, license: sourceTerms }], verified: [],
     passages: [],
     dataset: {
-      description: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(contacts.length)}件の窓口データです。`,
+      description: `総務省 Govbot ${dateLabel}版から整形した${countFormat.format(govbotContacts.length)}件の窓口データです。`,
       license: { id: sourceTerms },
       publisher: { name: "空音", url: "https://sorane.dev" },
       distributions: [{ title: "窓口データ", format: "JSON", accessURL: contactsData, media_type: "application/json" }],
@@ -633,11 +648,10 @@ const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "cha
 const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
 const share = (count: number) => shareFormat.format(count / entries.length);
 html("index.html", site.title, `
-<section class="chat-app" aria-labelledby="chat-heading">
+<section class="chat-app" aria-labelledby="chat-heading"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>
   <header class="chat-bar">
     <div class="chat-bar-title">
-      <h1 id="chat-heading">暮らしの手続きを、チャットで探す。</h1>
-      <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
+      <h1 id="chat-heading">行政相談チャット</h1>
     </div>
     <div class="chat-bar-actions">
       <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
@@ -651,9 +665,9 @@ html("index.html", site.title, `
   <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
   <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
   <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack" hidden>
-    <label for="chat-input" class="sr-only">FAQ・窓口を質問</label>
+    <label for="chat-input" class="sr-only">ご質問を入力してください</label>
     <div class="chat-input-box">
-      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
+      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="ご質問を入力してください。">
       <div class="chat-input-actions">
         <button type="button" class="chat-icon-btn chat-voice-btn" data-voice-state="idle" aria-label="音声で入力" aria-pressed="false" aria-describedby="voice-status" title="音声で入力" hidden>
           <svg class="icon-mic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -675,7 +689,7 @@ html("index.html", site.title, `
     </div>
     <div id="chat-pii-warning" class="chat-pii-warning" role="alert" hidden></div>
     <p id="voice-status" class="voice-status" role="status"></p>
-    <p id="chat-note" class="chat-note">マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。</p>
+    <p id="chat-note" class="chat-note">名前、住所、収入、マイナンバーなどの個人情報は入力しないでください。回答は一般的な事項の案内であり、最新・個別の内容は公式ページや窓口でご確認ください。ご利用前に<a href="/terms.html">利用規約</a>をご確認ください。</p>
   </form>
   <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="/data.html#breakdown">分野別のFAQ</a>${contacts.length ? 'や<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
 </section>`, [
@@ -706,11 +720,10 @@ write(join(dist, "embed.html"), `<!DOCTYPE html>
 </head>
 <body class="embed-body">
 <main class="embed-main">
-<section class="chat-app chat-app--embed" aria-labelledby="chat-heading">
+<section class="chat-app chat-app--embed" aria-labelledby="chat-heading"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>
   <header class="chat-bar">
     <div class="chat-bar-title">
-      <h1 id="chat-heading">暮らしの手続きを、チャットで探す。</h1>
-      <p class="summary-count"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>${entryCount}件のFAQ${contacts.length ? ` <span>／</span> ${countFormat.format(contacts.length)}件の窓口` : ""}</p>
+      <h1 id="chat-heading">くらしの行政FAQ</h1>
     </div>
     <div class="chat-bar-actions">
       <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
@@ -724,9 +737,9 @@ write(join(dist, "embed.html"), `<!DOCTYPE html>
   <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
   <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
   <form id="chat-form" class="chat-composer" data-embed="true" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" hidden>
-    <label for="chat-input" class="sr-only">FAQ・窓口を質問</label>
+    <label for="chat-input" class="sr-only">ご質問を入力してください</label>
     <div class="chat-input-box">
-      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="例：引っ越すと児童手当はどうなりますか？">
+      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="ご質問を入力してください。">
       <div class="chat-input-actions">
         <button type="submit" class="chat-icon-btn chat-submit-btn" aria-label="送信" title="送信" hidden disabled>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -738,7 +751,7 @@ write(join(dist, "embed.html"), `<!DOCTYPE html>
     </div>
     <div id="chat-pii-warning" class="chat-pii-warning" role="alert" hidden></div>
     <p id="voice-status" class="voice-status" role="status"></p>
-    <p id="chat-note" class="chat-note">マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。</p>
+    <p id="chat-note" class="chat-note">名前、住所、収入、マイナンバーなどの個人情報は入力しないでください。回答は一般的な事項の案内であり、最新・個別の内容は公式ページや窓口でご確認ください。ご利用前に<a href="/terms.html" target="_blank" rel="noopener noreferrer">利用規約</a>をご確認ください。</p>
   </form>
   <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。</p></noscript>
 </section>
@@ -760,7 +773,7 @@ write(join(dist, "manifest.webmanifest"), JSON.stringify({
 
 const offlineDetail = "offline-detail.html";
 html(offlineDetail, "保存済みFAQ・窓口", `
-<p class="breadcrumb"><a href="/">FAQ・窓口を質問</a></p>
+<p class="breadcrumb"><a href="/">チャットに戻る</a></p>
 <article class="question-page">
   <p id="offline-date">オフライン</p>
   <h1 id="offline-title">保存済みのページがありません</h1>
@@ -871,9 +884,121 @@ html("privacy.html", "プライバシー・AI利用方針", `
   <p>「オフライン用データを保存」またはアプリインストールを選ぶと、公開FAQ本文・窓口データ・検索索引をお使いのブラウザー内に保存します。入力した質問履歴や個人情報は保存しません。</p>
   <h2>関連資料</h2>
   <ul>
+    <li><a href="/terms.html">利用規約</a></li>
     <li><a href="/data.html#sources">FAQ本文の出典と利用条件</a></li>
     <li><a href="/accessibility.html">アクセシビリティ方針・試験結果</a></li>
     <li><a href="${generatorRepository}">${generatorLinkLabel}</a></li>
+  </ul>
+</article>`);
+
+html("terms.html", "利用規約", `
+<p class="breadcrumb"><a href="/">チャットに戻る</a> / 利用規約</p>
+<article class="policy-page">
+  <h1>利用規約</h1>
+  <p>本利用規約は、空音（<code>sorane.dev</code>）が公開オープンデータを用いて運用する「くらしの行政FAQ」（以下「本サービス」といいます。）の利用条件を定めるものです。構成および条文は、デジタル庁が提供する「国・地方共通相談チャットボット（Govbot）」利用規約（<a href="${MUNICIPAL_CHATBOTS_PAGE_URL}">https://www.govbot.go.jp/</a>、令和7年3月24日改定）に準拠し、本サービスの運用実態（ゼロPII・オープンソース・各出典ライセンス尊重）に合わせて整理しています。</p>
+
+  <h2>第１条　目的</h2>
+  <p>本利用規約は、本サービスを利用する場合に適用されるものです。利用者は、本サービスの利用時に、本利用規約が適用されることを確認のうえ、利用してください。</p>
+
+  <h2>第２条　サービスの内容</h2>
+  <ol>
+    <li>本サービスは、国の行政機関、地方公共団体等に共通して寄せられる国の様々な制度、給付金等に関する質問および相談窓口・自治体のチャットボット案内について、公開FAQデータをもとにチャット（対話）形式で検索・回答を行うサービスです。</li>
+    <li>運営者は、本サービスの検索・回答精度の向上、機能・サービスの改善等を実施しますが、回答の最新性、正確性、完全性及び有用性を保証するものではありません。</li>
+    <li>本サービスは、全ての質問に回答できる機能を有するものではありません。また、本サービスは、利用者の質問の入力又は選択を基に一般的な事項について説明するサービスであり、質問の表現等によって、利用者の求める事項への回答が的確に表示されない場合もあります。</li>
+    <li>本サービスは、URLを通知する等外部のサイトを案内することがあります。その場合、利用者は、自己の責任で遷移先を利用してください。運営者は、遷移先で提供される情報について保証するものではありません。</li>
+  </ol>
+
+  <h2>第３条　本サービスの内容の変更・追加・終了</h2>
+  <ol>
+    <li>運営者は、都合により、本サービスの内容を変更又は追加できるものとします。ただし、本利用規約の変更を要する場合、第11条に従い本利用規約の変更をするものとします。</li>
+    <li>運営者は、利用者に事前に通知することにより、本サービスの提供を終了できるものとします。ただし、緊急の場合その他事前の通知が困難な場合には、事後に通知するものとします。</li>
+  </ol>
+
+  <h2>第４条　自己責任の原則及び推奨環境</h2>
+  <ol>
+    <li>利用者は、本サービスを利用するにあたり必要な機器等（スマートフォン、パソコン、ソフトウェア及びその他インターネット接続に必要な機器）を自らの負担で用意し、また、機器の準備に必要な手続きも自らの責任で行うものとします。</li>
+    <li>本サービスを利用するにあたり必要な費用（インターネットの通信費等）は、利用者が負担するものとします。</li>
+    <li>推奨環境は次のとおりです。PC（Windows）は Microsoft Edge、Mozilla Firefox、Google Chrome。PC（MacOS）は Microsoft Edge、Mozilla Firefox、Google Chrome、Safari。Android は Google Chrome。iOS は Safari。</li>
+  </ol>
+
+  <h2>第５条　知的財産権及び出典の利用条件</h2>
+  <ol>
+    <li>本サービスに収録する各FAQ本文・窓口データ等の著作権その他の権利は、総務省・デジタル庁をはじめとする各原典機関又は当該機関に利用許諾をした第三者に帰属します。各データの二次利用は、<a href="/data.html#sources">FAQ本文の出典と利用条件</a>に記載された出典元の利用条件に従ってください。</li>
+    <li>本サービスのソフトウェアおよびサイト生成ツールのソースコードは、各リポジトリに明記されたオープンソースライセンス（MIT License 等）の下で公開しています。</li>
+    <li>利用者は、本サービスの利用に際し、表示された出典表示・著作権表示又は商標表示を不当に削除し、又は誤認を生じさせる形で変更しないでください。</li>
+  </ol>
+
+  <h2>第６条　禁止行為</h2>
+  <p>利用者は、本サービスの利用に当たり、次の各号のいずれかに該当する行為又は該当すると運営者が判断する行為を行ってはなりません。</p>
+  <ol>
+    <li>本サービスのネットワーク又はシステム等に対し、不正にアクセスする行為</li>
+    <li>本サービスの管理又は運営を妨害する行為</li>
+    <li>本サービスのネットワーク又はシステム等に対し、ウィルスに感染したファイルを送信する行為</li>
+    <li>本サービスのネットワーク又はシステム等に過度な負荷をかける行為</li>
+    <li>法令若しくは公序良俗に違反する行為又はそのおそれのある行為</li>
+    <li>犯罪行為に関連する行為又はそのおそれのある行為</li>
+    <li>運営者、国・地方公共団体その他の第三者に対する詐欺又は脅迫する行為</li>
+    <li>虚偽情報、わいせつな表現を入力する行為</li>
+    <li>本サービスの本来の目的以外の目的で利用する行為</li>
+    <li>その他、本サービスの管理若しくは運営に支障を及ぼす行為又はそのおそれのある行為</li>
+  </ol>
+
+  <h2>第７条　個人情報等</h2>
+  <ol>
+    <li>本サービスは、特定の個人情報を考慮した回答をしません。</li>
+    <li>利用者は、本サービスに対し、自己又は第三者の個人情報（名前、住所、収入、マイナンバー、基礎年金番号、クレジットカード番号等）を入力しないでください。</li>
+  </ol>
+
+  <h2>第８条　データの利用</h2>
+  <p>運営者は、本サービスの回答精度の向上、対象分野の見直し及び機能・サービスの改善を目的として、個人を特定しない統計情報（検索経路、件数、0件フラグ、レイテンシ、文字数、選択式フィードバック等）のみを記録・利用します。質問本文、クライアントIPアドレス、Cookie、ユーザーIDは記録しません。詳細は<a href="/privacy.html">プライバシー・AI利用方針</a>をご確認ください。</p>
+
+  <h2>第９条　利用可能時間及び利用の停止等</h2>
+  <ol>
+    <li>本サービスの利用可能時間は、原則として24時間365日とします。ただし、運営者は、利用可能時間における利用について努力義務を負うのみであり、利用できることを保証するものではありません。</li>
+    <li>運営者は、次の各号のいずれかに該当すると認められる場合は、事前の周知なく又は事後に周知する方法により本サービスの利用の停止（一時停止を含みます。）をすることができるものとします。
+      <ol>
+        <li>ハードウェア、ソフトウェア、通信機器その他関連するシステムの点検又は保守作業を定期的又は緊急的に行う場合</li>
+        <li>セキュリティ上の問題が生じた場合</li>
+        <li>コンピュータ又は通信回線等の障害、誤操作、過度なアクセスの集中、不正アクセス、ハッキング、その他予期せぬ要因により提供が困難となった場合</li>
+        <li>天災地変、戦争、封鎖、通商停止、疫病の流行、火災、台風、地震、洪水、その他運営者の支配を超える事由が発生した場合</li>
+        <li>法令等又はこれらに基づく措置により運営が困難となった場合</li>
+        <li>その他前各号に準じる事由により運営者が必要と判断した場合</li>
+      </ol>
+    </li>
+  </ol>
+
+  <h2>第１０条　免責事項</h2>
+  <ol>
+    <li>本サービスの提供に関連して利用者に発生した損害について、運営者の故意又は重過失によるものである場合を除き、運営者は責任を負わないものとします。</li>
+    <li>前項の定めにかかわらず、消費者契約法その他の強行法規が適用される場合は、運営者の過失（重過失を除く。）に起因して生じた損害について、現実に生じた通常かつ直接の範囲内の損害に限り、法令の定める範囲で責任を負うものとします。</li>
+  </ol>
+
+  <h2>第１１条　利用規約の変更</h2>
+  <p>運営者は、必要と認めた場合は、本利用規約を変更することができるものとします。変更する場合は、変更する旨、変更後の内容及び効力発生時期を本ページ等で周知します。法令上、利用者の同意が必要となる変更の場合は、所定の方法で同意を得るものとします。</p>
+
+  <h2>第１２条　言語対応等</h2>
+  <ol>
+    <li>本サービスは、ブラウザー設定言語に応じて日本語以外の言語でも案内・端末内翻訳を行う場合があります。ただし、以下の事項を了承のうえ利用してください。
+      <ol>
+        <li>自動翻訳（機械翻訳）又は端末内AIによるため、正確な翻訳ではない場合があること。</li>
+        <li>一部、翻訳されないページや原文（日本語）のみの記載があること。</li>
+        <li>一部の利用環境においては、翻訳・要約機能が利用できないこと。</li>
+        <li>遷移先の外部サイトが、翻訳機能に対応していない場合があること。</li>
+      </ol>
+    </li>
+    <li>本利用規約を含む本サービスの正文の言語は、日本語とします。それ以外の言語は参考文とします。</li>
+  </ol>
+
+  <h2>第１３条　分離可能性</h2>
+  <p>本利用規約のいずれかの条項又はその一部が、消費者契約法その他の法令等により無効又は執行不能と判断された場合であっても、残りの規定は継続して完全に効力を有するものとします。</p>
+
+  <h2>第１４条　準拠法</h2>
+  <p>本利用規約には、日本法が適用されるものとします。</p>
+
+  <h2>附則</h2>
+  <ul>
+    <li>参考元：デジタル庁「国・地方共通相談チャットボット（Govbot）」利用規約（令和6年3月26日制定・令和7年3月24日改定）</li>
+    <li>本サービス利用規約制定日：2026年12月20日</li>
   </ul>
 </article>`);
 
@@ -883,6 +1008,7 @@ if (contacts.length) {
     source: { url: snapshot.source, workbook: snapshot.workbook, license: sourceTerms, date: snapshot.date },
     checkedAt: collection?.checkedAt,
     officialDirectories,
+    municipalChatbots,
     baseUrl: site.base_url,
     html,
     write: (path, body) => write(join(dist, path), body),
@@ -942,8 +1068,10 @@ write(join(dist, "_redirects"), [
     `/contacts ${contactsHome} 301`,
     `/contacts/ ${contactsHome} 301`,
     `/contacts/index.html ${contactsHome} 301`,
+    `/municipal-chatbots /contact-data.html#municipal-chatbots 301`,
+    `/municipal-chatbots/ /contact-data.html#municipal-chatbots 301`,
     `/topics/${topicKey(contactTopic)}.html ${contactsHome} 301`,
-    ...contacts.map(({ id }) => `/${id.toLowerCase()}.html ${contactUrl(id)} 301`),
+    ...govbotContacts.map(({ id }) => `/${id.toLowerCase()}.html ${contactUrl(id)} 301`),
     `/topics/${topicKey(contactTopic)}-page-* ${contactsHome} 301`,
     `/contacts/page-*.html ${contactsHome} 301`,
   ] : []),

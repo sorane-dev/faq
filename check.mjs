@@ -36,7 +36,8 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、チャットで探す。");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("行政相談チャット");
+  await expect(page.locator(".chat-app .summary-count")).toHaveCount(0);
   await expect(page.locator("#faq-search")).toHaveCount(0);
   await expect(page.locator("#contact-routing")).toHaveCount(0);
   await expect(page.locator("#chat-settings-toggle")).toHaveCount(0);
@@ -50,7 +51,7 @@ try {
   await expect(page.locator(".data-callout")).toHaveCount(0);
   await expect(page.locator("#offline-settings")).toHaveCount(0);
   await expect(page.locator("#contacts")).toHaveCount(0);
-  if (expectedSnapshot) await expect(page.locator(".chat-app .summary-count")).toHaveAttribute("data-checked-at", expectedSnapshot);
+  if (expectedSnapshot) await expect(page.locator(".chat-app")).toHaveAttribute("data-checked-at", expectedSnapshot);
   await page.locator(".footer-nav").getByRole("link", { name: "FAQデータ", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("FAQデータ");
   const breakdownCounts = await page.locator(".breakdown-table tbody tr").evaluateAll((rows) => rows.map((row) => ({
@@ -63,7 +64,7 @@ try {
   await expect(page.locator("#offline-settings")).toHaveCount(1);
 
   await page.goto(origin);
-  await expect(page.getByLabel("FAQ・窓口を質問")).toBeVisible();
+  await expect(page.getByLabel("ご質問を入力してください")).toBeVisible();
   await expect(page.locator(".chat-submit-btn")).toBeHidden();
   for (const term of ["児童手当 引っ越し", "児童手当 引越し", "児童手当 転居", "A-b-26"]) {
     await submitChat(page, term);
@@ -217,8 +218,11 @@ try {
   if (expectedSnapshot) assert.equal(directory.checkedAt, expectedSnapshot);
   assert.equal(directory.source.workbook, govbot.workbook);
   const contactIds = new Set(directory.entries.map(({ id }) => id));
+  const govbotContactIds = new Set(directory.entries.filter(({ sourceKind }) => sourceKind !== "municipal-chatbot").map(({ id }) => id));
+  const municipalContactIds = new Set(directory.entries.filter(({ sourceKind }) => sourceKind === "municipal-chatbot").map(({ id }) => id));
   assert.equal(contactIds.size, directory.entries.length);
-  assert.ok(contactIds.size > 0);
+  assert.ok(govbotContactIds.size > 0);
+  assert.ok(municipalContactIds.size >= 100);
   assert.ok(entries.every(({ id }) => !contactIds.has(id)));
   assert.ok(directory.entries.every(({ service, originalText, url }) =>
     service && originalText && new URL(url).pathname.startsWith("/contacts/")));
@@ -265,7 +269,7 @@ try {
   assert.ok(archiveResponse.ok());
   const archive = await archiveResponse.json();
   assert.deepEqual(
-    [...entries.filter(({ sourceId }) => sourceId === "govbot").map(({ id }) => id), ...contactIds].sort(),
+    [...entries.filter(({ sourceId }) => sourceId === "govbot").map(({ id }) => id), ...govbotContactIds].sort(),
     archive.entries.map(({ id }) => id).sort(),
   );
   const dcatResponse = await page.request.get(new URL("/catalog-dcat.jsonld", origin).href);
@@ -276,9 +280,24 @@ try {
   await expect(page).toHaveURL(new URL("/contact-data.html#contacts", origin).href);
   await expect(page.getByRole("heading", { name: "窓口一覧・データ", exact: true })).toBeVisible();
   await expect(page.locator("#contacts > summary")).toHaveText("窓口一覧");
+  await expect(page.locator("#municipal-chatbots")).toBeVisible();
+  const municipalResponse = await page.request.get(new URL("/data/municipal-chatbots-current.json", origin).href);
+  assert.ok(municipalResponse.ok());
+  const municipalData = await municipalResponse.json();
+  assert.ok(Array.isArray(municipalData.entries) && municipalData.entries.length >= 100);
+  await page.goto(new URL("/terms.html", origin).href);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("利用規約");
+  await expect(page.locator('a[href^="https://www.govbot.go.jp/"]').first()).toBeVisible();
   await page.goto(origin);
   assert.equal(await page.locator("input[type=search]").count(), 1);
-  await expect(page.locator(".chat-app .summary-count")).toContainText(`${contactIds.size.toLocaleString("ja-JP")}件の窓口`);
+  await expect(page.locator(".chat-app .summary-count")).toHaveCount(0);
+  await expect(page.locator("#chat-note").getByRole("link", { name: "利用規約" })).toHaveAttribute("href", "/terms.html");
+  await expect(page.locator("#chat-log").getByRole("link", { name: "自治体のチャットボットを探す" })).toHaveAttribute("href", "/contact-data.html#municipal-chatbots");
+  await submitChat(page, "横浜市のチャットボット");
+  await expect(lastBot(page).locator(".chat-candidate-item, .chat-card").filter({ hasText: "横浜市" }).first()).toBeVisible();
+  await submitChat(page, "自治体のチャットボット");
+  await expect(lastBot(page).locator('a[href*="municipal-chatbots"], a[href^="/contacts/"]').first()).toBeVisible();
+  await page.goto(origin);
   const indexPath = await page.locator("#chat-form").getAttribute("data-index");
   const indexResponse = await page.request.get(new URL(indexPath, origin).href);
   assert.ok(indexResponse.ok());
@@ -461,7 +480,7 @@ try {
   await disclosure.locator("summary").click();
   await expect(disclosure.getByRole("link", { name: "ねんきんダイヤル", exact: true })).toBeVisible();
   await expect(disclosure.getByRole("link", { name: "日本企業支援窓口", exact: true })).toBeVisible();
-  await expect(disclosure.locator(".contact-list li")).toHaveCount(contactIds.size);
+  await expect(disclosure.locator(".contact-list li")).toHaveCount(govbotContactIds.size);
   if (directory.directories?.length) {
     await expect(officialLinks.first()).toBeVisible();
     assert.deepEqual(await officialLinks.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
@@ -524,7 +543,7 @@ async function checkVoiceInput(origin) {
   const button = page.locator(".chat-voice-btn");
   const submit = page.locator(".chat-submit-btn");
   const status = page.locator("#voice-status");
-  const query = page.getByLabel("FAQ・窓口を質問");
+  const query = page.getByLabel("ご質問を入力してください");
   const requests = [];
   page.on("request", (request) => {
     if (request.method() === "POST") requests.push(request.url());
@@ -578,7 +597,7 @@ async function checkVoiceInput(origin) {
   });
   await unsupported.goto(origin);
   await expect(unsupported.locator(".chat-voice-btn")).toBeHidden();
-  await expect(unsupported.getByLabel("FAQ・窓口を質問")).toBeVisible();
+  await expect(unsupported.getByLabel("ご質問を入力してください")).toBeVisible();
   await unsupportedCtx.close();
 }
 
@@ -589,7 +608,7 @@ async function checkChatView(origin, index) {
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.addInitScript(() => { delete globalThis.LanguageModel; });
   await page.goto(origin, { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("暮らしの手続きを、チャットで探す。");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("行政相談チャット");
   await expect(page.locator("#chat-settings-toggle")).toHaveCount(0);
   await expect(page.locator("#chat-settings")).toHaveCount(0);
   await expect(page.locator("#chat-ai-banner")).toBeHidden();

@@ -39,12 +39,36 @@ export const govbotSource: FaqSource = {
   license: "https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html",
 };
 
+export interface MunicipalChatbotLink {
+  label: string;
+  url: string;
+}
+
+export interface MunicipalChatbotRecord {
+  id: string;
+  region: string;
+  prefecture: string;
+  municipality: string;
+  links: MunicipalChatbotLink[];
+  notes?: string[];
+  description?: string;
+  originalText: string;
+}
+
+export interface MunicipalChatbotSnapshot {
+  sourceUrl: string;
+  pageUrl: string;
+  fetchedAt: string;
+  entries: MunicipalChatbotRecord[];
+}
+
 export interface Collection {
   checkedAt: string;
   references?: SourceReference[];
   govbot: Snapshot;
   sources: FaqSource[];
   entries: Entry[];
+  municipalChatbots?: MunicipalChatbotSnapshot;
 }
 
 export function governmentUrl(value: string | undefined, base?: string): string | undefined {

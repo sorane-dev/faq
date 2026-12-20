@@ -92,7 +92,7 @@ export function hasContactIntent(queryText) {
   const text = String(queryText ?? "").trim();
   if (!text) return false;
   if (/^(?:#\d{4}|18[89]|0\d{1,4}[\s\-‐−–―ー]?\d{1,4}[\s\-‐−–―ー]?\d{3,4})$/.test(text)) return true;
-  return /窓口|電話|連絡先|問い合わせ|問合せ|相談|番号|メール|FAX|受付/i.test(text);
+  return /窓口|電話|連絡先|問い合わせ|問合せ|相談|番号|メール|FAX|受付|チャットボット|chatbot|チャット案内|公式LINE/i.test(text);
 }
 
 function recordKey(record) {

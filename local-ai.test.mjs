@@ -648,7 +648,7 @@ test("summarizeAnswer consumes ReadableStream via getReader, deduplicates cumula
 });
 
 test("hasContactIntent detects phone numbers and consultation wording", () => {
-  for (const query of ["03-3580-4111", "0335804111", "#8000", "188", "年金の相談窓口", "法務省の電話番号", "問い合わせ先を教えて", "受付時間"]) {
+  for (const query of ["03-3580-4111", "0335804111", "#8000", "188", "年金の相談窓口", "法務省の電話番号", "問い合わせ先を教えて", "受付時間", "横浜市のチャットボット", "自治体のチャットボット一覧", "市の公式LINE"]) {
     assert.equal(hasContactIntent(query), true, query);
   }
   for (const query of ["", "児童手当 引っ越し", "高額療養費制度とは何ですか", "マイナンバーカード 更新"]) {

@@ -111,10 +111,14 @@ function verifyPackagedBundleStandalone(bundleDir) {
     const home = await handler(v1Event("GET", "/"));
     assert.equal(home.statusCode, 200);
     assert.equal(home.isBase64Encoded, false);
-    assert.match(home.body, /暮らしの手続きを、チャットで探す。/);
+    assert.match(home.body, /行政相談チャット/);
     assert.match(home.headers["permissions-policy"], /microphone=\\(self\\)/);
     assert.match(home.headers["permissions-policy"], /on-device-speech-recognition=\\(self\\)/);
     assert.doesNotMatch(home.headers["permissions-policy"], /microphone=\\(\\)/);
+
+    const termsPage = await handler(v1Event("GET", "/terms.html"));
+    assert.equal(termsPage.statusCode, 200);
+    assert.match(termsPage.body, /利用規約/);
 
     const faqPage = await handler(v1Event("GET", "/a-b-26.html"));
     assert.equal(faqPage.statusCode, 200);
@@ -143,6 +147,10 @@ function verifyPackagedBundleStandalone(bundleDir) {
     assert.equal(redirect.isBase64Encoded, false);
     assert.equal(redirect.body, "");
     assert.equal(redirect.headers.location, "/contact-data.html#contacts");
+
+    const muniRedirect = await handler(v1Event("GET", "/municipal-chatbots"));
+    assert.equal(muniRedirect.statusCode, 301);
+    assert.equal(muniRedirect.headers.location, "/contact-data.html#municipal-chatbots");
 
     const methodNotAllowed = await handler(v1Event("DELETE", "/"));
     assert.equal(methodNotAllowed.statusCode, 405);
