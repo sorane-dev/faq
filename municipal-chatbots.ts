@@ -217,10 +217,10 @@ export function municipalChatbotDirectoryEntry(snapshot: MunicipalChatbotSnapsho
   return {
     id: "source-municipal-chatbots-directory",
     kind: "directory" as const,
-    question: "自治体のチャットボット一覧（都道府県・市区町村）",
-    url: "/contact-data.html#municipal-chatbots",
+    question: "自治体のチャットボット（都道府県・市区町村）",
+    url: snapshot.pageUrl,
     sourceUrl: snapshot.pageUrl,
-    answer: `デジタル庁・総務省 Govbot「自治体のチャットボットを探す」に掲載された${prefCount}都道府県・${muniCount}自治体の公式チャットボット・LINE案内を地域・都道府県別にまとめています。掲載されていない自治体のチャットボットは、各自治体の公式ホームページをご確認ください。`,
+    answer: `デジタル庁・総務省 Govbot「自治体のチャットボットを探す」に掲載された${prefCount}都道府県・${muniCount}自治体の公式チャットボット・LINE案内を収録しています。このチャットで都道府県名や市区町村名（例：「横浜市のチャットボット」）を入力すると公式案内をお答えします。未掲載の自治体は各自治体の公式ホームページをご確認ください。`,
     detail: MUNICIPAL_CHATBOTS_SOURCE_LABEL,
     keywords: "自治体 チャットボット 市区町村 都道府県 地方公共団体 一覧 AIチャットボット 公式LINE 探す 相談窓口",
     sourcePublisher: "デジタル庁・総務省 Govbot",

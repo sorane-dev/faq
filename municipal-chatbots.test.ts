@@ -67,8 +67,9 @@ test("parseGovbotMunicipalChatbots extracts regions, prefectures, municipalities
 
   const directory = municipalChatbotDirectoryEntry(snapshot);
   assert.equal(directory.kind, "directory");
-  assert.equal(directory.url, "/contact-data.html#municipal-chatbots");
+  assert.equal(directory.url, "https://www.govbot.go.jp/#/");
   assert.match(directory.answer, /1都道府県・1自治体/);
+  assert.match(directory.answer, /チャットで/);
 });
 
 test("source-snapshots/municipal-chatbots.json contains verified Govbot municipal directory", () => {
