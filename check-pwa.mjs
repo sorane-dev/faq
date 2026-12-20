@@ -21,7 +21,7 @@ try {
   const iconLink = page.locator('link[rel="icon"]');
   assert.equal((await page.request.get(new URL(await iconLink.getAttribute("href"), origin).href)).status(), 200);
   assert.equal((await page.request.get(new URL("/favicon.ico", origin).href)).status(), 200);
-  await expect(page.locator("#offline-settings [role=status]")).toContainText("端末に保存できます");
+  await expect(page.locator("#offline-settings")).toHaveCount(0);
   assert.equal(await page.evaluate(() => caches.match("/data/offline-active").then(Boolean)), false);
 
   const form = page.getByLabel("FAQ・窓口を質問");
@@ -42,12 +42,14 @@ try {
     Object.defineProperty(navigator, "standalone", { value: true });
     dispatchEvent(new Event("appinstalled"));
   });
-  await expect(page.locator("#offline-settings [role=status]")).toContainText("オフラインで利用できます", { timeout: 35_000 });
+  await expect.poll(() => page.evaluate(() => caches.match("/data/offline-active").then(Boolean)), { timeout: 35_000 }).toBe(true);
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   const pack = await page.evaluate(async () => (await caches.match("/data/offline-active")).json());
   assert.ok(pack.version);
   assert.equal(await page.evaluate((url) => caches.match(url).then(Boolean), pack.vectors), false);
 
+  await page.goto(new URL("/data.html", origin).href);
+  await expect(page.locator("#offline-settings [role=status]")).toContainText("オフラインで利用できます");
   const [serviceWorker] = context.serviceWorkers();
   await serviceWorker.evaluate((current) => {
     const original = self.fetch;
@@ -67,6 +69,7 @@ try {
   await expect(page.locator("#offline-settings [role=status]")).toContainText("最新のデータを保存できませんでした");
   assert.equal(await page.evaluate(async () => (await caches.match("/data/offline-active")).json().then(({ version }) => version)), pack.version);
 
+  await page.goto(origin);
   await context.route("**/api/search", async (route) => {
     await route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
   });
@@ -78,7 +81,7 @@ try {
   await context.setOffline(true);
   await page.goto(origin);
   await expect(form).toBeVisible();
-  await expect(page.locator("#offline-settings [role=status]")).toContainText("オフラインで利用できます");
+  await expect(page.locator("#offline-settings")).toHaveCount(0);
   await form.fill("A-b-26");
   await form.press("Enter");
   await expect(page.locator("#chat-log .chat-msg--bot").last().locator("a[href='/a-b-26.html#answer']").first()).toBeVisible();
@@ -104,8 +107,6 @@ try {
   const office = page.locator('#chat-log .chat-candidate-item:has(a[href="/contacts/p-20.html"])').last();
   await expect(office.locator('a[href="tel:0335804111"]')).toBeVisible();
   await expect(office.locator(".result-contact-details")).toContainText("平日9:30～18:15");
-  await page.locator("#contacts > summary").click();
-  await expect(page.locator('#contacts a[href="/contacts/p-20.html"]')).toBeVisible();
   await office.locator('a[href="/contacts/p-20.html"]').click();
   await expect(page.locator("#offline-title")).toHaveText("法務省代表電話番号");
   await expect(page.locator("#offline-content a[href='tel:0335804111']")).toBeVisible();
@@ -116,7 +117,7 @@ try {
   await installed.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
   const app = await installed.newPage();
   await app.goto(origin);
-  await expect(app.locator("#offline-settings [role=status]")).toContainText("オフラインで利用できます", { timeout: 35_000 });
+  await expect.poll(() => app.evaluate(() => caches.match("/data/offline-active").then(Boolean)), { timeout: 35_000 }).toBe(true);
   await installed.close();
   console.log(`FAQ PWA checks passed for ${origin}`);
 } finally {

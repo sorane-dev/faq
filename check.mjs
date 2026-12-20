@@ -43,25 +43,24 @@ try {
   await expect(page.locator("#chat-settings")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "相談窓口を探す" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "AIでFAQを探す（実験）" })).toHaveCount(0);
-  await expect(page.locator(".data-callout p")).toHaveText(multiSource
-    ? /公式出典からFAQを収録/ : /総務省 Govbot の.+版を収録/);
+  await expect(page.locator(".site-nav")).toHaveCount(0);
+  await expect(page.locator("#topics")).toHaveCount(0);
+  await expect(page.locator(".topic-cloud")).toHaveCount(0);
+  await expect(page.locator(".sample-questions")).toHaveCount(0);
+  await expect(page.locator(".data-callout")).toHaveCount(0);
+  await expect(page.locator("#offline-settings")).toHaveCount(0);
+  await expect(page.locator("#contacts")).toHaveCount(0);
   if (expectedSnapshot) await expect(page.locator(".chat-app .summary-count")).toHaveAttribute("data-checked-at", expectedSnapshot);
-  const cloud = page.locator(".topic-cloud");
-  const renderedCounts = await cloud.locator(".topic-card").evaluateAll((links) => links.map((link) => ({
-    topic: link.querySelector(".topic-name").textContent,
-    count: Number(link.querySelector(".topic-count").textContent.replace(/[^0-9]/g, "")),
-    size: parseFloat(getComputedStyle(link.querySelector(".topic-name")).fontSize),
+  await page.locator(".footer-nav").getByRole("link", { name: "FAQデータ", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("FAQデータ");
+  const breakdownCounts = await page.locator(".breakdown-table tbody tr").evaluateAll((rows) => rows.map((row) => ({
+    topic: row.querySelector("th").textContent,
+    count: Number(row.querySelector("td").textContent.replace(/[^0-9]/g, "")),
   })));
-  const orderedCounts = [...renderedCounts].sort((a, b) => b.count - a.count);
-  assert.ok(orderedCounts[0].size > orderedCounts.at(-1).size);
-  assert.ok(orderedCounts.every((entry, i) => i === 0 || entry.size <= orderedCounts[i - 1].size));
-  const faqCount = orderedCounts.reduce((total, entry) => total + entry.count, 0);
+  const faqCount = breakdownCounts.reduce((total, entry) => total + entry.count, 0);
   assert.ok(faqCount > 0);
-  const bars = await page.locator(".coverage meter").evaluateAll((meters) => meters.map((meter) => [meter.value, meter.max]));
-  assert.deepEqual(bars, orderedCounts.slice(0, 5).map(({ count }) => [count, orderedCounts[0].count]));
-  await expect(page.locator(".sample-grid .question-card")).toHaveCount(3);
-  await page.getByRole("link", { name: /高額療養費制度とは何ですか。/ }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("高額療養費制度とは何ですか。");
+  await expect(page.locator(".breakdown-table tfoot td").first()).toHaveText(`${faqCount.toLocaleString("ja-JP")}件`);
+  await expect(page.locator("#offline-settings")).toHaveCount(1);
 
   await page.goto(origin);
   await expect(page.getByLabel("FAQ・窓口を質問")).toBeVisible();
@@ -274,11 +273,11 @@ try {
   assert.ok(dcatResponse.ok());
   assert.match(await dcatResponse.text(), /sorane-government-contacts/);
 
-  await page.goto(new URL("/#contacts", origin).href);
-  await expect(page).toHaveURL(new URL("/#contacts", origin).href);
-  await expect(page.getByRole("heading", { name: "窓口一覧", exact: true })).toHaveCount(0);
-  await expect(page.locator("main > :last-child")).toHaveAttribute("id", "contacts");
+  await page.goto(new URL("/contact-data.html#contacts", origin).href);
+  await expect(page).toHaveURL(new URL("/contact-data.html#contacts", origin).href);
+  await expect(page.getByRole("heading", { name: "窓口一覧・データ", exact: true })).toBeVisible();
   await expect(page.locator("#contacts > summary")).toHaveText("窓口一覧");
+  await page.goto(origin);
   assert.equal(await page.locator("input[type=search]").count(), 1);
   await expect(page.locator(".chat-app .summary-count")).toContainText(`${contactIds.size.toLocaleString("ja-JP")}件の窓口`);
   const indexPath = await page.locator("#chat-form").getAttribute("data-index");
@@ -335,8 +334,9 @@ try {
   await expect(page).toHaveURL(new URL("/contacts/p-20.html#answer", origin).href);
   for (const legacyList of ["/topics/group-44c7d971e9e9-page-2.html", "/contacts/index.html", "/contacts/page-2.html"]) {
     await page.goto(new URL(legacyList, origin).href);
-    await expect(page).toHaveURL(new URL("/#contacts", origin).href);
+    await expect(page).toHaveURL(new URL("/contact-data.html#contacts", origin).href);
   }
+  await page.goto(origin);
   await submitChat(page, "日本企業支援窓口");
   const overseas = lastBot(page).locator('.chat-candidate-item:has(a[href="/contacts/q-2.html"])').first();
   await expect(overseas.locator('a[href="https://www.mofa.go.jp/mofaj/annai/page22_000526.html"]')).toBeVisible();
@@ -449,10 +449,12 @@ try {
   await noScript.goto(origin);
   await expect(noScript.getByLabel("文字サイズ")).toBeHidden();
   await expect(noScript.locator(".chat-noscript")).toBeVisible();
+  await noScript.getByRole("link", { name: "分野別のFAQ" }).click();
+  await expect(noScript).toHaveURL(new URL("/data.html#breakdown", origin).href);
   await noScript.getByRole("link", { name: /子育て/ }).first().click();
   await expect(noScript.getByRole("heading", { level: 1 })).toHaveText("子育て");
-  await noScript.goto(new URL("/#contacts", origin).href);
-  await expect(noScript).toHaveURL(new URL("/#contacts", origin).href);
+  await noScript.goto(new URL("/contact-data.html#contacts", origin).href);
+  await expect(noScript).toHaveURL(new URL("/contact-data.html#contacts", origin).href);
   const disclosure = noScript.locator("details#contacts");
   const officialLinks = disclosure.locator(".official-contact-list a");
   await expect(officialLinks).toHaveCount(directory.directories?.length ?? 0);

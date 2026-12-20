@@ -1,10 +1,10 @@
 import { savedSet } from "./offline-data.mjs";
 
 const section = document.querySelector("#offline-settings");
-if (section && "serviceWorker" in navigator && "caches" in window) {
-  const status = section.querySelector("[role=status]");
-  const save = section.querySelector("#save-offline");
-  const install = section.querySelector("#install-app");
+if ("serviceWorker" in navigator && "caches" in window) {
+  const status = section?.querySelector("[role=status]") ?? null;
+  const save = section?.querySelector("#save-offline") ?? null;
+  const install = section?.querySelector("#install-app") ?? null;
   const installed = matchMedia("(display-mode: standalone)");
   const date = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
   let pending;
@@ -12,10 +12,14 @@ if (section && "serviceWorker" in navigator && "caches" in window) {
   const worker = navigator.serviceWorker.register("/sw.js", { type: "module" });
 
   function show(pack) {
-    status.textContent = pack
-      ? `オフラインで利用できます。データは${date.format(new Date(pack.checkedAt))}確認分。`
-      : "FAQと窓口情報を端末に保存できます。";
-    save.textContent = pack ? "保存データを更新" : "オフライン用データを保存";
+    if (status) {
+      status.textContent = pack
+        ? `オフラインで利用できます。データは${date.format(new Date(pack.checkedAt))}確認分。`
+        : "FAQと窓口情報を端末に保存できます。";
+    }
+    if (save) {
+      save.textContent = pack ? "保存データを更新" : "オフライン用データを保存";
+    }
   }
 
   async function message() {
@@ -38,35 +42,37 @@ if (section && "serviceWorker" in navigator && "caches" in window) {
 
   function prepare(announce) {
     if (pending || !navigator.onLine) return;
-    save.disabled = true;
-    if (announce) status.textContent = "オフライン用データを保存しています。";
+    if (save) save.disabled = true;
+    if (announce && status) status.textContent = "オフライン用データを保存しています。";
     pending = message().then(show).catch(async () => {
       const previous = await savedSet().catch(() => null);
       show(previous);
-      if (announce) status.textContent += " 最新のデータを保存できませんでした。";
+      if (announce && status) status.textContent += " 最新のデータを保存できませんでした。";
     }).finally(() => {
       pending = undefined;
-      save.disabled = false;
+      if (save) save.disabled = false;
     });
   }
 
-  save.addEventListener("click", () => prepare(true));
-  addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    prompt = event;
-    install.hidden = false;
-  });
-  install.addEventListener("click", async () => {
-    if (!prompt) return;
-    install.hidden = true;
-    try {
-      await prompt.prompt();
-    } catch {
-      // The browser can withdraw the install prompt while this page is open.
-    } finally {
-      prompt = undefined;
-    }
-  });
+  save?.addEventListener("click", () => prepare(true));
+  if (install) {
+    addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      prompt = event;
+      install.hidden = false;
+    });
+    install.addEventListener("click", async () => {
+      if (!prompt) return;
+      install.hidden = true;
+      try {
+        await prompt.prompt();
+      } catch {
+        // The browser can withdraw the install prompt while this page is open.
+      } finally {
+        prompt = undefined;
+      }
+    });
+  }
   addEventListener("appinstalled", () => prepare(true));
   addEventListener("online", async () => {
     if (installed.matches || navigator.standalone || await savedSet().catch(() => null)) prepare(false);
@@ -74,13 +80,13 @@ if (section && "serviceWorker" in navigator && "caches" in window) {
   worker.then(async () => {
     const previous = await savedSet().catch(() => null);
     show(previous);
-    section.hidden = false;
+    if (section) section.hidden = false;
     if (installed.matches || navigator.standalone || previous) prepare(!previous);
   }).catch(async () => {
     const previous = await savedSet().catch(() => null);
     if (previous) {
       show(previous);
-      section.hidden = false;
+      if (section) section.hidden = false;
     }
   });
 }
