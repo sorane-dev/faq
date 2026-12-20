@@ -1,0 +1,16 @@
+{
+  "name": "sorane-faq-line-starter",
+  "compatibility_date": "2026-12-07",
+  "main": "worker.mjs",
+  "vars": {
+    "FAQ_BASE_URL": "https://faq.sorane.dev"
+  },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
+  }
+}

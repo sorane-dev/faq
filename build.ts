@@ -659,6 +659,7 @@ html("index.html", site.title, `
       <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
     </div>
   </header>
+  <div id="chat-overlay-picker" class="chat-overlay-picker" hidden></div>
   <div id="chat-ai-banner" class="chat-ai-banner" hidden>
     <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
     <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
@@ -761,6 +762,7 @@ write(join(dist, "embed.html"), `<!DOCTYPE html>
       <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
     </div>
   </header>
+  <div id="chat-overlay-picker" class="chat-overlay-picker" hidden></div>
   <div id="chat-ai-banner" class="chat-ai-banner" hidden>
     <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
     <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>

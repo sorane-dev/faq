@@ -70,3 +70,20 @@ node --import tsx build-overlay-pack.ts examples/municipality-overlay-sample.jso
 ```
 
 また、フォーム属性 `data-overlay-pack="/packs/<packId>/manifest.json"` でも同じローダーが動作するため、外部サイト向け埋め込みウィジェットでも共通仕様として再利用できます。
+
+## 6. CSV からの生成（`csv-overlay.ts`）と自治体選択UI
+
+表計算ソフトの CSV（テンプレート: `examples/municipality-overlay-sample.csv`）から直接オーバーレイパックを生成できます。
+
+```sh
+npm run overlay:csv -- examples/municipality-overlay-sample.csv \
+  --lg-code 999997 \
+  --name 架空モデル市 \
+  --prefecture テスト県 \
+  --postal 99900,99901 \
+  --portal https://example.lg.jp/ \
+  --out-json .sorane/overlay/lg-999997.json \
+  --build-out dist
+```
+
+`/packs/registry.json` に `kind: "overlay"` のパックが登録されている場合のみ、チャット画面上部に郵便番号・自治体名で切り替える UI（`#chat-overlay-picker`）が表示されます。既定の本番ビルド（自治体パック未登録）では非表示のままです。
