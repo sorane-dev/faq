@@ -6,6 +6,19 @@ site:
   favicon: /static/faq-icon-192.png
   open_data:
     dcat_catalog: true
+    datapackage: true
+    csvw: true
+  usage_policy:
+    tdm: allow
+    ai_training: allow
+    ai_input: allow
+    search: allow
+    attribution: true
+    policy_url: https://faq.sorane.dev/data.html#sources
+    show_badge: false
+    assigner:
+      name: 空音
+      url: https://sorane.dev/
 
 build:
   content_dir: .sorane/content
