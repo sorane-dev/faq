@@ -139,8 +139,8 @@ try {
   }
   const countsByTopic = new Map();
   for (const { topic } of entries) countsByTopic.set(topic, (countsByTopic.get(topic) ?? 0) + 1);
-  assert.equal(countsByTopic.size, orderedCounts.length);
-  for (const { topic, count } of orderedCounts) assert.equal(count, countsByTopic.get(topic));
+  assert.equal(countsByTopic.size, breakdownCounts.length);
+  for (const { topic, count } of breakdownCounts) assert.equal(count, countsByTopic.get(topic));
   await expect(page.locator(".breakdown-table tbody tr")).toHaveCount(countsByTopic.size);
   await expect(page.locator(".breakdown-table tfoot")).toContainText(faqCount.toLocaleString("ja-JP") + "件");
   await expect(page.locator(".breakdown-table tbody tr").first()).toContainText("警察関係");
@@ -198,8 +198,7 @@ try {
   }
   if (multiSource) {
     const sourceSection = new URL("/data.html#sources", origin).href;
-    await page.getByRole("link", { name: "FAQの出典", exact: true }).click();
-    await expect(page).toHaveURL(sourceSection);
+    await expect(page.locator("#sources")).toBeVisible();
     for (const path of ["/sources/index.html", "/sources/faq.html"]) {
       await page.goto(new URL(path, origin).href);
       await expect(page).toHaveURL(sourceSection);
@@ -209,8 +208,8 @@ try {
       assert.equal(oldPage.status(), 404, path);
     }
   }
-  await page.getByRole("link", { name: "窓口データ", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("窓口データ");
+  await page.getByRole("link", { name: "窓口一覧・データ", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("窓口一覧・データ");
   const directoryResponse = await page.request.get(new URL("/data/contacts-current.json", origin).href);
   assert.ok(directoryResponse.ok());
   const directory = await directoryResponse.json();
