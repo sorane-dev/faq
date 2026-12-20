@@ -46,6 +46,13 @@ export interface Contact {
   context: string;
   originalLabel: string;
   originalText: string;
+  sourceKind?: "govbot" | "municipal-chatbot";
+  region?: string;
+  prefecture?: string;
+  municipality?: string;
+  sourceUrl?: string;
+  sourceLabel?: string;
+  sourceLicense?: string;
 }
 
 export function contactUrl(id: string): string {

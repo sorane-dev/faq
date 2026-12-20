@@ -105,7 +105,7 @@ try {
   await auditPage(page, "/ (desktop ja-JP PII warning)");
 
   // Static content pages
-  for (const path of ["/a-b-26.html", "/topics/childcare.html", "/data.html", "/contact-data.html", "/contacts/p-20.html", "/accessibility.html", "/privacy.html"]) {
+  for (const path of ["/a-b-26.html", "/topics/childcare.html", "/data.html", "/contact-data.html", "/contacts/p-20.html", "/accessibility.html", "/privacy.html", "/terms.html"]) {
     const res = await page.goto(new URL(path, origin).href, { waitUntil: "domcontentloaded" });
     assert.ok(res && res.ok(), `Expected HTTP 200 for ${path}`);
     await auditPage(page, `${path} (desktop ja-JP)`);

@@ -468,6 +468,24 @@ a.secondary:active {
   padding-block: 0.5rem;
   list-style-position: inside;
 }
+.municipal-chatbots { margin-top: 2rem; }
+.municipal-region {
+  margin-block: 0.75rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+.municipal-region > summary {
+  cursor: pointer;
+  color: var(--link);
+  font-weight: 700;
+  min-height: 44px;
+  padding-block: 0.5rem;
+  list-style-position: inside;
+}
+.municipal-region h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1.0625rem;
+}
 .breadcrumb { margin-block: 1.5rem 0.75rem; color: var(--subtle); font-size: 0.9375rem; }
 .topic-page h1, .dataset-header h1, .contact-page h1 { font-size: clamp(1.75rem, 3.6vw, 2.25rem); }
 .faq-page, .dataset-page, .topic-page, .contact-page { margin-block: 2rem 2.5rem; }
@@ -626,7 +644,7 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
   background: var(--accent);
   color: var(--color-neutral-white);
 }
-.chat-text { margin: 0; }
+.chat-text { margin: 0; white-space: pre-line; }
 
 .chat-status-row {
   display: flex;
@@ -933,6 +951,11 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
   margin-top: 0.85rem;
   padding-top: 0.65rem;
   border-top: 1px solid var(--line);
+}
+.chat-contacts-wrap:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 .chat-noscript {
   margin: 0;

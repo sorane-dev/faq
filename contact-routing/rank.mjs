@@ -19,6 +19,7 @@ export function exactContacts(records, query) {
 }
 
 export function needsLocalOffice(query) {
+  if (/チャットボット|chatbot/i.test(query)) return false;
   return /(?:市|区|町|村)役所|(?:都|道|府|県)庁|運転免許センター/.test(query) &&
     /窓口|担当|電話|番号|予約|申し込|発行|連絡|混雑/.test(query);
 }

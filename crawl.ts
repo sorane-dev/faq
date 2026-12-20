@@ -10,6 +10,7 @@ import { unified } from "unified";
 import { findCatalogResource } from "./catalog.ts";
 import { getGovernment, getHtml } from "./fetch-government.ts";
 import { governmentUrl, govbotSource, type Collection, type Entry, type FaqSource, type Snapshot } from "./model.ts";
+import { collectMunicipalChatbots } from "./municipal-chatbots.ts";
 
 const html = unified().use(rehypeParse);
 const digital = "https://www.digital.go.jp";
@@ -272,7 +273,11 @@ async function collectPages(): Promise<{ sources: FaqSource[]; entries: Entry[] 
 
 if (import.meta.main) {
   const output = process.argv[2] ?? join(import.meta.dirname, ".sorane", "collection.json");
-  const [govbot, { sources, entries }] = await Promise.all([collectGovbot(), collectPages()]);
+  const [govbot, { sources, entries }, municipalChatbots] = await Promise.all([
+    collectGovbot(),
+    collectPages(),
+    collectMunicipalChatbots(),
+  ]);
   const additional = await collectCandidateSources([...govbot.entries, ...entries], sources);
   const collection: Collection = {
     checkedAt: new Date().toISOString(),
@@ -280,10 +285,11 @@ if (import.meta.main) {
     sources: [...sources, ...additional.sources],
     entries: [...entries, ...additional.entries],
     references: additional.references,
+    municipalChatbots,
   };
   await mkdir(dirname(output), { recursive: true });
   const temporary = output + "." + process.pid + ".tmp";
   await writeFile(temporary, JSON.stringify(collection));
   await rename(temporary, output);
-  console.log(`Collected ${govbot.entries.length + collection.entries.length} records from ${1 + collection.sources.length} official sources`);
+  console.log(`Collected ${govbot.entries.length + collection.entries.length} records and ${municipalChatbots.entries.length} municipal chatbots from ${1 + collection.sources.length} official sources`);
 }

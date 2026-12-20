@@ -1,0 +1,2097 @@
+{
+  "sourceUrl": "https://www.govbot.go.jp/scenarios/ja/other_chatbot_ja.json",
+  "pageUrl": "https://www.govbot.go.jp/#/",
+  "fetchedAt": "2026-12-20T05:08:34.132Z",
+  "entries": [
+    {
+      "id": "muni-cb-cfbbf8d170",
+      "region": "北海道・東北",
+      "prefecture": "北海道",
+      "municipality": "北海道",
+      "links": [
+        {
+          "label": "北海道チャットボットサービス",
+          "url": "https://bootes.bcc-chatbot.services/cb/vQbg-Qceu/main"
+        },
+        {
+          "label": "北海道チャットボットサービス（教育委員会）",
+          "url": "https://bootes.bcc-chatbot.services/cb/UCAU-rwSm/main"
+        },
+        {
+          "label": "北海道チャットボットサービス（人事委員会）",
+          "url": "https://bootes.bcc-chatbot.services/cb/vAuA-Drtd/main"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<北海道チャットボットサービス,https://bootes.bcc-chatbot.services/cb/vQbg-Qceu/main>\n▸<北海道チャットボットサービス（教育委員会）,https://bootes.bcc-chatbot.services/cb/UCAU-rwSm/main>\n▸<北海道チャットボットサービス（人事委員会）,https://bootes.bcc-chatbot.services/cb/vAuA-Drtd/main>"
+    },
+    {
+      "id": "muni-cb-44714fbc6a",
+      "region": "北海道・東北",
+      "prefecture": "北海道",
+      "municipality": "札幌市",
+      "links": [
+        {
+          "label": "さっぽろ子育てAIチャットボット",
+          "url": "https://webchat.bebot.io/chat/8c8384b7"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<さっぽろ子育てAIチャットボット,https://webchat.bebot.io/chat/8c8384b7>"
+    },
+    {
+      "id": "muni-cb-30102edc9f",
+      "region": "北海道・東北",
+      "prefecture": "北海道",
+      "municipality": "旭川市",
+      "links": [
+        {
+          "label": "旭川市チャットボット",
+          "url": "https://www.city.asahikawa.hokkaido.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<旭川市チャットボット,https://www.city.asahikawa.hokkaido.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-05a3546d01",
+      "region": "北海道・東北",
+      "prefecture": "北海道",
+      "municipality": "苫小牧市",
+      "links": [
+        {
+          "label": "苫小牧市AIチャットボット",
+          "url": "https://www.city.tomakomai.hokkaido.jp/"
+        },
+        {
+          "label": "苫小牧市LINE公式アカウント",
+          "url": "https://www.city.tomakomai.hokkaido.jp/shisei/koho/tomakomai/newline.html"
+        }
+      ],
+      "notes": [
+        "画面右下のバナーをクリックすると、チャットボットが表示されます",
+        "苫小牧市のさまざまな情報を発信しています。ぜひご登録ください！"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<苫小牧市AIチャットボット,https://www.city.tomakomai.hokkaido.jp/>\n※　画面右下のバナーをクリックすると、チャットボットが表示されます\n▸<苫小牧市LINE公式アカウント,https://www.city.tomakomai.hokkaido.jp/shisei/koho/tomakomai/newline.html>\n※　苫小牧市のさまざまな情報を発信しています。ぜひご登録ください！"
+    },
+    {
+      "id": "muni-cb-4c66784534",
+      "region": "北海道・東北",
+      "prefecture": "北海道",
+      "municipality": "積丹町",
+      "links": [
+        {
+          "label": "積丹町チャット相談サービス",
+          "url": "https://www.town.shakotan.lg.jp/"
+        },
+        {
+          "label": "積丹町公式ＬＩＮＥアカウント",
+          "url": "https://lin.ee/iacRBBh"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。",
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<積丹町チャット相談サービス,https://www.town.shakotan.lg.jp/>\n※　チャットボットがポップアップで表示されます。\n▸<積丹町公式ＬＩＮＥアカウント,https://lin.ee/iacRBBh>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-401ee92c1f",
+      "region": "北海道・東北",
+      "prefecture": "北海道",
+      "municipality": "上士幌町",
+      "links": [
+        {
+          "label": "かみしほろチャットボット",
+          "url": "https://www.kamishihoro.jp/page/00000321"
+        },
+        {
+          "label": "上士幌町公式LINEアカウント",
+          "url": "https://www.kamishihoro.jp/files/up/0002/00008036_1640232742.pdf"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。",
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<かみしほろチャットボット,https://www.kamishihoro.jp/page/00000321>\n※　チャットボットがポップアップで表示されます。\n▸<上士幌町公式LINEアカウント,https://www.kamishihoro.jp/files/up/0002/00008036_1640232742.pdf>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-20bafafa31",
+      "region": "北海道・東北",
+      "prefecture": "青森県",
+      "municipality": "青森県",
+      "links": [
+        {
+          "label": "青森県AIチャットボット",
+          "url": "https://www.pref.aomori.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<青森県AIチャットボット,https://www.pref.aomori.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-1e527ff766",
+      "region": "北海道・東北",
+      "prefecture": "青森県",
+      "municipality": "三沢市",
+      "links": [
+        {
+          "label": "みさわしつじ",
+          "url": "https://misawa-iju.com/#line"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<みさわしつじ,https://misawa-iju.com/#line>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-460f03b079",
+      "region": "北海道・東北",
+      "prefecture": "岩手県",
+      "municipality": "花巻市",
+      "links": [
+        {
+          "label": "フラワーロールちゃん",
+          "url": "https://www.city.hanamaki.iwate.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<フラワーロールちゃん,https://www.city.hanamaki.iwate.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-9af33fc347",
+      "region": "北海道・東北",
+      "prefecture": "岩手県",
+      "municipality": "一関市",
+      "links": [
+        {
+          "label": "一関AI",
+          "url": "https://www.city.ichinoseki.iwate.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<一関AI,https://www.city.ichinoseki.iwate.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-f3a955df09",
+      "region": "北海道・東北",
+      "prefecture": "岩手県",
+      "municipality": "釜石市",
+      "links": [
+        {
+          "label": "釜石市AIチャットボット",
+          "url": "https://sb.ai-chat.jp/webchat/city_kamaishi/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<釜石市AIチャットボット,https://sb.ai-chat.jp/webchat/city_kamaishi/>"
+    },
+    {
+      "id": "muni-cb-9555368c42",
+      "region": "北海道・東北",
+      "prefecture": "岩手県",
+      "municipality": "奥州市",
+      "links": [
+        {
+          "label": "奥州市AIチャットボット",
+          "url": "https://www.city.oshu.iwate.jp/soshiki/1/1002/9/2/428.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<奥州市AIチャットボット,https://www.city.oshu.iwate.jp/soshiki/1/1002/9/2/428.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-cfca5c6521",
+      "region": "北海道・東北",
+      "prefecture": "秋田県",
+      "municipality": "秋田市",
+      "links": [
+        {
+          "label": "秋田市公式LINE",
+          "url": "https://www.city.akita.lg.jp/shisei/koho/1012541/1041483.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<秋田市公式LINE,https://www.city.akita.lg.jp/shisei/koho/1012541/1041483.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-7521580665",
+      "region": "北海道・東北",
+      "prefecture": "秋田県",
+      "municipality": "湯沢市",
+      "links": [
+        {
+          "label": "こまちちゃん",
+          "url": "https://www.city-yuzawa.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<こまちちゃん,https://www.city-yuzawa.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-6b4684164c",
+      "region": "北海道・東北",
+      "prefecture": "山形県",
+      "municipality": "山形市",
+      "links": [
+        {
+          "label": "山形市LINE公式アカウント",
+          "url": "https://www.city.yamagata-yamagata.lg.jp/shiseijoho/koho/1008124/1003815.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<山形市LINE公式アカウント,https://www.city.yamagata-yamagata.lg.jp/shiseijoho/koho/1008124/1003815.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-9442fbff9a",
+      "region": "北海道・東北",
+      "prefecture": "山形県",
+      "municipality": "村山市",
+      "links": [
+        {
+          "label": "村山市公式LINE",
+          "url": "https://www.city.murayama.lg.jp/shisei/kokoku/kousikiline.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<村山市公式LINE,https://www.city.murayama.lg.jp/shisei/kokoku/kousikiline.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-16e0d4ddef",
+      "region": "北海道・東北",
+      "prefecture": "山形県",
+      "municipality": "南陽市",
+      "links": [
+        {
+          "label": "AIチャットボット",
+          "url": "http://www.city.nanyo.yamagata.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIチャットボット,http://www.city.nanyo.yamagata.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-f0ecb19c05",
+      "region": "北海道・東北",
+      "prefecture": "福島県",
+      "municipality": "郡山市",
+      "links": [
+        {
+          "label": "郡山市チャットボット",
+          "url": "https://www.city.koriyama.lg.jp/site/userguide/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<郡山市チャットボット,https://www.city.koriyama.lg.jp/site/userguide/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-84d289a9eb",
+      "region": "北海道・東北",
+      "prefecture": "福島県",
+      "municipality": "楢葉町",
+      "links": [
+        {
+          "label": "楢葉町公式ＬＩＮＥアカウント",
+          "url": "https://www.town.naraha.lg.jp/admin/007163.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<楢葉町公式ＬＩＮＥアカウント,https://www.town.naraha.lg.jp/admin/007163.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-a25b8b0f86",
+      "region": "関東甲信越",
+      "prefecture": "茨城県",
+      "municipality": "茨城県",
+      "links": [
+        {
+          "label": "いばらきチャットボット",
+          "url": "https://www.pref.ibaraki.jp/somu/gyosei/kaikaku/210412chatbot.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<いばらきチャットボット,https://www.pref.ibaraki.jp/somu/gyosei/kaikaku/210412chatbot.html>"
+    },
+    {
+      "id": "muni-cb-27cb0c7677",
+      "region": "関東甲信越",
+      "prefecture": "茨城県",
+      "municipality": "土浦市",
+      "links": [
+        {
+          "label": "TSUCHIURA CITY CHATBOT",
+          "url": "https://www.city.tsuchiura.lg.jp/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<TSUCHIURA CITY CHATBOT,https://www.city.tsuchiura.lg.jp/>"
+    },
+    {
+      "id": "muni-cb-1be07bd4b0",
+      "region": "関東甲信越",
+      "prefecture": "茨城県",
+      "municipality": "古河市",
+      "links": [
+        {
+          "label": "AIスタッフ（しつぎおとうふ）",
+          "url": "https://www.city.ibaraki-koga.lg.jp/index.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIスタッフ（しつぎおとうふ）,https://www.city.ibaraki-koga.lg.jp/index.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-43201d412b",
+      "region": "関東甲信越",
+      "prefecture": "茨城県",
+      "municipality": "つくば市",
+      "links": [
+        {
+          "label": "つくば市チャットボット",
+          "url": "https://www.city.tsukuba.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<つくば市チャットボット,https://www.city.tsukuba.lg.jp>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-9c07cf9e59",
+      "region": "関東甲信越",
+      "prefecture": "茨城県",
+      "municipality": "鹿嶋市",
+      "links": [
+        {
+          "label": "ナスカちゃん",
+          "url": "https://www.city.kashima.ibaraki.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<ナスカちゃん,https://www.city.kashima.ibaraki.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-d4b0137d67",
+      "region": "関東甲信越",
+      "prefecture": "茨城県",
+      "municipality": "小美玉市",
+      "links": [
+        {
+          "label": "小美玉市AIチャットボット",
+          "url": "https://www.city.omitama.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<小美玉市AIチャットボット,https://www.city.omitama.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-a7eecb600b",
+      "region": "関東甲信越",
+      "prefecture": "栃木県",
+      "municipality": "栃木県",
+      "links": [
+        {
+          "label": "とちぎAIコンシェルジュ",
+          "url": "https://www.pref.tochigi.lg.jp/index.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。栃木県のマスコットキャラクター「とちまるくん」をクリック"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<とちぎAIコンシェルジュ,https://www.pref.tochigi.lg.jp/index.html>\n※　チャットボットがポップアップで表示されます。栃木県のマスコットキャラクター「とちまるくん」をクリック"
+    },
+    {
+      "id": "muni-cb-e81b1936b7",
+      "region": "関東甲信越",
+      "prefecture": "栃木県",
+      "municipality": "宇都宮市",
+      "links": [
+        {
+          "label": "教えてミヤリー",
+          "url": "https://www.city.utsunomiya.lg.jp/kosodate/kosodate/shien/1022084.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<教えてミヤリー,https://www.city.utsunomiya.lg.jp/kosodate/kosodate/shien/1022084.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-c11380d57e",
+      "region": "関東甲信越",
+      "prefecture": "栃木県",
+      "municipality": "真岡市",
+      "links": [
+        {
+          "label": "真岡市 AIチャットボット",
+          "url": "https://agent.panorama-ai.net/ja/chatagent/moka/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<真岡市 AIチャットボット,https://agent.panorama-ai.net/ja/chatagent/moka/>"
+    },
+    {
+      "id": "muni-cb-e9dd824788",
+      "region": "関東甲信越",
+      "prefecture": "群馬県",
+      "municipality": "伊勢崎市",
+      "links": [
+        {
+          "label": "伊勢崎市AIチャットボット",
+          "url": "https://city-isesakikcjztd.amie-bot.com/helpbot/chat/ZQT095"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<伊勢崎市AIチャットボット,https://city-isesakikcjztd.amie-bot.com/helpbot/chat/ZQT095>"
+    },
+    {
+      "id": "muni-cb-84ce58abd6",
+      "region": "関東甲信越",
+      "prefecture": "群馬県",
+      "municipality": "安中市",
+      "links": [
+        {
+          "label": "安中市AIチャットボット",
+          "url": "https://www.city.annaka.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<安中市AIチャットボット,https://www.city.annaka.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-1d81622718",
+      "region": "関東甲信越",
+      "prefecture": "群馬県",
+      "municipality": "中之条町",
+      "links": [
+        {
+          "label": "中之条町公式LINEアカウント",
+          "url": "https://www.town.nakanojo.gunma.jp/site/jouhou/4571.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<中之条町公式LINEアカウント,https://www.town.nakanojo.gunma.jp/site/jouhou/4571.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-49d02db5c4",
+      "region": "関東甲信越",
+      "prefecture": "群馬県",
+      "municipality": "大泉町",
+      "links": [
+        {
+          "label": "チャットで相談！",
+          "url": "https://www.town.oizumi.gunma.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<チャットで相談！,https://www.town.oizumi.gunma.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-ef118934f4",
+      "region": "関東甲信越",
+      "prefecture": "埼玉県",
+      "municipality": "さいたま市",
+      "links": [
+        {
+          "label": "さいたま市保育関連AIチャットボット",
+          "url": "https://www.city.saitama.lg.jp/003/001/009/p083697.html"
+        },
+        {
+          "label": "さいたま市よくある質問AIチャットボット",
+          "url": "https://supportbot-admin.userlocal.jp/pages/a6bcb9edd55c7a39fb89"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<さいたま市保育関連AIチャットボット,https://www.city.saitama.lg.jp/003/001/009/p083697.html>\n※　チャットボットがポップアップで表示されます。\n▸<さいたま市よくある質問AIチャットボット,https://supportbot-admin.userlocal.jp/pages/a6bcb9edd55c7a39fb89>"
+    },
+    {
+      "id": "muni-cb-9ccd0035a4",
+      "region": "関東甲信越",
+      "prefecture": "埼玉県",
+      "municipality": "鴻巣市",
+      "links": [
+        {
+          "label": "鴻巣市ＡＩチャットボット",
+          "url": "https://www.city.kounosu.saitama.jp/page/2957.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<鴻巣市ＡＩチャットボット,https://www.city.kounosu.saitama.jp/page/2957.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-9f37d06978",
+      "region": "関東甲信越",
+      "prefecture": "埼玉県",
+      "municipality": "戸田市",
+      "links": [
+        {
+          "label": "戸田市 住民向け生成AI応答サービス",
+          "url": "https://harvest-ctc.jp/tod001/AppZoo/webchat/?endPoint=cS709T"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<戸田市 住民向け生成AI応答サービス,https://harvest-ctc.jp/tod001/AppZoo/webchat/?endPoint=cS709T>"
+    },
+    {
+      "id": "muni-cb-454e8e580b",
+      "region": "関東甲信越",
+      "prefecture": "埼玉県",
+      "municipality": "新座市",
+      "links": [
+        {
+          "label": "新座市AIチャットボット",
+          "url": "https://supportbot-admin.userlocal.jp/pages/dd1e11db829ce413fe3d"
+        },
+        {
+          "label": "ごみ分別アプリ「さんあ～る」",
+          "url": "https://www.city.niiza.lg.jp/site/apri/gomibunbetsuapuri-sana-ru.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはアプリのダウンロードが必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<新座市AIチャットボット,https://supportbot-admin.userlocal.jp/pages/dd1e11db829ce413fe3d>\n▸<ごみ分別アプリ「さんあ～る」,https://www.city.niiza.lg.jp/site/apri/gomibunbetsuapuri-sana-ru.html>\n※　ご利用にはアプリのダウンロードが必要です。"
+    },
+    {
+      "id": "muni-cb-cf4123f149",
+      "region": "関東甲信越",
+      "prefecture": "埼玉県",
+      "municipality": "坂戸市",
+      "links": [
+        {
+          "label": "坂戸市「さかろん」",
+          "url": "https://supportbot-admin.userlocal.jp/pages/14342e07b36dbefd39ed"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<坂戸市「さかろん」,https://supportbot-admin.userlocal.jp/pages/14342e07b36dbefd39ed>"
+    },
+    {
+      "id": "muni-cb-3059e15d7d",
+      "region": "関東甲信越",
+      "prefecture": "千葉県",
+      "municipality": "千葉市",
+      "links": [
+        {
+          "label": "千葉市AIチャットボット",
+          "url": "https://callcenter-chibacity.ai8341.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<千葉市AIチャットボット,https://callcenter-chibacity.ai8341.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-f07774af0d",
+      "region": "関東甲信越",
+      "prefecture": "千葉県",
+      "municipality": "館山市",
+      "links": [
+        {
+          "label": "館山市LINE公式アカウント",
+          "url": "https://page.line.me/558pcafa?openQrModal=true"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<館山市LINE公式アカウント,https://page.line.me/558pcafa?openQrModal=true>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-dffd698d2c",
+      "region": "関東甲信越",
+      "prefecture": "千葉県",
+      "municipality": "松戸市",
+      "links": [
+        {
+          "label": "松戸市生成AI総合案内チャットボット",
+          "url": "https://tazunavi.com/matsudo-cb/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<松戸市生成AI総合案内チャットボット,https://tazunavi.com/matsudo-cb/>"
+    },
+    {
+      "id": "muni-cb-412684f6fd",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "東京都",
+      "links": [
+        {
+          "label": "チャットボット総合案内",
+          "url": "https://www.chatbot.metro.tokyo.lg.jp/bctrl254-standard/01_sougou_jpn/chat-ui/core/html/chat.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<チャットボット総合案内,https://www.chatbot.metro.tokyo.lg.jp/bctrl254-standard/01_sougou_jpn/chat-ui/core/html/chat.html>"
+    },
+    {
+      "id": "muni-cb-b1d863bc35",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "港区",
+      "links": [
+        {
+          "label": "港区AIチャット",
+          "url": "https://storageoption-a258-jpe.chordship.global.fujitsu.com/bctrl162-standard/minato_main/chat-ui/core/html/chat.html?t=1&cd=2&h=https://www.city.minato.tokyo.jp"
+        },
+        {
+          "label": "まちの子育てAIパートナー",
+          "url": "https://www.city.minato.tokyo.jp/dejitarukaikakutan/line-shinsei.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<港区AIチャット,https://storageoption-a258-jpe.chordship.global.fujitsu.com/bctrl162-standard/minato_main/chat-ui/core/html/chat.html?t=1&cd=2&h=https://www.city.minato.tokyo.jp>\n▸<まちの子育てAIパートナー,https://www.city.minato.tokyo.jp/dejitarukaikakutan/line-shinsei.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-1e8ad08504",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "新宿区",
+      "links": [
+        {
+          "label": "新宿区総合案内用AIチャットボット",
+          "url": "https://aires.ai.optim.cloud/knowledges/868ef249-5583-4af2-96b7-f311d1dc21c8"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<新宿区総合案内用AIチャットボット,https://aires.ai.optim.cloud/knowledges/868ef249-5583-4af2-96b7-f311d1dc21c8>"
+    },
+    {
+      "id": "muni-cb-42725483d5",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "台東区",
+      "links": [
+        {
+          "label": "台東区AIチャットボット",
+          "url": "https://public-edia.com/webchat/city_taito/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<台東区AIチャットボット,https://public-edia.com/webchat/city_taito/>"
+    },
+    {
+      "id": "muni-cb-7111df7ab4",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "江東区",
+      "links": [
+        {
+          "label": "江東区AIチャットボット",
+          "url": "https://supportbot-admin.userlocal.jp/pages/1581897566e7171f279f"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<江東区AIチャットボット,https://supportbot-admin.userlocal.jp/pages/1581897566e7171f279f>"
+    },
+    {
+      "id": "muni-cb-18859643e6",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "渋谷区",
+      "links": [
+        {
+          "label": "渋谷区生成AIチャットボット",
+          "url": "https://shibuya-aichat.jp/sbcb"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<渋谷区生成AIチャットボット,https://shibuya-aichat.jp/sbcb>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-a2de9c2ab8",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "練馬区",
+      "links": [
+        {
+          "label": "練馬区のAIチャットボット",
+          "url": "https://p1.govtech-express.com/webui/1654879105?surv.ey=a0OQ800000FGFgn"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<練馬区のAIチャットボット,https://p1.govtech-express.com/webui/1654879105?surv.ey=a0OQ800000FGFgn>"
+    },
+    {
+      "id": "muni-cb-4377cce8ce",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "八王子市",
+      "links": [
+        {
+          "label": "八王子市総合案内チャットボット",
+          "url": "https://www.city.hachioji.tokyo.jp/online/ai/p029791.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<八王子市総合案内チャットボット,https://www.city.hachioji.tokyo.jp/online/ai/p029791.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-b10130bb9e",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "青梅市",
+      "links": [
+        {
+          "label": "青梅市ＡＩチャットボット（ごみ分別）",
+          "url": "https://www.city.ome.tokyo.jp/soshiki/23/2351.html"
+        },
+        {
+          "label": "青梅市ＡＩチャットボット（小中学校の通学区域）",
+          "url": "https://www.city.ome.tokyo.jp/site/ome-tky/2494.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<青梅市ＡＩチャットボット（ごみ分別）,https://www.city.ome.tokyo.jp/soshiki/23/2351.html>\n▸<青梅市ＡＩチャットボット（小中学校の通学区域）,https://www.city.ome.tokyo.jp/site/ome-tky/2494.html>"
+    },
+    {
+      "id": "muni-cb-ca37463a70",
+      "region": "関東甲信越",
+      "prefecture": "東京都",
+      "municipality": "府中市",
+      "links": [
+        {
+          "label": "総合窓口課AIチャットボット",
+          "url": "https://www.city.fuchu.tokyo.jp/kurashi/tetuduki/aichatbot.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<総合窓口課AIチャットボット,https://www.city.fuchu.tokyo.jp/kurashi/tetuduki/aichatbot.html>"
+    },
+    {
+      "id": "muni-cb-2926a6ea87",
+      "region": "関東甲信越",
+      "prefecture": "神奈川県",
+      "municipality": "横浜市",
+      "links": [
+        {
+          "label": "横浜市チャットサポート",
+          "url": "https://www.shisei-cc.city.yokohama.lg.jp/chat"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<横浜市チャットサポート,https://www.shisei-cc.city.yokohama.lg.jp/chat>"
+    },
+    {
+      "id": "muni-cb-20e741514c",
+      "region": "関東甲信越",
+      "prefecture": "神奈川県",
+      "municipality": "川崎市",
+      "links": [
+        {
+          "label": "川崎市AIチャットボット",
+          "url": "https://kawasaki.chatbot-gate.com/chatbot.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<川崎市AIチャットボット,https://kawasaki.chatbot-gate.com/chatbot.html>"
+    },
+    {
+      "id": "muni-cb-74158478d7",
+      "region": "関東甲信越",
+      "prefecture": "神奈川県",
+      "municipality": "相模原市",
+      "links": [
+        {
+          "label": "相模原市AIチャットボット",
+          "url": "https://city-sagamihara.nicotto-talk.jp/contents/index.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<相模原市AIチャットボット,https://city-sagamihara.nicotto-talk.jp/contents/index.html>"
+    },
+    {
+      "id": "muni-cb-44b27e8c46",
+      "region": "関東甲信越",
+      "prefecture": "神奈川県",
+      "municipality": "平塚市",
+      "links": [
+        {
+          "label": "平塚市トップページ",
+          "url": "https://www.city.hiratsuka.kanagawa.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<平塚市トップページ,https://www.city.hiratsuka.kanagawa.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-4ffc1f2297",
+      "region": "関東甲信越",
+      "prefecture": "神奈川県",
+      "municipality": "清川村",
+      "links": [
+        {
+          "label": "清川村チャットボット「きよりゅんに聞く！」",
+          "url": "https://www.town.kiyokawa.kanagawa.jp/index.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<清川村チャットボット「きよりゅんに聞く！」,https://www.town.kiyokawa.kanagawa.jp/index.html>"
+    },
+    {
+      "id": "muni-cb-5949a19319",
+      "region": "関東甲信越",
+      "prefecture": "山梨県",
+      "municipality": "甲斐市",
+      "links": [
+        {
+          "label": "かいさぽなび（スマートフォン向け）",
+          "url": "https://liff.line.me/2007900138-lZWbmpO7?page=survey_launcher&channel_id=1656086981&liff_id=2007900138-lZWbmpO7&survey_id=a0ORA00000F8lp7"
+        },
+        {
+          "label": "かいさぽなび（パソコン向け）",
+          "url": "https://p4.govtech-express.com/webui/1656086981?survey=a0ORA00000F8lp72AB"
+        }
+      ],
+      "notes": [
+        "市公式LINE画面に移ります。利用のためには市公式LINEのお友達登録が必要です。"
+      ],
+      "description": "かいさぽなび\n「悩み事があるけどだれにも相談できない」「相談場所が分からなくてひとりで悩みを抱えている」このような悩みを抱えている方が、抱えている悩み事や困りごとに合った制度や相談窓口を探すためのツールです。いくつかの質問に答えていただくことにより、あなたの状況に合った支援を探すことができます。相談窓口だけでなく、活用できる制度やサービスについてもご案内しています。",
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸かいさぽなび\n「悩み事があるけどだれにも相談できない」「相談場所が分からなくてひとりで悩みを抱えている」このような悩みを抱えている方が、抱えている悩み事や困りごとに合った制度や相談窓口を探すためのツールです。いくつかの質問に答えていただくことにより、あなたの状況に合った支援を探すことができます。相談窓口だけでなく、活用できる制度やサービスについてもご案内しています。\n\n▸スマートフォンにて操作する方は<こちら,https://liff.line.me/2007900138-lZWbmpO7?page=survey_launcher&channel_id=1656086981&liff_id=2007900138-lZWbmpO7&survey_id=a0ORA00000F8lp7>から\n※市公式LINE画面に移ります。利用のためには市公式LINEのお友達登録が必要です。\n▸パソコンにて操作する方は<こちら,https://p4.govtech-express.com/webui/1656086981?survey=a0ORA00000F8lp72AB>から"
+    },
+    {
+      "id": "muni-cb-3b90eb41d4",
+      "region": "関東甲信越",
+      "prefecture": "山梨県",
+      "municipality": "笛吹市",
+      "links": [
+        {
+          "label": "AI相談 TazuNavi",
+          "url": "https://tazunavi.com/fuefuki-yn/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AI相談 TazuNavi,https://tazunavi.com/fuefuki-yn/>"
+    },
+    {
+      "id": "muni-cb-59744ff4f6",
+      "region": "関東甲信越",
+      "prefecture": "長野県",
+      "municipality": "長野県",
+      "links": [
+        {
+          "label": "長野県公式ホームページ　チャットボット",
+          "url": "https://www.pref.nagano.lg.jp/koho/kensei/koho/homepage/chatbot.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<長野県公式ホームページ　チャットボット,https://www.pref.nagano.lg.jp/koho/kensei/koho/homepage/chatbot.html>"
+    },
+    {
+      "id": "muni-cb-f2907e32cf",
+      "region": "関東甲信越",
+      "prefecture": "長野県",
+      "municipality": "千曲市",
+      "links": [
+        {
+          "label": "千曲市AIチャットボット",
+          "url": "https://www.city.chikuma.lg.jp/soshiki/johoseisaku/denshigyosei_dxsuishin/5759.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<千曲市AIチャットボット,https://www.city.chikuma.lg.jp/soshiki/johoseisaku/denshigyosei_dxsuishin/5759.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-8589268ab9",
+      "region": "関東甲信越",
+      "prefecture": "長野県",
+      "municipality": "立科町",
+      "links": [
+        {
+          "label": "立科町チャットボット",
+          "url": "https://share.public-edia.com/webchat/town_tateshina/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<立科町チャットボット,https://share.public-edia.com/webchat/town_tateshina/>"
+    },
+    {
+      "id": "muni-cb-5a8c94ebe1",
+      "region": "関東甲信越",
+      "prefecture": "長野県",
+      "municipality": "宮田村",
+      "links": [
+        {
+          "label": "宮田村チャットボット",
+          "url": "https://iju-edia.com/webchat/go2miyada/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<宮田村チャットボット,https://iju-edia.com/webchat/go2miyada/>"
+    },
+    {
+      "id": "muni-cb-be898189d5",
+      "region": "関東甲信越",
+      "prefecture": "新潟県",
+      "municipality": "新潟市",
+      "links": [
+        {
+          "label": "新潟市こたえてAIチャットボット",
+          "url": "https://www.city.niigata.lg.jp/index.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<新潟市こたえてAIチャットボット,https://www.city.niigata.lg.jp/index.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-4712592ed8",
+      "region": "東海・北陸",
+      "prefecture": "石川県",
+      "municipality": "金沢市",
+      "links": [
+        {
+          "label": "AI活用行政情報自動案内システム(AIチャットボット)",
+          "url": "https://www4.city.kanazawa.lg.jp/shiseijoho/denshigyosei/AIchattobotto/12878.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AI活用行政情報自動案内システム(AIチャットボット),https://www4.city.kanazawa.lg.jp/shiseijoho/denshigyosei/AIchattobotto/12878.html>"
+    },
+    {
+      "id": "muni-cb-05b37e281c",
+      "region": "東海・北陸",
+      "prefecture": "福井県",
+      "municipality": "福井県",
+      "links": [
+        {
+          "label": "福井県県民相談チャットボット",
+          "url": "https://obot-ai.com/bot/kurashinavi/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<福井県県民相談チャットボット,https://obot-ai.com/bot/kurashinavi/>"
+    },
+    {
+      "id": "muni-cb-733f57525f",
+      "region": "東海・北陸",
+      "prefecture": "福井県",
+      "municipality": "越前町",
+      "links": [
+        {
+          "label": "AIチャットボット",
+          "url": "https://embed.chatbot.digital.ricoh.com/townechizen/app/index.html"
+        },
+        {
+          "label": "越前町公式LINE",
+          "url": "https://www.town.echizen.fukui.jp/chousei/05/03/p005532.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIチャットボット,https://embed.chatbot.digital.ricoh.com/townechizen/app/index.html>\n▸<越前町公式LINE,https://www.town.echizen.fukui.jp/chousei/05/03/p005532.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-0813eaf555",
+      "region": "東海・北陸",
+      "prefecture": "岐阜県",
+      "municipality": "岐阜県",
+      "links": [
+        {
+          "label": "AIナビゲーター",
+          "url": "https://www.pref.gifu.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIナビゲーター,https://www.pref.gifu.lg.jp/>\n※チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-a2e4a8a3f7",
+      "region": "東海・北陸",
+      "prefecture": "岐阜県",
+      "municipality": "輪之内町",
+      "links": [
+        {
+          "label": "AIスタッフ「しつぎおとうふ」",
+          "url": "https://town.wanouchi.gifu.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIスタッフ「しつぎおとうふ」,https://town.wanouchi.gifu.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-cfeb644f1e",
+      "region": "東海・北陸",
+      "prefecture": "岐阜県",
+      "municipality": "川辺町",
+      "links": [
+        {
+          "label": "AIスタッフ「しつぎおとうふ」",
+          "url": "https://www.kawabe-gifu.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIスタッフ「しつぎおとうふ」,https://www.kawabe-gifu.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-6b522f5575",
+      "region": "東海・北陸",
+      "prefecture": "岐阜県",
+      "municipality": "東白川村",
+      "links": [
+        {
+          "label": "AIスタッフ「しつぎおとうふ」",
+          "url": "https://www.vill.higashishirakawa.gifu.jp//"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIスタッフ「しつぎおとうふ」,https://www.vill.higashishirakawa.gifu.jp//>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-518cc1351a",
+      "region": "東海・北陸",
+      "prefecture": "静岡県",
+      "municipality": "静岡市",
+      "links": [
+        {
+          "label": "AIコンシェルジュ",
+          "url": "https://www.city.shizuoka.lg.jp/s8957/s013936.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIコンシェルジュ,https://www.city.shizuoka.lg.jp/s8957/s013936.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-7fed59056e",
+      "region": "東海・北陸",
+      "prefecture": "静岡県",
+      "municipality": "浜松市",
+      "links": [
+        {
+          "label": "浜松市LINEチャットボット",
+          "url": "https://www.city.hamamatsu.shizuoka.jp/koho2/pr/line/tetsuzuki.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<浜松市LINEチャットボット,https://www.city.hamamatsu.shizuoka.jp/koho2/pr/line/tetsuzuki.html>\n※　ご利用にはLINEの友だち登録が必要です"
+    },
+    {
+      "id": "muni-cb-2e9c95f84e",
+      "region": "東海・北陸",
+      "prefecture": "静岡県",
+      "municipality": "焼津市",
+      "links": [
+        {
+          "label": "やいちゃんのAI総合案内",
+          "url": "https://www.city.yaizu.lg.jp/life/digital-cityoffice/yaichan-ai.html"
+        },
+        {
+          "label": "焼津市公式LINEアカウント（チャットボット用）",
+          "url": "https://www.city.yaizu.lg.jp/city-info/koho-miryoku/koho/line/index.html#line2"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。",
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<やいちゃんのAI総合案内,https://www.city.yaizu.lg.jp/life/digital-cityoffice/yaichan-ai.html>\n※　チャットボットがポップアップで表示されます。\n▸<焼津市公式LINEアカウント（チャットボット用）,https://www.city.yaizu.lg.jp/city-info/koho-miryoku/koho/line/index.html#line2>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-ec6fd7017e",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "愛知県",
+      "links": [
+        {
+          "label": "愛知県税に関する問合せ（AIチャットボット）",
+          "url": "https://logicalmind-widget.jp/aichi_zeimu_widget/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<愛知県税に関する問合せ（AIチャットボット）,https://logicalmind-widget.jp/aichi_zeimu_widget/>"
+    },
+    {
+      "id": "muni-cb-e193c53286",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "名古屋市",
+      "links": [
+        {
+          "label": "名古屋市公式LINE",
+          "url": "https://www.city.nagoya.jp/sportsshimin/page/0000147769.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<名古屋市公式LINE,https://www.city.nagoya.jp/sportsshimin/page/0000147769.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-a37c1c99d2",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "西尾市",
+      "links": [
+        {
+          "label": "西尾市お問い合わせチャットボット",
+          "url": "https://www.city.nishio.aichi.jp/kurashi/denshi/1007047.html"
+        }
+      ],
+      "notes": [
+        "ページ内のリンクおよび西尾市LINE公式アカウントから利用できます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<西尾市お問い合わせチャットボット,https://www.city.nishio.aichi.jp/kurashi/denshi/1007047.html>\n※　ページ内のリンクおよび西尾市LINE公式アカウントから利用できます。"
+    },
+    {
+      "id": "muni-cb-1d80c5f71b",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "江南市",
+      "links": [
+        {
+          "label": "江南市AIチャットボット",
+          "url": "https://aichi.public-edia.com/webchat/city_konan/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<江南市AIチャットボット,https://aichi.public-edia.com/webchat/city_konan/>"
+    },
+    {
+      "id": "muni-cb-cd71d9650a",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "東海市",
+      "links": [
+        {
+          "label": "東海市公式LINEリンク",
+          "url": "https://lin.ee/pNssxbq"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<東海市公式LINEリンク,https://lin.ee/pNssxbq>"
+    },
+    {
+      "id": "muni-cb-50aade68d3",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "知多市",
+      "links": [
+        {
+          "label": "知多市AI総合案内",
+          "url": "https://aichi.public-edia.com/webchat/city_chita/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<知多市AI総合案内,https://aichi.public-edia.com/webchat/city_chita/>"
+    },
+    {
+      "id": "muni-cb-b6ce706265",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "弥富市",
+      "links": [
+        {
+          "label": "弥富市AIチャットボット",
+          "url": "https://aichi.public-edia.com/webchat/city_yatomi/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<弥富市AIチャットボット,https://aichi.public-edia.com/webchat/city_yatomi/>"
+    },
+    {
+      "id": "muni-cb-23799e8130",
+      "region": "東海・北陸",
+      "prefecture": "愛知県",
+      "municipality": "飛島村",
+      "links": [
+        {
+          "label": "飛島村AIチャットボット",
+          "url": "https://aichi.public-edia.com/webchat/city_tobishima/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<飛島村AIチャットボット,https://aichi.public-edia.com/webchat/city_tobishima/>"
+    },
+    {
+      "id": "muni-cb-84de28eb29",
+      "region": "東海・北陸",
+      "prefecture": "三重県",
+      "municipality": "伊勢市",
+      "links": [
+        {
+          "label": "伊勢市LINE公式アカウント",
+          "url": "https://www.city.ise.mie.jp/shisei/keikaku_shisaku/ict/1018495/1019604.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<伊勢市LINE公式アカウント,https://www.city.ise.mie.jp/shisei/keikaku_shisaku/ict/1018495/1019604.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-4d09723940",
+      "region": "近畿",
+      "prefecture": "滋賀県",
+      "municipality": "滋賀県",
+      "links": [
+        {
+          "label": "AIチャットボット「AIうぉーたん」",
+          "url": "https://webchat.bebot.io/chat/ea501088"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIチャットボット「AIうぉーたん」,https://webchat.bebot.io/chat/ea501088>"
+    },
+    {
+      "id": "muni-cb-0b9cc5044c",
+      "region": "近畿",
+      "prefecture": "滋賀県",
+      "municipality": "草津市",
+      "links": [
+        {
+          "label": "草津市総合案内AIチャットボット",
+          "url": "https://webchat.bebot.io/chat/f27370d0"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<草津市総合案内AIチャットボット,https://webchat.bebot.io/chat/f27370d0>"
+    },
+    {
+      "id": "muni-cb-fea0d503d9",
+      "region": "近畿",
+      "prefecture": "滋賀県",
+      "municipality": "甲賀市",
+      "links": [
+        {
+          "label": "甲賀市生成AIチャットボット",
+          "url": "https://www.city.koka.lg.jp/24959.htm"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<甲賀市生成AIチャットボット,https://www.city.koka.lg.jp/24959.htm>"
+    },
+    {
+      "id": "muni-cb-0894a968d3",
+      "region": "近畿",
+      "prefecture": "京都府",
+      "municipality": "福知山市",
+      "links": [
+        {
+          "label": "福知山市公式LINEアカウント（子育て支援）",
+          "url": "https://www.city.fukuchiyama.lg.jp/soshiki/3/15952.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<福知山市公式LINEアカウント（子育て支援）,https://www.city.fukuchiyama.lg.jp/soshiki/3/15952.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-f89c579787",
+      "region": "近畿",
+      "prefecture": "京都府",
+      "municipality": "舞鶴市",
+      "links": [
+        {
+          "label": "舞鶴市AIチャットボット",
+          "url": "https://public-edia.com/webchat/city_maizuru/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<舞鶴市AIチャットボット,https://public-edia.com/webchat/city_maizuru/>"
+    },
+    {
+      "id": "muni-cb-a247a52696",
+      "region": "近畿",
+      "prefecture": "京都府",
+      "municipality": "宇治市",
+      "links": [
+        {
+          "label": "ちはや姫に質問する",
+          "url": "https://www.city.uji.kyoto.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<ちはや姫に質問する,https://www.city.uji.kyoto.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-0ab8bb6516",
+      "region": "近畿",
+      "prefecture": "大阪府",
+      "municipality": "大阪府",
+      "links": [
+        {
+          "label": "労働相談チャットボット",
+          "url": "https://embed.chatbot.digital.ricoh.com/shokorodo/app/index.html"
+        },
+        {
+          "label": "大阪府自動車税チャットボット",
+          "url": "https://www.pref.osaka.lg.jp/f-iko/kocho/chatbot02.html"
+        },
+        {
+          "label": "高等学校等の学費支援についてのチャットボット",
+          "url": "https://supportbot-admin.userlocal.jp/pages/da8caf22ae53c2cb537a?disable_cids=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,22,23,24,25,26,27,28,29"
+        }
+      ],
+      "notes": [
+        "高等学校等の学費支援に関するよくあるご質問にお答えします。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<労働相談チャットボット,https://embed.chatbot.digital.ricoh.com/shokorodo/app/index.html>\n▸<大阪府自動車税チャットボット,https://www.pref.osaka.lg.jp/f-iko/kocho/chatbot02.html>\n▸<高等学校等の学費支援についてのチャットボット,https://supportbot-admin.userlocal.jp/pages/da8caf22ae53c2cb537a?disable_cids=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,22,23,24,25,26,27,28,29 >\n※　高等学校等の学費支援に関するよくあるご質問にお答えします。"
+    },
+    {
+      "id": "muni-cb-3941b15baa",
+      "region": "近畿",
+      "prefecture": "大阪府",
+      "municipality": "守口市",
+      "links": [
+        {
+          "label": "守口市AIチャットボット",
+          "url": "https://public-edia.com/webchat/city_moriguchi/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<守口市AIチャットボット,https://public-edia.com/webchat/city_moriguchi/>"
+    },
+    {
+      "id": "muni-cb-7f57bdf28d",
+      "region": "近畿",
+      "prefecture": "兵庫県",
+      "municipality": "姫路市",
+      "links": [
+        {
+          "label": "姫路市AIチャットボット",
+          "url": "https://webapp-jichitai-cdn.azureedge.net/himejicityfull/index.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<姫路市AIチャットボット,https://webapp-jichitai-cdn.azureedge.net/himejicityfull/index.html>"
+    },
+    {
+      "id": "muni-cb-4fc991e46f",
+      "region": "近畿",
+      "prefecture": "兵庫県",
+      "municipality": "宝塚市",
+      "links": [
+        {
+          "label": "宝塚市AIチャットボット",
+          "url": "https://hyogo.public-edia.com/webchat/city_takarazuka/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<宝塚市AIチャットボット,https://hyogo.public-edia.com/webchat/city_takarazuka/>"
+    },
+    {
+      "id": "muni-cb-c6db086415",
+      "region": "近畿",
+      "prefecture": "兵庫県",
+      "municipality": "加東市",
+      "links": [
+        {
+          "label": "加東市AIチャットボット",
+          "url": "https://hyogo.public-edia.com/webchat/city_kato/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<加東市AIチャットボット,https://hyogo.public-edia.com/webchat/city_kato/>"
+    },
+    {
+      "id": "muni-cb-16ab143e45",
+      "region": "近畿",
+      "prefecture": "奈良県",
+      "municipality": "大和郡山市",
+      "links": [
+        {
+          "label": "大和郡山AIチャットボット",
+          "url": "https://nara.public-edia.com/webchat/city_yamatokoriyama/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<大和郡山AIチャットボット,https://nara.public-edia.com/webchat/city_yamatokoriyama/>"
+    },
+    {
+      "id": "muni-cb-ae1dd2a772",
+      "region": "中国",
+      "prefecture": "鳥取県",
+      "municipality": "鳥取県",
+      "links": [
+        {
+          "label": "鳥取県総合案内AIチャットボット",
+          "url": "https://www.pref.tottori.lg.jp/"
+        }
+      ],
+      "notes": [
+        "ページ下部のボタンからご利用ください"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<鳥取県総合案内AIチャットボット,https://www.pref.tottori.lg.jp/>\n※ページ下部のボタンからご利用ください"
+    },
+    {
+      "id": "muni-cb-6de5afaaf0",
+      "region": "中国",
+      "prefecture": "鳥取県",
+      "municipality": "米子市",
+      "links": [
+        {
+          "label": "ヨネギーズがご質問にお答えします",
+          "url": "https://www.city.yonago.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<ヨネギーズがご質問にお答えします,https://www.city.yonago.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-1f656b034d",
+      "region": "中国",
+      "prefecture": "島根県",
+      "municipality": "松江市",
+      "links": [
+        {
+          "label": "まつえの子育てAIコンシェルジュ",
+          "url": "https://www.city.matsue.lg.jp/kosodate_kyoiku/kosodateshien/1/6/3/7910.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<まつえの子育てAIコンシェルジュ,https://www.city.matsue.lg.jp/kosodate_kyoiku/kosodateshien/1/6/3/7910.html>"
+    },
+    {
+      "id": "muni-cb-df8f6b8f61",
+      "region": "中国",
+      "prefecture": "島根県",
+      "municipality": "安来市",
+      "links": [
+        {
+          "label": "安来市ＡＩチャットボット",
+          "url": "https://share.public-edia.com/webchat/city_yasugi/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<安来市ＡＩチャットボット,https://share.public-edia.com/webchat/city_yasugi/>"
+    },
+    {
+      "id": "muni-cb-a67a8e860f",
+      "region": "中国",
+      "prefecture": "島根県",
+      "municipality": "江津市",
+      "links": [
+        {
+          "label": "江津市生成AIチャットボット",
+          "url": "https://www.city.gotsu.lg.jp/soshiki/2/33718.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<江津市生成AIチャットボット,https://www.city.gotsu.lg.jp/soshiki/2/33718.html>"
+    },
+    {
+      "id": "muni-cb-c6852db807",
+      "region": "中国",
+      "prefecture": "岡山県",
+      "municipality": "岡山県",
+      "links": [
+        {
+          "label": "岡山県AI総合案内",
+          "url": "https://share.public-edia.com/webchat/pref_okayama/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<岡山県AI総合案内,https://share.public-edia.com/webchat/pref_okayama/>"
+    },
+    {
+      "id": "muni-cb-f5e03fab97",
+      "region": "中国",
+      "prefecture": "岡山県",
+      "municipality": "岡山市",
+      "links": [
+        {
+          "label": "岡山市AIチャット",
+          "url": "https://www.city.okayama.jp/module/install-example_chat.html#gsc.tab=0"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<岡山市AIチャット,https://www.city.okayama.jp/module/install-example_chat.html#gsc.tab=0>"
+    },
+    {
+      "id": "muni-cb-b890ee4c3c",
+      "region": "中国",
+      "prefecture": "岡山県",
+      "municipality": "津山市",
+      "links": [
+        {
+          "label": "津山市総合案内AIチャットボット",
+          "url": "https://www.city.tsuyama.lg.jp/top.php"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<津山市総合案内AIチャットボット,https://www.city.tsuyama.lg.jp/top.php>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-5ccdc8b229",
+      "region": "中国",
+      "prefecture": "岡山県",
+      "municipality": "真庭市",
+      "links": [
+        {
+          "label": "まにぞう(AI)に質問する",
+          "url": "https://www.city.maniwa.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<まにぞう(AI)に質問する,https://www.city.maniwa.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-0be71be922",
+      "region": "中国",
+      "prefecture": "広島県",
+      "municipality": "広島市",
+      "links": [
+        {
+          "label": "広島市AIチャット",
+          "url": "https://www.city.hiroshima.lg.jp/soshiki/10/409464.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<広島市AIチャット,https://www.city.hiroshima.lg.jp/soshiki/10/409464.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-a8f1996700",
+      "region": "中国",
+      "prefecture": "広島県",
+      "municipality": "三原市",
+      "links": [
+        {
+          "label": "三原市AIチャットボット総合案内サービス",
+          "url": "https://public-edia.com/webchat/city_mihara/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<三原市AIチャットボット総合案内サービス,https://public-edia.com/webchat/city_mihara/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-426161e74f",
+      "region": "中国",
+      "prefecture": "広島県",
+      "municipality": "福山市",
+      "links": [
+        {
+          "label": "福山市AI案内サービス",
+          "url": "https://www.city.fukuyama.hiroshima.jp/koho-detail01/290126.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<福山市AI案内サービス,https://www.city.fukuyama.hiroshima.jp/koho-detail01/290126.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-5a3ae19d66",
+      "region": "中国",
+      "prefecture": "広島県",
+      "municipality": "三次市",
+      "links": [
+        {
+          "label": "きりこちゃん",
+          "url": "https://supportbot-admin.userlocal.jp/pages/fbdc39cd22672f8769ac"
+        },
+        {
+          "label": "観光情報発信チャットボットサービス",
+          "url": "https://chat.withjorge.jp/jorge/001303"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINE、Facebook Messenger、Webのいずかの選択が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<きりこちゃん,https://supportbot-admin.userlocal.jp/pages/fbdc39cd22672f8769ac>\n▸<観光情報発信チャットボットサービス,https://chat.withjorge.jp/jorge/001303>\n※　ご利用にはLINE、Facebook Messenger、Webのいずかの選択が必要です。"
+    },
+    {
+      "id": "muni-cb-c0b0d1a512",
+      "region": "中国",
+      "prefecture": "山口県",
+      "municipality": "山口県",
+      "links": [
+        {
+          "label": "山口県チャットボット",
+          "url": "https://supportbot-admin.userlocal.jp/pages/b2481d0e3e906f6ce9e3"
+        },
+        {
+          "label": "山口県LINE公式アカウント",
+          "url": "https://lin.ee/Eqkfby9"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<山口県チャットボット,https://supportbot-admin.userlocal.jp/pages/b2481d0e3e906f6ce9e3>\n▸<山口県LINE公式アカウント,https://lin.ee/Eqkfby9>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-559f07769a",
+      "region": "中国",
+      "prefecture": "山口県",
+      "municipality": "宇部市",
+      "links": [
+        {
+          "label": "宇部市チャットボット（市公式LINE）",
+          "url": "https://www.city.ube.yamaguchi.jp/shisei/kouhou/kouhou/1007816/1007817.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<宇部市チャットボット（市公式LINE）,https://www.city.ube.yamaguchi.jp/shisei/kouhou/kouhou/1007816/1007817.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-9b6800fb36",
+      "region": "中国",
+      "prefecture": "山口県",
+      "municipality": "山口市",
+      "links": [
+        {
+          "label": "山口市AI総合案内サービス",
+          "url": "https://www.city.yamaguchi.lg.jp/soshiki/8/197546.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<山口市AI総合案内サービス,https://www.city.yamaguchi.lg.jp/soshiki/8/197546.html>"
+    },
+    {
+      "id": "muni-cb-e9b633fecc",
+      "region": "中国",
+      "prefecture": "山口県",
+      "municipality": "山陽小野田市",
+      "links": [
+        {
+          "label": "A I チャットボット機能",
+          "url": "https://www.city.sanyo-onoda.lg.jp/soshiki/81/kousikiline.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<A I チャットボット機能,https://www.city.sanyo-onoda.lg.jp/soshiki/81/kousikiline.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-4816163eb7",
+      "region": "四国",
+      "prefecture": "徳島県",
+      "municipality": "阿南市",
+      "links": [
+        {
+          "label": "ＡＩチャットボット「ＡＩあななん」パソコン版はこちら",
+          "url": "https://www.city.anan.tokushima.jp/"
+        },
+        {
+          "label": "ＡＩチャットボット「ＡＩあななん」スマホ版はこちら",
+          "url": "https://www.city.anan.tokushima.jp/chatbot/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<ＡＩチャットボット「ＡＩあななん」パソコン版はこちら,https://www.city.anan.tokushima.jp/>\n▸<ＡＩチャットボット「ＡＩあななん」スマホ版はこちら,https://www.city.anan.tokushima.jp/chatbot/>"
+    },
+    {
+      "id": "muni-cb-a7ca448465",
+      "region": "四国",
+      "prefecture": "香川県",
+      "municipality": "丸亀市",
+      "links": [
+        {
+          "label": "丸亀市AIチャットボット",
+          "url": "https://www.city.marugame.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<丸亀市AIチャットボット,https://www.city.marugame.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-b7241df8a7",
+      "region": "四国",
+      "prefecture": "香川県",
+      "municipality": "観音寺市",
+      "links": [
+        {
+          "label": "銭形くんに聞いてみよう",
+          "url": "https://www.city.kanonji.kagawa.jp/soshiki/2/56326.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<銭形くんに聞いてみよう,https://www.city.kanonji.kagawa.jp/soshiki/2/56326.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-9fa3ef774b",
+      "region": "四国",
+      "prefecture": "愛媛県",
+      "municipality": "愛媛県",
+      "links": [
+        {
+          "label": "AI総合案内サービス",
+          "url": "https://ehime.public-edia.com/webchat/pref_ehime/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AI総合案内サービス,https://ehime.public-edia.com/webchat/pref_ehime/>"
+    },
+    {
+      "id": "muni-cb-914e57db09",
+      "region": "四国",
+      "prefecture": "愛媛県",
+      "municipality": "新居浜市",
+      "links": [
+        {
+          "label": "新居浜市",
+          "url": "https://ehime.public-edia.com/webchat/city_niihama/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<新居浜市,https://ehime.public-edia.com/webchat/city_niihama/>"
+    },
+    {
+      "id": "muni-cb-e69444caf4",
+      "region": "四国",
+      "prefecture": "愛媛県",
+      "municipality": "四国中央市",
+      "links": [
+        {
+          "label": "四国中央市",
+          "url": "https://www.city.shikokuchuo.ehime.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<四国中央市,https://www.city.shikokuchuo.ehime.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-ffc0d9ee3d",
+      "region": "四国",
+      "prefecture": "高知県",
+      "municipality": "四万十市",
+      "links": [
+        {
+          "label": "四万十市",
+          "url": "https://www.city.shimanto.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<四万十市,https://www.city.shimanto.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-3ece4ab207",
+      "region": "四国",
+      "prefecture": "高知県",
+      "municipality": "香美市",
+      "links": [
+        {
+          "label": "香美市AIチャットボット",
+          "url": "https://public-edia.com/webchat/city_kami/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<香美市AIチャットボット,https://public-edia.com/webchat/city_kami/>"
+    },
+    {
+      "id": "muni-cb-b4187ef736",
+      "region": "四国",
+      "prefecture": "高知県",
+      "municipality": "大月町",
+      "links": [
+        {
+          "label": "大月町LINE公式アカウント",
+          "url": "https://www.town.otsuki.kochi.jp/life/dtl.php?hdnKey=1761"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<大月町LINE公式アカウント,https://www.town.otsuki.kochi.jp/life/dtl.php?hdnKey=1761>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-0b2f6011fe",
+      "region": "九州・沖縄",
+      "prefecture": "福岡県",
+      "municipality": "福岡県",
+      "links": [
+        {
+          "label": "福岡県庁",
+          "url": "https://fukuoka.public-edia.com/webchat/pref_fukuoka/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<福岡県庁,https://fukuoka.public-edia.com/webchat/pref_fukuoka/>"
+    },
+    {
+      "id": "muni-cb-b2e30b4b51",
+      "region": "九州・沖縄",
+      "prefecture": "福岡県",
+      "municipality": "福岡市",
+      "links": [
+        {
+          "label": "チャットでのお問い合わせ",
+          "url": "https://www.city.fukuoka.lg.jp/"
+        },
+        {
+          "label": "生活情報チャットボット",
+          "url": "https://www.city.fukuoka.lg.jp/shisei/kouhou-hodo/social/line.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。",
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<チャットでのお問い合わせ,https://www.city.fukuoka.lg.jp>\n※　チャットボットがポップアップで表示されます。\n▸<生活情報チャットボット,https://www.city.fukuoka.lg.jp/shisei/kouhou-hodo/social/line.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-9c5da95bfb",
+      "region": "九州・沖縄",
+      "prefecture": "福岡県",
+      "municipality": "久留米市",
+      "links": [
+        {
+          "label": "久留米市AIチャットボット",
+          "url": "https://fukuoka.public-edia.com/webchat/city_kurume/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<久留米市AIチャットボット,https://fukuoka.public-edia.com/webchat/city_kurume/>"
+    },
+    {
+      "id": "muni-cb-774d319447",
+      "region": "九州・沖縄",
+      "prefecture": "福岡県",
+      "municipality": "春日市",
+      "links": [
+        {
+          "label": "春日市AIチャットボット",
+          "url": "https://fukuoka.public-edia.com/webchat/city_kasuga/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<春日市AIチャットボット,https://fukuoka.public-edia.com/webchat/city_kasuga/>"
+    },
+    {
+      "id": "muni-cb-6c27462b4c",
+      "region": "九州・沖縄",
+      "prefecture": "福岡県",
+      "municipality": "太宰府市",
+      "links": [
+        {
+          "label": "太宰府市チャットボット",
+          "url": "https://www.city.dazaifu.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<太宰府市チャットボット,https://www.city.dazaifu.lg.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-b23b32b82b",
+      "region": "九州・沖縄",
+      "prefecture": "福岡県",
+      "municipality": "新宮町",
+      "links": [
+        {
+          "label": "チャットボットQ&A",
+          "url": "https://www.town.shingu.fukuoka.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<チャットボットQ&A,https://www.town.shingu.fukuoka.jp/>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-a43596f520",
+      "region": "九州・沖縄",
+      "prefecture": "福岡県",
+      "municipality": "東峰村",
+      "links": [
+        {
+          "label": "東峰村役場チャットボット",
+          "url": "https://vill.toho-info.com/10000/10100/post-503.html"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<東峰村役場チャットボット,https://vill.toho-info.com/10000/10100/post-503.html>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-0074717979",
+      "region": "九州・沖縄",
+      "prefecture": "佐賀県",
+      "municipality": "佐賀市",
+      "links": [
+        {
+          "label": "佐賀市AIチャットボット",
+          "url": "https://webapp-jichitai-cdn.azureedge.net/sagacityfull/index.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<佐賀市AIチャットボット,https://webapp-jichitai-cdn.azureedge.net/sagacityfull/index.html>"
+    },
+    {
+      "id": "muni-cb-a4eafd5e92",
+      "region": "九州・沖縄",
+      "prefecture": "佐賀県",
+      "municipality": "鳥栖市",
+      "links": [
+        {
+          "label": "AIチャットボット「とっとちゃん」",
+          "url": "https://www.city.tosu.lg.jp/"
+        }
+      ],
+      "notes": [
+        "チャットボットがポップアップで表示されます。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AIチャットボット「とっとちゃん」,https://www.city.tosu.lg.jp>\n※　チャットボットがポップアップで表示されます。"
+    },
+    {
+      "id": "muni-cb-832eaf8583",
+      "region": "九州・沖縄",
+      "prefecture": "長崎県",
+      "municipality": "佐世保市",
+      "links": [
+        {
+          "label": "佐世保市LINE公式アカウント",
+          "url": "https://www.city.sasebo.lg.jp/gyokeikai/jyohou/line.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<佐世保市LINE公式アカウント,https://www.city.sasebo.lg.jp/gyokeikai/jyohou/line.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-ecfed8f37b",
+      "region": "九州・沖縄",
+      "prefecture": "長崎県",
+      "municipality": "島原市",
+      "links": [
+        {
+          "label": "島原市公式LINE",
+          "url": "https://www.city.shimabara.lg.jp/page17348.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<島原市公式LINE,https://www.city.shimabara.lg.jp/page17348.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-255d43add0",
+      "region": "九州・沖縄",
+      "prefecture": "長崎県",
+      "municipality": "五島市",
+      "links": [
+        {
+          "label": "移住定住Q&Aチャットボット",
+          "url": "https://goto.nagasaki-tabinet.com/iju/feature/detail_44.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<移住定住Q&Aチャットボット,https://goto.nagasaki-tabinet.com/iju/feature/detail_44.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-28c7231010",
+      "region": "九州・沖縄",
+      "prefecture": "熊本県",
+      "municipality": "熊本市",
+      "links": [
+        {
+          "label": "ひごまるコール",
+          "url": "https://higomaru-call.jp/faq/CCFaqIndex.asp"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<ひごまるコール,https://higomaru-call.jp/faq/CCFaqIndex.asp>"
+    },
+    {
+      "id": "muni-cb-2e613f2077",
+      "region": "九州・沖縄",
+      "prefecture": "大分県",
+      "municipality": "大分市",
+      "links": [
+        {
+          "label": "AI相談 TazuNavi",
+          "url": "https://tazunavi.com/oita-oi/"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<AI相談 TazuNavi,https://tazunavi.com/oita-oi/>"
+    },
+    {
+      "id": "muni-cb-58473276f7",
+      "region": "九州・沖縄",
+      "prefecture": "大分県",
+      "municipality": "別府市",
+      "links": [
+        {
+          "label": "別府市LINE公式アカウント",
+          "url": "https://www.city.beppu.oita.jp/sisei/df/ai_ax/chatobot.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<別府市LINE公式アカウント,https://www.city.beppu.oita.jp/sisei/df/ai_ax/chatobot.html>"
+    },
+    {
+      "id": "muni-cb-8e850e1707",
+      "region": "九州・沖縄",
+      "prefecture": "宮崎県",
+      "municipality": "宮崎市",
+      "links": [
+        {
+          "label": "みやねこAI",
+          "url": "https://www.city.miyazaki.miyazaki.jp/city/policy/administration/406671.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<みやねこAI,https://www.city.miyazaki.miyazaki.jp/city/policy/administration/406671.html>\n※　ご利用にはLINEの友だち登録が必要です"
+    },
+    {
+      "id": "muni-cb-4ef2083125",
+      "region": "九州・沖縄",
+      "prefecture": "鹿児島県",
+      "municipality": "日置市",
+      "links": [
+        {
+          "label": "日置市公式LINE",
+          "url": "https://www.city.hioki.kagoshima.jp/jyouhou/kurashi/tetsuzuki/aichatbot.html"
+        }
+      ],
+      "notes": [
+        "ご利用にはLINEの友だち登録が必要です。"
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<日置市公式LINE,https://www.city.hioki.kagoshima.jp/jyouhou/kurashi/tetsuzuki/aichatbot.html>\n※　ご利用にはLINEの友だち登録が必要です。"
+    },
+    {
+      "id": "muni-cb-2236d55c83",
+      "region": "九州・沖縄",
+      "prefecture": "鹿児島県",
+      "municipality": "志布志市",
+      "links": [
+        {
+          "label": "志布志市AIチャットボット",
+          "url": "https://www.city.shibushi.lg.jp/site/dx/19663.html"
+        }
+      ],
+      "originalText": "お調べの自治体のチャットボットは次のとおりです。なお、これから先は、外部のサイトに移動します。\n▸<志布志市AIチャットボット,https://www.city.shibushi.lg.jp/site/dx/19663.html>"
+    }
+  ]
+}

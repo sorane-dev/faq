@@ -24,7 +24,7 @@ try {
   await expect(page.locator("#offline-settings")).toHaveCount(0);
   assert.equal(await page.evaluate(() => caches.match("/data/offline-active").then(Boolean)), false);
 
-  const form = page.getByLabel("FAQ・窓口を質問");
+  const form = page.getByLabel("ご質問を入力してください");
   const phrase = "戸籍の写しを取るつもりなのですが、本籍がどこなのか分かりません。自分で確認する手段は何がありますか？";
   const response = page.waitForResponse((candidate) =>
     candidate.request().method() === "POST" && new URL(candidate.url()).pathname === "/api/search");
