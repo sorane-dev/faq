@@ -1036,7 +1036,7 @@ function mountChat(root) {
       );
     } catch {
       bubble.append(el("p", "chat-text", copy.menuError));
-      renderChoiceButtons(bubble, [{ label: copy.openTopics, href: "/#topics" }], { layout: "inline" });
+      renderChoiceButtons(bubble, [{ label: copy.openTopics, href: "/data.html#breakdown" }], { layout: "inline" });
     }
   }
 
@@ -1117,8 +1117,8 @@ function mountChat(root) {
     } catch {
       bubble.append(el("p", "chat-text", copy.menuError));
       renderChoiceButtons(bubble, [
-        { label: copy.openTopics, href: "/#topics" },
-        { label: copy.openContacts, href: "/#contacts" },
+        { label: copy.openTopics, href: "/data.html#breakdown" },
+        { label: copy.openContacts, href: "/contact-data.html#contacts" },
       ], { layout: "inline" });
     }
     scrollToLatest(bubble);
@@ -1483,7 +1483,7 @@ function mountChat(root) {
         statusEl.textContent = copy.noResults;
         renderChoiceButtons(bodyEl, [
           { label: copy.backToTopics, onClick: () => renderWelcome() },
-          { label: copy.openContacts, href: "/#contacts" },
+          { label: copy.openContacts, href: "/contact-data.html#contacts" },
         ], { layout: "inline" });
         return;
       }

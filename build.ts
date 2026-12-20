@@ -10,7 +10,7 @@ import { govbotSource, type Collection, type Entry, type Snapshot } from "./mode
 import { correctGovbotTopic, govbotAdditionalGuides, govbotAgency } from "./govbot.ts";
 import { reviewAnswer } from "./reviewed-answers.ts";
 import { contactsData, contactsHome, contactTopic, contactUrl, extractContact } from "./contacts.ts";
-import { contactBrowse, renderContacts } from "./contact-pages.ts";
+import { renderContacts } from "./contact-pages.ts";
 import { renderSourceList } from "./source-list.ts";
 import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
@@ -115,9 +115,6 @@ const nextActions: Record<string, [string, string]> = {
 
 const relatedContactIds: Record<string, string> = { "D-e-03": "U-15", "D-e-06": "U-16" };
 const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
-
-const sampleQuestionIds = ["C-e-2", "D-d-01", "MJ-G-i-5"];
-const sampleQuestionAlternatives: Readonly<Record<string, string>> = { "MJ-G-i-5": "MJ-G-f-1" };
 const countFormat = new Intl.NumberFormat("ja-JP");
 const shareFormat = new Intl.NumberFormat("ja-JP", { style: "percent", maximumFractionDigits: 1 });
 
@@ -186,10 +183,11 @@ function withReadingControls(page: string): string {
   </select>
 </label>
 </header>`)
-    .replace("</footer>", `<nav class="footer-nav" aria-label="方針・公開情報">
+    .replace("</footer>", `<nav class="footer-nav" aria-label="サイト情報">
+  <a href="/data.html">FAQデータ</a>
+  ${contacts.length ? '<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}
   <a href="/accessibility.html">アクセシビリティ方針</a>
   <a href="/privacy.html">プライバシー・AI利用方針</a>
-  <a href="/data.html">FAQデータと出典</a>
 </nav>
 </footer>`);
 }
@@ -205,9 +203,7 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     lang: "ja",
     pageKind: "website",
     faviconUrl: site.favicon,
-    headerSearchHtml: `<nav class="site-nav" aria-label="サイト"><a href="/#topics">分野から探す</a>${contacts.length ? '<a href="/#contacts">窓口一覧</a>' : ""}<a href="/data.html">FAQデータ</a>${
-      collection ? '<a href="/data.html#sources">FAQの出典</a>' : ""
-    }</nav>`,
+    headerSearchHtml: "",
     extraHead,
   });
   write(join(dist, path), withReadingControls(page));
@@ -622,32 +618,7 @@ const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "cha
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 
 const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
-const leadingTopics = topicsByCount.slice(0, 5);
-const largestTopic = topicsByCount[0]!.entries.length;
 const share = (count: number) => shareFormat.format(count / entries.length);
-// A logarithmic scale keeps small categories readable when the dataset is uneven.
-const cloudLinks = orderedTopics.map((topic) => {
-  const size = Math.round(8 * Math.log(topic.entries.length) / Math.max(1, Math.log(largestTopic)));
-  return `<li><a class="topic-card topic-size-${size}" href="${topicUrl(topic)}">
-    <span class="topic-name">${escapeHtml(topic.label)}</span><span class="topic-count">${countFormat.format(topic.entries.length)}件</span>
-  </a></li>`;
-}).join("\n");
-const barRows = leadingTopics.map((topic) => `<li class="coverage-row">
-  <div class="coverage-label"><a href="${topicUrl(topic)}">${escapeHtml(topic.label)}</a>
-    <span>${countFormat.format(topic.entries.length)}件 <small>${share(topic.entries.length)}</small></span></div>
-  <meter min="0" max="${largestTopic}" value="${topic.entries.length}" aria-hidden="true"></meter>
-</li>`).join("\n");
-const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
-const sampleCards = sampleQuestionIds
-  .flatMap((id) => {
-    const fallback = sampleQuestionAlternatives[id];
-    const entry = entriesById.get(id) ?? (fallback ? entriesById.get(fallback) : undefined);
-    return entry ? [entry] : [];
-  })
-  .map((entry) => `<li><a class="question-card" href="${entryUrl(entry)}">
-    <span class="question-category">${escapeHtml(entry.topic)}</span>
-    <span class="question-label">${escapeHtml(entry.question.replace(/\s+/g, " "))}</span>
-  </a></li>`).join("\n");
 html("index.html", site.title, `
 <section class="chat-app" aria-labelledby="chat-heading">
   <header class="chat-bar">
@@ -693,38 +664,8 @@ html("index.html", site.title, `
     <p id="voice-status" class="voice-status" role="status"></p>
     <p id="chat-note" class="chat-note">マイナンバー・氏名・住所などの個人情報は入力しないでください。回答は公開FAQに基づく案内であり、最新・個別の判断は公式ページや窓口でご確認ください。</p>
   </form>
-  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="#topics">分野別のFAQ</a>${contacts.length ? 'や<a href="#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
-</section>
-<section id="topics" aria-labelledby="topics-heading" class="topics">
-  <div class="explore-heading">
-    <h2 id="topics-heading">分野から探す</h2>
-    <p>文字が大きいほど、収録しているFAQが多い分野です。</p>
-  </div>
-  <div class="topic-explorer">
-    <ul class="topic-cloud" aria-label="全${topics.size}分野">${cloudLinks}</ul>
-    <section class="coverage" aria-labelledby="coverage-heading">
-      <h3 id="coverage-heading">収録件数の多い分野</h3>
-      <p>上位${leadingTopics.length}分野で全体の<strong>${share(leadingTopics.reduce((sum, topic) => sum + topic.entries.length, 0))}</strong></p>
-      <ol class="coverage-bars">${barRows}</ol>
-      <a class="coverage-link" href="/data.html#breakdown">全分野の内訳を見る</a>
-    </section>
-  </div>
-</section>
-${sampleCards ? `<section class="sample-questions" aria-labelledby="sample-heading">
-  <h2 id="sample-heading">収録されている質問の例</h2>
-  <ul class="sample-grid">${sampleCards}</ul>
-</section>` : ""}
-<aside class="data-callout" aria-labelledby="data-heading">
-  <div><h2 id="data-heading">FAQデータを使う</h2><p>${escapeHtml(sourceSummary)}</p></div>
-  <a class="secondary" href="/data.html">配布データと出典</a>
-</aside>
-<section id="offline-settings" class="offline-settings" aria-labelledby="offline-heading" hidden>
-  <h2 id="offline-heading">オフラインで使う</h2>
-  <p role="status"></p>
-  <button id="save-offline" class="secondary" type="button">オフライン用データを保存</button>
-  <button id="install-app" class="secondary" type="button" hidden>アプリをインストール</button>
-</section>
-${contacts.length ? contactBrowse(contacts, officialDirectories) : ""}`, [
+  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="/data.html#breakdown">分野別のFAQ</a>${contacts.length ? 'や<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
+</section>`, [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
   '<meta name="theme-color" content="#0017c1">',
@@ -825,7 +766,7 @@ for (const topic of orderedTopics) {
     </nav>` : "";
     const title = page === 1 ? topic.label : `${topic.label}（${page}ページ）`;
     html(topicUrl(topic, page).slice(1), title, `
-<p class="breadcrumb"><a href="/#topics">分野一覧</a> / ${escapeHtml(topic.label)}</p>
+<p class="breadcrumb"><a href="/data.html#breakdown">分野一覧</a> / ${escapeHtml(topic.label)}</p>
 <section class="topic-page"><h1>${escapeHtml(topic.label)}</h1><p>${topic.entries.length.toLocaleString("ja-JP")}件の公開FAQ · <a href="/okf/units/${topic.key}.okfc">分野データ（OKFC）</a></p>
 <ol class="items topic-items" start="${(page - 1) * pageSize + 1}">${links}</ol>${pager}</section>`);
   }
@@ -837,10 +778,16 @@ html("data.html", "FAQデータ", `
   <h1>FAQデータ</h1>
   <p class="summary-count">${topics.size}分野・${entryCount}件${checkedLabel ? ` <span>／</span> ${checkedLabel}確認` : ""}</p>
   <p>${escapeHtml(sourceSummary)}</p>
+  <section id="offline-settings" class="offline-settings" aria-labelledby="offline-heading" hidden>
+    <h2 id="offline-heading">オフラインで使う</h2>
+    <p role="status"></p>
+    <button id="save-offline" class="secondary" type="button">オフライン用データを保存</button>
+    <button id="install-app" class="secondary" type="button" hidden>アプリをインストール</button>
+  </section>
   <h2>ダウンロード</h2>
   <ul class="items">${distributions.map((dist) => `<li><a href="${safeHrefAttr(dist.accessURL)}">${escapeHtml(dist.title)}</a></li>`).join("")}</ul>
   <p>CSV・JSONには分野、問い、回答、回答ページURLと原典のURLを収録しています。OKFC（SQLite）は分野別です。</p>
-  ${contacts.length ? '<p>窓口の名称、連絡手段、受付時間などは<a href="/contact-data.html">窓口データ</a>で配布しています。</p>' : ""}
+  ${contacts.length ? '<p>窓口の名称、連絡手段、受付時間などは<a href="/contact-data.html">窓口一覧・データ</a>で閲覧・配布しています。</p>' : ""}
   <h2 id="breakdown">分野別の内訳</h2>
   <table class="breakdown-table">
     <caption>分野ごとの収録件数と、全FAQに占める割合</caption>
@@ -855,7 +802,7 @@ html("data.html", "FAQデータ", `
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   ${candidateCatalogue}
   <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
-</article>`);
+</article>`, [`<script type="module" src="${pwaScriptUrl}"></script>`]);
 
 html("accessibility.html", "アクセシビリティ方針・試験結果", `
 <p class="breadcrumb"><a href="/">FAQを探す</a> / アクセシビリティ方針・試験結果</p>

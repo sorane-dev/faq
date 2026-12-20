@@ -142,7 +142,7 @@ function verifyPackagedBundleStandalone(bundleDir) {
     assert.equal(redirect.statusCode, 301);
     assert.equal(redirect.isBase64Encoded, false);
     assert.equal(redirect.body, "");
-    assert.equal(redirect.headers.location, "/#contacts");
+    assert.equal(redirect.headers.location, "/contact-data.html#contacts");
 
     const methodNotAllowed = await handler(v1Event("DELETE", "/"));
     assert.equal(methodNotAllowed.statusCode, 405);

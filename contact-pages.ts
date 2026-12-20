@@ -27,7 +27,6 @@ export function contactBrowse(contacts: Contact[], officialDirectories: SourceRe
       ${directories}
       ${directories ? "<p><strong>個別の窓口</strong></p>" : ""}
       ${contactList(sorted)}
-      <p><a href="/contact-data.html">窓口データと出典</a></p>
     </details>`;
 }
 
@@ -61,7 +60,7 @@ export function renderContacts(options: {
   const checkedText = checkedAt
     ? new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" }).format(new Date(checkedAt))
     : undefined;
-  const breadcrumb = `<p class="breadcrumb"><a href="/">検索</a> / <a href="${contactsHome}">窓口一覧</a></p>`;
+  const breadcrumb = `<p class="breadcrumb"><a href="/">チャット</a> / <a href="${contactsHome}">窓口一覧</a></p>`;
 
   write(contactsData.slice(1), JSON.stringify({
     schemaVersion: 1,
@@ -107,10 +106,10 @@ export function renderContacts(options: {
       </article>`);
   }
 
-  html("contact-data.html", "窓口データ", `
-    ${breadcrumb}
+  html("contact-data.html", "窓口一覧・データ", `
+    <p class="breadcrumb"><a href="/">チャットに戻る</a> / 窓口一覧・データ</p>
     <article class="dataset-page">
-      <h1>窓口データ</h1>
+      <h1>窓口一覧・データ</h1>
       <p class="summary-count">${count.format(contacts.length)}件の窓口${checkedText ? ` · ${checkedText}確認` : ""}</p>
       <p>総務省 Govbot の${escapeHtml(source.date)}版から、窓口名、対象業務、受付時間、担当と連絡手段を整形しました。各レコードに原典のIDと本文を収録しています。</p>
       <ul class="items">
@@ -119,5 +118,6 @@ export function renderContacts(options: {
         <li><a href="${safeHrefAttr(source.url)}">総務省の配布ページ</a> · <a href="${safeHrefAttr(source.license)}">利用条件</a></li>
         <li><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></li>
       </ul>
+      ${contactBrowse(sorted, options.officialDirectories)}
     </article>`);
 }
