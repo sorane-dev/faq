@@ -1,0 +1,5 @@
+id,kind,topic,question,answer,overrides,overrideMode,pageUrl,localUrl,phone,hours,address,email,fax,relatedContactId,verifiedAt,expiresAt
+lg-999997-f-child-allowance,faq,子育て,他の市区町村へ転居した場合、児童手当の手続きはどうなりますか。,"【架空モデル市の案内】
+転入後15日以内に市役所2階 子育て支援課またはオンライン申請で認定請求を行ってください。",A-b-26,supplement,https://example.lg.jp/childcare/allowance/,,,,,,,lg-999997-c-childcare,2026-12-01,
+lg-999997-f-medical,faq,子育て,子ども医療費助成の対象年齢と自己負担額を教えてください。,高校3年生相当（18歳年度末）まで医療費の自己負担が無料です。通院・入院とも助成対象です。,,,https://example.lg.jp/childcare/medical/,,,,,,,lg-999997-c-childcare,2026-12-01,2027-03-31
+lg-999997-c-childcare,contact,子育て,架空モデル市 子育て支援課窓口,児童手当・子ども医療費助成の申請と相談,,,https://example.lg.jp/childcare/contact/,,00-0000-0000,平日8:30〜17:15,テスト県架空モデル市中央1-1-1,,,,2026-12-01,

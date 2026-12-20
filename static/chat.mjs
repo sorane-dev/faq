@@ -25,6 +25,7 @@ import {
   composeOverlayRecords,
   isAllowedOverlayManifestUrl,
   loadOverlayPack,
+  matchMunicipalityByPostal,
 } from "./pack-overlay.mjs";
 import { buildRelatedIndex } from "./related-search.mjs";
 import { readSaved, savedSet } from "./offline-data.mjs";
@@ -122,6 +123,12 @@ const UI_COPY = {
     feedbackNotHelpful: "解決しなかった",
     feedbackOutdated: "情報が古い・リンク切れ",
     feedbackThanks: "ご回答ありがとうございます。",
+    overlayPickerLabel: "自治体を重ねる",
+    overlayPickerPlaceholder: "郵便番号・自治体名（例：999-0001）",
+    overlayPickerSelect: "自治体パックを選択",
+    overlayPickerDefaultOption: "国の共通FAQのみ",
+    overlayPickerApply: "適用",
+    overlayPickerNoMatch: "該当する自治体パックが見つかりません。",
   },
   en: {
     kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
@@ -212,6 +219,12 @@ const UI_COPY = {
     feedbackNotHelpful: "Not helpful",
     feedbackOutdated: "Outdated or broken link",
     feedbackThanks: "Thank you for your feedback.",
+    overlayPickerLabel: "Add municipality",
+    overlayPickerPlaceholder: "Postal code or city name",
+    overlayPickerSelect: "Choose municipality pack",
+    overlayPickerDefaultOption: "National FAQs only",
+    overlayPickerApply: "Apply",
+    overlayPickerNoMatch: "No matching municipality pack found.",
   },
 };
 
@@ -331,6 +344,7 @@ function mountChat(root) {
   const aiBannerTextEl = root.querySelector("#chat-ai-banner-text");
   const aiSetupBtn = root.querySelector("#chat-ai-setup");
   const overlayBannerEl = root.querySelector("#chat-overlay-banner");
+  const overlayPickerEl = root.querySelector("#chat-overlay-picker");
   const piiWarningEl = root.querySelector("#chat-pii-warning");
   const noteEl = root.querySelector("#chat-note");
   if (!form || !input || !logEl || !aiSetupBtn) return;
@@ -391,11 +405,19 @@ function mountChat(root) {
     overlayBannerEl.hidden = false;
   }
 
+  let overlayPickerSelectEl = null;
+
+  function syncOverlayPicker() {
+    if (!overlayPickerSelectEl) return;
+    overlayPickerSelectEl.value = activeOverlayUrl ?? "";
+  }
+
   function clearOverlay() {
     activeOverlay = null;
     activeOverlayUrl = null;
     dataPromise = undefined;
     renderOverlayBanner(null);
+    syncOverlayPicker();
     const params = new URLSearchParams(location.hash.slice(1));
     if (params.has("overlay")) {
       params.delete("overlay");
@@ -419,14 +441,93 @@ function mountChat(root) {
       activeOverlayUrl = trimmed;
       dataPromise = undefined;
       renderOverlayBanner(loaded);
+      syncOverlayPicker();
       return true;
     } catch {
       activeOverlay = null;
       activeOverlayUrl = null;
       dataPromise = undefined;
       renderOverlayBanner(null, { errorText: copy.overlayError });
+      syncOverlayPicker();
       return false;
     }
+  }
+
+  async function loadOverlayRegistryPicker() {
+    if (!overlayPickerEl) return;
+    const res = await fetch("/packs/registry.json", { cache: "no-cache" }).catch(() => null);
+    if (!res?.ok) return;
+    const registry = await res.json().catch(() => null);
+    const entries = (Array.isArray(registry?.packs) ? registry.packs : [])
+      .filter((entry) => entry?.kind === "overlay" && entry?.municipality?.lgCode && typeof entry?.manifestPath === "string");
+    if (!entries.length) {
+      overlayPickerEl.hidden = true;
+      return;
+    }
+
+    overlayPickerEl.replaceChildren();
+    const label = el("label", "chat-overlay-picker-label", copy.overlayPickerLabel);
+    label.htmlFor = "chat-overlay-search";
+
+    const searchInput = el("input", "chat-overlay-picker-input");
+    searchInput.id = "chat-overlay-search";
+    searchInput.type = "search";
+    searchInput.placeholder = copy.overlayPickerPlaceholder;
+    searchInput.autocomplete = "off";
+
+    const selectEl = el("select", "chat-overlay-picker-select");
+    selectEl.id = "chat-overlay-select";
+    selectEl.setAttribute("aria-label", copy.overlayPickerSelect);
+    const defaultOpt = el("option", undefined, copy.overlayPickerDefaultOption);
+    defaultOpt.value = "";
+    selectEl.append(defaultOpt);
+    for (const entry of entries) {
+      const opt = el("option", undefined, entry.municipality.name);
+      opt.value = entry.manifestPath;
+      selectEl.append(opt);
+    }
+    overlayPickerSelectEl = selectEl;
+
+    const applyBtn = el("button", "secondary chat-overlay-picker-btn", copy.overlayPickerApply);
+    applyBtn.type = "button";
+
+    const statusEl = el("p", "chat-overlay-picker-status");
+    statusEl.setAttribute("role", "status");
+
+    function updateMatchFromInput() {
+      const raw = searchInput.value.trim();
+      if (!raw) {
+        statusEl.textContent = "";
+        return null;
+      }
+      const matched = matchMunicipalityByPostal(raw, entries);
+      if (matched) {
+        selectEl.value = matched.manifestPath;
+        statusEl.textContent = "";
+        return matched;
+      }
+      statusEl.textContent = copy.overlayPickerNoMatch;
+      return null;
+    }
+
+    searchInput.addEventListener("input", updateMatchFromInput);
+    searchInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const matched = updateMatchFromInput();
+        if (matched) activateOverlay(matched.manifestPath);
+      }
+    });
+    applyBtn.addEventListener("click", () => {
+      const matched = searchInput.value.trim() ? updateMatchFromInput() : null;
+      const targetPath = matched?.manifestPath ?? selectEl.value;
+      if (targetPath) activateOverlay(targetPath);
+      else clearOverlay();
+    });
+
+    overlayPickerEl.append(label, searchInput, selectEl, applyBtn, statusEl);
+    syncOverlayPicker();
+    overlayPickerEl.hidden = false;
   }
 
   function clearPiiWarning() {
@@ -1708,6 +1809,7 @@ function mountChat(root) {
   form.hidden = false;
   syncSubmitButton();
   updateAiStatus().catch(() => {});
+  loadOverlayRegistryPicker().catch(() => {});
   renderWelcome().then(loadHashQuery);
 }
 

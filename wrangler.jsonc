@@ -14,7 +14,8 @@
   },
   "ai": { "binding": "AI" },
   "ratelimits": [
-    { "name": "SEARCH_LIMIT", "namespace_id": "2026120801", "simple": { "limit": 30, "period": 60 } }
+    { "name": "SEARCH_LIMIT", "namespace_id": "2026120801", "simple": { "limit": 30, "period": 60 } },
+    { "name": "FEEDBACK_LIMIT", "namespace_id": "2026121901", "simple": { "limit": 20, "period": 60 } }
   ],
   "routes": [
     { "pattern": "faq.sorane.dev", "custom_domain": true }

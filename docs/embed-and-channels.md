@@ -70,3 +70,6 @@ const line = createLineWebhookHandler({
   },
 });
 ```
+
+最小の Cloudflare Worker 1 ファイル構成の雛形は [`examples/line-worker/`](../examples/line-worker/README.md) に同梱しています。
+

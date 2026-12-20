@@ -47,18 +47,58 @@ export function assertZeroPiiLogEntry(entry) {
   return { clean: violations.length === 0, violations };
 }
 
+function pushIfObjectEvent(out, candidate) {
+  if (candidate && typeof candidate === "object" && !Array.isArray(candidate) && typeof candidate.event === "string") {
+    out.push(candidate);
+    return true;
+  }
+  return false;
+}
+
+function tryParseJsonLine(text) {
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+}
+
 export function parseNdjsonLines(rawText) {
+  const raw = String(rawText ?? "").trim();
+  if (!raw) return [];
+
   const entries = [];
-  for (const rawLine of String(rawText ?? "").split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        entries.push(parsed);
+  const wholeDoc = tryParseJsonLine(raw);
+  if (wholeDoc && Array.isArray(wholeDoc.events)) {
+    for (const item of wholeDoc.events) {
+      const inner = typeof item?.message === "string" ? tryParseJsonLine(item.message) : item;
+      pushIfObjectEvent(entries, inner);
+    }
+    return entries;
+  }
+
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const parsed = tryParseJsonLine(rawLine);
+    if (!parsed) continue;
+    if (pushIfObjectEvent(entries, parsed)) continue;
+    // Cloudflare `wrangler tail --format json` envelope.
+    if (Array.isArray(parsed.logs)) {
+      for (const log of parsed.logs) {
+        const msgs = Array.isArray(log?.message) ? log.message : [log?.message];
+        for (const msg of msgs) {
+          const inner = typeof msg === "string" ? tryParseJsonLine(msg) : msg;
+          pushIfObjectEvent(entries, inner);
+        }
       }
-    } catch {
-      // Ignore non-JSON log lines (e.g. startup banners).
+      continue;
+    }
+    // AWS CloudWatch single-line event envelope.
+    if (typeof parsed.message === "string") {
+      const inner = tryParseJsonLine(parsed.message);
+      pushIfObjectEvent(entries, inner);
     }
   }
   return entries;
