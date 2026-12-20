@@ -173,11 +173,51 @@ button { cursor: pointer; }
 .text-size select:hover { border-color: var(--color-neutral-black); }
 
 .site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
   margin-top: 3.5rem;
   padding-block: 1.5rem;
   border-top: 1px solid var(--line);
   background: var(--surface-subtle);
   font-size: 0.9375rem;
+}
+.site-footer p { margin: 0; }
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+}
+.footer-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+}
+.policy-page {
+  max-width: 48rem;
+  margin-block: 1.25rem 3rem;
+}
+.policy-page h1 { margin-block: 0.25rem 0.75rem; }
+.policy-page h2 { margin-top: 2rem; }
+.policy-page p,
+.policy-page li { line-height: 1.75; }
+.policy-page ul { padding-inline-start: 1.4rem; }
+.policy-page table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block: 1rem;
+  font-size: 0.9375rem;
+}
+.policy-page th,
+.policy-page td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
 }
 main { width: min(71rem, calc(100% - 2.5rem)); margin-inline: auto; }
 main > article, main > .topic-page, .breadcrumb { max-width: 51rem; margin-inline: auto; }

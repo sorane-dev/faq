@@ -1,9 +1,23 @@
+import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
 
-const origin = process.argv[2] ?? "http://localhost:4187";
+const cliArgs = process.argv.slice(2);
+let origin = "http://localhost:4187";
+let reportPath = null;
+for (let i = 0; i < cliArgs.length; i += 1) {
+  const arg = cliArgs[i];
+  if (arg === "--report" && i + 1 < cliArgs.length) {
+    reportPath = cliArgs[++i];
+  } else if (arg.startsWith("--report=")) {
+    reportPath = arg.slice("--report=".length);
+  } else if (!arg.startsWith("-")) {
+    origin = arg;
+  }
+}
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+const auditChecks = [];
 
 function formatViolations(label, violations) {
   const lines = [`Accessibility violations found on ${label} (${violations.length}):`];
@@ -34,6 +48,12 @@ async function auditPage(page, label, { expectedLang = "ja" } = {}) {
   assert.deepEqual(positiveTabindex, [], `Disallowed positive tabindex on ${label}: ${JSON.stringify(positiveTabindex)}`);
 
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  auditChecks.push({
+    label,
+    lang,
+    passCount: results.passes.length,
+    violationCount: results.violations.length,
+  });
   assert.equal(results.violations.length, 0, formatViolations(label, results.violations));
 }
 
@@ -85,7 +105,7 @@ try {
   await auditPage(page, "/ (desktop ja-JP PII warning)");
 
   // Static content pages
-  for (const path of ["/a-b-26.html", "/topics/childcare.html", "/data.html", "/contacts/p-20.html"]) {
+  for (const path of ["/a-b-26.html", "/topics/childcare.html", "/data.html", "/contacts/p-20.html", "/accessibility.html", "/privacy.html"]) {
     const res = await page.goto(new URL(path, origin).href, { waitUntil: "domcontentloaded" });
     assert.ok(res && res.ok(), `Expected HTTP 200 for ${path}`);
     await auditPage(page, `${path} (desktop ja-JP)`);
@@ -145,6 +165,18 @@ try {
   );
   await auditPage(embedPage, "/embed.html (390px ja-JP idle)");
   await embedCtx.close();
+
+  if (reportPath) {
+    writeFileSync(reportPath, `${JSON.stringify({
+      checkedAt: new Date().toISOString(),
+      origin,
+      standard: "WCAG 2.1 AA / JIS X 8341-3:2016 AA",
+      tool: "@axe-core/playwright",
+      totalChecks: auditChecks.length,
+      totalViolations: auditChecks.reduce((sum, item) => sum + item.violationCount, 0),
+      checks: auditChecks,
+    }, null, 2)}\n`, "utf8");
+  }
 
   console.log(`FAQ accessibility checks passed (WCAG 2.1 AA / JIS X 8341-3:2016 AA) for ${origin}`);
 } finally {

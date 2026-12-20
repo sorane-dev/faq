@@ -86,6 +86,7 @@ jobs:
           check_preview 4187 check.mjs --multi-source --expect-current --expanded --webmcp
           check_preview 4188 check-pwa.mjs
           check_preview 4191 check-a11y.mjs
+          check_preview 4192 check-public-smoke.mjs
           npm run deploy -- --dry-run
 
           aws_bundle="${RUNNER_TEMP}/faq-aws-build"
@@ -155,7 +156,9 @@ jobs:
         run: |
           for attempt in {1..12}; do
             if node check-pwa.mjs https://faq.sorane.dev --semantic &&
-              node check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp; then exit 0; fi
+              node check.mjs https://faq.sorane.dev --multi-source --expect-current --expanded --webmcp &&
+              node check-public-smoke.mjs https://faq.sorane.dev &&
+              node check-a11y.mjs https://faq.sorane.dev; then exit 0; fi
             if [ "$attempt" -lt 12 ]; then sleep 20; fi
           done
           exit 1
@@ -187,7 +190,7 @@ jobs:
             aws-credentials.mjs semantic.mjs semantic-cli.mjs benchmark-ai.mjs prepare-semantic.mjs cloudflare-auth.mjs \
             static/local-ai.mjs static/chat-retrieval.mjs static/chat.mjs static/pack-overlay.mjs static/embed-core.mjs \
             channel-adapter/line.mjs \
-            chat-eval/metrics.mjs chat-eval/benchmark.mjs chat-eval/kpi.mjs check-a11y.mjs \
+            chat-eval/metrics.mjs chat-eval/benchmark.mjs chat-eval/kpi.mjs check-a11y.mjs check-public-smoke.mjs \
             worker.mjs aws/static-assets.mjs aws/handler.mjs aws/package.mjs aws/dev-server.mjs aws/verify-parity.mjs; do
             node --check "$file"
           done

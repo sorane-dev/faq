@@ -185,7 +185,13 @@ function withReadingControls(page: string): string {
     <option value="extra-large">特大</option>
   </select>
 </label>
-</header>`);
+</header>`)
+    .replace("</footer>", `<nav class="footer-nav" aria-label="方針・公開情報">
+  <a href="/accessibility.html">アクセシビリティ方針</a>
+  <a href="/privacy.html">プライバシー・AI利用方針</a>
+  <a href="/data.html">FAQデータと出典</a>
+</nav>
+</footer>`);
 }
 
 function html(path: string, title: string, bodyHtml: string, extraHead: string[] = []): void {
@@ -847,6 +853,66 @@ html("data.html", "FAQデータ", `
   <p><a href="/catalog-dcat.jsonld">データカタログ（DCAT）</a></p>
   ${candidateCatalogue}
   <p><a href="${generatorRepository}">${generatorLinkLabel}</a></p>
+</article>`);
+
+html("accessibility.html", "アクセシビリティ方針・試験結果", `
+<p class="breadcrumb"><a href="/">FAQを探す</a> / アクセシビリティ方針・試験結果</p>
+<article class="policy-page">
+  <h1>アクセシビリティ方針・試験結果</h1>
+  <p>「くらしの行政FAQ」は、JIS X 8341-3:2016「高齢者・障害者等配慮設計指針－情報通信における機器，ソフトウェア及びサービス－第3部：ウェブコンテンツ」の<strong>適合レベル AA（WCAG 2.1 AA 相当）</strong>を目標に設計・運用しています。</p>
+  <h2>主な対応内容</h2>
+  <ul>
+    <li>デジタル庁デザインシステム（<code>@digital-go-jp/design-tokens</code>）のカラートークン・余白・文字サイズ方針を適用しています。</li>
+    <li>すべての主要操作要素は 44×44px 以上のタップ領域を確保し、390px 幅のスマートフォン画面で横スクロールが発生しない構成としています。</li>
+    <li>キーボード操作時の視認性を確保するため、黒と黄の二層フォーカスリングおよび <code>forced-colors</code>（ハイコントラストモード）向け境界線を実装しています。</li>
+    <li>ヘッダーから文字サイズ（標準／大／特大）を切り替えられ、設定はブラウザーに保存されます。</li>
+    <li>埋め込み用ウィジェット（<code>/embed.html</code>）でも、<code>Escape</code> キーによるダイアログ終了とフォーカス復帰に対応しています。</li>
+  </ul>
+  <h2>自動試験の範囲と実施タイミング</h2>
+  <p>ビルドおよび pull request・定期更新のたびに、Playwright と <code>@axe-core/playwright</code>（<code>check-a11y.mjs</code>、タグ: <code>wcag2a</code> / <code>wcag2aa</code> / <code>wcag21a</code> / <code>wcag21aa</code>）で以下を自動検証しています。</p>
+  <table>
+    <thead><tr><th scope="col">対象</th><th scope="col">確認する状態・幅</th></tr></thead>
+    <tbody>
+      <tr><td>トップページ（<code>/</code>）</td><td>初期画面、FAQ引用カード、フィードバック送信後、複数分野の絞り込み表示、個人情報警告表示、390px モバイル、英語ロケール（<code>en-US</code>）</td></tr>
+      <tr><td>埋め込みページ（<code>/embed.html</code>）</td><td>420px 幅および 390px 幅の初期画面・横スクロールなし</td></tr>
+      <tr><td>主要静的ページ</td><td>個別FAQページ、分野別一覧、窓口詳細、FAQデータ、アクセシビリティ方針、プライバシー・AI利用方針</td></tr>
+    </tbody>
+  </table>
+  <p>最新確認日時・試験の仕組みは <a href="${generatorRepository}">${generatorLinkLabel}</a> で公開しています。</p>
+  <h2>現時点の対象外・制約</h2>
+  <ul>
+    <li>各府省庁・自治体などの外部リンク先ページおよび PDF 原典資料は本方針の自動試験対象外です。</li>
+    <li>音声入力は端末内音声認識に対応したブラウザーでのみ利用できます。キーボード入力・選択肢ボタンから同等の操作が可能です。</li>
+  </ul>
+</article>`);
+
+html("privacy.html", "プライバシー・AI利用方針", `
+<p class="breadcrumb"><a href="/">FAQを探す</a> / プライバシー・AI利用方針</p>
+<article class="policy-page">
+  <h1>プライバシー・AI利用方針</h1>
+  <p>「くらしの行政FAQ」は、質問本文や個人識別子をサーバーに保存・記録しない<strong>ゼロPII（個人情報を収集しない）設計</strong>を前提に運用しています。</p>
+  <h2>サーバー側での情報取り扱い</h2>
+  <ul>
+    <li><strong>検索 API（<code>/api/search</code>）</strong>：質問文、リクエスト本文、クライアント IP アドレス、Cookie、ユーザー ID はログに記録しません。記録するのは検索経路（完全一致／セマンティック等）、件数、0件フラグ、レイテンシ内訳、文字数（<code>queryLength</code>）のみです。</li>
+    <li><strong>フィードバック API（<code>/api/feedback</code>）</strong>：自由記述欄を設けず、ホワイトリストで許可した6項目（<code>outcome</code> / <code>faqId</code> / <code>mode</code> / <code>retrieval</code> / <code>locale</code> / <code>packId</code>）のみ受け付けます。<code>query</code>・<code>comment</code>・<code>email</code>・<code>userId</code>・<code>ip</code> などの余分なキーは <code>400</code> で拒否します。</li>
+    <li><strong>ログ・計測設定</strong>：Cloudflare Workers では <code>redact_query_string: true</code> および <code>invocation_logs: false</code> を有効にしています。AWS Lambda（東京・大阪リージョン）構成でも同一のログ方針とレート制限を適用します。</li>
+  </ul>
+  <h2>送信前の個人情報ガード</h2>
+  <p>入力欄の送信前に、マイナンバー（12桁）・基礎年金番号・クレジットカード番号・携帯電話番号・個人メールアドレス（<code>.go.jp</code> / <code>.lg.jp</code> 以外）を端末内で検出し、サーバー送信と画面履歴への表示をブロックします。</p>
+  <h2>AI の利用方針</h2>
+  <ul>
+    <li><strong>サーバー側で自由回答を生成しません</strong>：サーバー側の推論は既存FAQ・窓口の検索と再ランキング（Embeddings / Rerank）のみに使用します。</li>
+    <li><strong>要約モード（端末内 AI）</strong>：Chrome Web Prompt API（<code>LanguageModel</code>）が利用可能な環境でのみ、端末内で要点をまとめます。要約内の数値・期限・連絡先等は公式FAQ原文と決定的に照合し、照合できない場合は自動的に公式FAQ原文の引用表示へ戻ります。</li>
+    <li><strong>厳格モード</strong>：端末内 AI が利用できない環境では、公式FAQ原文の引用カードと出典リンク・関連窓口のみを表示します。</li>
+  </ul>
+  <h2>オフラインデータ（PWA）</h2>
+  <p>「オフライン用データを保存」またはアプリインストールを選ぶと、公開FAQ本文・窓口データ・検索索引をお使いのブラウザー内に保存します。入力した質問履歴や個人情報は保存しません。</p>
+  <h2>関連資料</h2>
+  <ul>
+    <li><a href="/data.html#sources">FAQ本文の出典と利用条件</a></li>
+    <li><a href="/accessibility.html">アクセシビリティ方針・試験結果</a></li>
+    <li><a href="${generatorRepository}">${generatorLinkLabel}</a></li>
+  </ul>
 </article>`);
 
 if (contacts.length) {
