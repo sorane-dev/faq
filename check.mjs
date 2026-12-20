@@ -1005,7 +1005,7 @@ async function checkMultilingualChat(origin, index) {
   assert.deepEqual(hallErrors, []);
   await hallCtx.close();
 
-  // Case 6: Quote card displays verification date and broad multi-topic query renders clarification chips
+  // Case 6: Quote card hides source metadata line (Govbot-aligned) and broad multi-topic query renders clarification chips
   const m2aCtx = await browser.newContext({ locale: "ja-JP" });
   const m2aPage = await m2aCtx.newPage();
   const m2aErrors = [];
@@ -1013,10 +1013,12 @@ async function checkMultilingualChat(origin, index) {
   await m2aPage.addInitScript(() => { delete globalThis.LanguageModel; });
   await m2aPage.goto(origin, { waitUntil: "domcontentloaded" });
   await submitChat(m2aPage, "A-b-26");
-  await expect(lastBot(m2aPage).locator(".chat-card-meta")).toContainText("確認");
+  await expect(lastBot(m2aPage).locator("blockquote.chat-quote")).toBeVisible();
+  await expect(lastBot(m2aPage).locator(".chat-card-meta")).toHaveCount(0);
   await submitChat(m2aPage, "申請");
   const clarify = lastBot(m2aPage).locator(".chat-clarify");
   await expect(clarify).toBeVisible();
+  await expect(lastBot(m2aPage).locator(".chat-candidate-meta")).toHaveCount(0);
   const chipCount = await clarify.locator(".chat-clarify-chip").count();
   assert.ok(chipCount >= 2, `Expected >= 2 clarification chips for broad query "申請", got ${chipCount}`);
   await clarify.locator(".chat-clarify-chip").first().click();

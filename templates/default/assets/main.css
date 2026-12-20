@@ -786,13 +786,6 @@ td, th { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-ali
   border-radius: 8px;
   background: var(--surface);
 }
-.chat-card-meta, .chat-candidate-meta {
-  display: block;
-  margin: 0 0 0.25rem;
-  color: var(--subtle);
-  font-size: 0.875rem;
-  font-weight: 700;
-}
 .chat-card-title { margin: 0; font-weight: 700; color: var(--ink); }
 .chat-card-note {
   margin: 0.5rem 0 0;

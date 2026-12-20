@@ -36,7 +36,6 @@ const enDateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", tim
 
 const UI_COPY = {
   ja: {
-    kinds: { faq: "FAQ", contact: "窓口", directory: "窓口一覧", source: "公式の案内" },
     welcome: "お聞きになりたいことはどのようなことですか？\n分野を選ぶか、下の入力欄からそのまま質問できます。",
     placeholder: "ご質問を入力してください。",
     reset: "はじめから",
@@ -114,7 +113,6 @@ const UI_COPY = {
     },
     piiBlocked: (labels) => `個人情報と思われる情報（${labels.join("・")}）が含まれているため送信を止めました。該当箇所を削除してからお試しください。`,
     groundingFallback: "要約内の数値や連絡先を公式FAQと照合できなかったため、公式FAQの原文を表示しています。",
-    verifiedDate: (dateStr) => `${dateStr}確認`,
     freshnessExpired: (dateStr) => `掲載期限目安（${dateStr}）を過ぎています。最新の制度内容は公式ページや窓口でご確認ください。`,
     freshnessSnapshot: (dateStr) => `${dateStr}取得の保存版です。最新の内容は公式ページでご確認ください。`,
     freshnessStale: (dateStr) => `最終確認日（${dateStr}）から時間が経っています。最新の内容は公式ページでご確認ください。`,
@@ -140,7 +138,6 @@ const UI_COPY = {
     overlayPickerNoMatch: "該当する自治体パックが見つかりません。",
   },
   en: {
-    kinds: { faq: "FAQ", contact: "Contact", directory: "Directory", source: "Official guide" },
     welcome: "What would you like to ask about?\nChoose a topic or type your question directly below.",
     placeholder: "Enter your question.",
     reset: "Start over",
@@ -218,7 +215,6 @@ const UI_COPY = {
     },
     piiBlocked: (labels) => `Submission blocked because possible personal information (${labels.join(", ")}) was detected. Please remove it and try again.`,
     groundingFallback: "Some numbers or contact details in the summary could not be verified against the official FAQ, so the verbatim original is shown instead.",
-    verifiedDate: (dateStr) => `Verified ${dateStr}`,
     freshnessExpired: (dateStr) => `This FAQ is past its review/expiry date (${dateStr}). Please check the official page or contact office for current rules.`,
     freshnessSnapshot: (dateStr) => `Archived snapshot captured on ${dateStr}. Please check the official page for the latest information.`,
     freshnessStale: (dateStr) => `Last verified on ${dateStr}. Please confirm the latest details on the official page.`,
@@ -337,18 +333,6 @@ function buildContactDetails(contact, copy, { isEmbed = false } = {}) {
   }
   if (fields.childElementCount) content.append(fields);
   return content;
-}
-
-function buildMetaLine(record, copy, { short = false } = {}) {
-  if (short) {
-    const parts = [];
-    if (record.kind !== "faq") parts.push(copy.kinds[record.kind] ?? copy.kinds.source);
-    if (record.detail) parts.push(record.detail);
-    return parts.join(" · ");
-  }
-  const parts = [copy.kinds[record.kind] ?? copy.kinds.source];
-  if (record.detail) parts.push(record.detail);
-  return parts.join(" · ");
 }
 
 function mountChat(root) {
@@ -922,12 +906,6 @@ function mountChat(root) {
       card.append(el("p", "chat-scope-badge", copy.scopeMunicipality(record.municipalityName)));
     }
     const freshness = evaluateRecordFreshness(record);
-    let metaText = buildMetaLine(record, copy);
-    if (freshness.verifiedAt && !(freshness.status === "snapshot" && metaText.includes("保存版"))) {
-      const formattedVerified = copy.verifiedDate(formatRecordDate(freshness.verifiedAt));
-      metaText = metaText ? `${metaText} · ${formattedVerified}` : formattedVerified;
-    }
-    if (metaText) card.append(el("p", "chat-card-meta", metaText));
     card.append(el("p", "chat-card-title", record.question));
 
     if (record.answerStatus === "official-referral" && record.answerReferralUrl) {
@@ -982,10 +960,6 @@ function mountChat(root) {
     const list = el("ul", "chat-candidate-list");
     for (const record of records) {
       const item = el("li", "chat-candidate-item");
-      if (!compact) {
-        const meta = buildMetaLine(record, copy, { short: true });
-        if (meta) item.append(el("span", "chat-candidate-meta", meta));
-      }
 
       if (record.kind === "faq" && onPick) {
         const pickBtn = el("button", "chat-candidate-btn", record.question);
