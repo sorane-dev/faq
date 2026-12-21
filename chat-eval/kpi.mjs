@@ -127,6 +127,7 @@ export function aggregateKpiLogs(entries = []) {
   const searchByRetrieval = {};
   const searchByMode = {};
   let searchTotal = 0;
+  const inference = { measuredRequests: 0, embeddingAttempts: 0, rerankAttempts: 0 };
   let searchOkCount = 0;
   let zeroResultsCount = 0;
   let fallbackCount = 0;
@@ -152,6 +153,11 @@ export function aggregateKpiLogs(entries = []) {
 
     if (entry.event === "api.search") {
       searchTotal += 1;
+      if ([entry.embeddingAttempts, entry.rerankAttempts].every(n => n === 0 || n === 1)) {
+        inference.measuredRequests++;
+        inference.embeddingAttempts += entry.embeddingAttempts;
+        inference.rerankAttempts += entry.rerankAttempts;
+      }
       increment(searchByRetrieval, entry.retrieval);
       increment(searchByMode, entry.mode);
       if (Number.isFinite(entry.latencyMs) && entry.latencyMs >= 0) {
@@ -189,6 +195,7 @@ export function aggregateKpiLogs(entries = []) {
   return {
     search: {
       total: searchTotal,
+      inference,
       okCount: searchOkCount,
       zeroResultsCount,
       zeroResultsRate: rate(zeroResultsCount, searchOkCount),
@@ -230,6 +237,7 @@ export function formatKpiMarkdown(summary) {
     "",
     "## 検索（`api.search`）",
     `- 総リクエスト: ${summary.search.total}（成功: ${summary.search.okCount}）`,
+    `- 推論試行は埋め込み ${summary.search.inference.embeddingAttempts} 回、再順位付け ${summary.search.inference.rerankAttempts} 回（計測済み ${summary.search.inference.measuredRequests}/${summary.search.total} 件）`,
     `- 0件率: ${pct(summary.search.zeroResultsRate)}（${summary.search.zeroResultsCount}件）`,
     `- フォールバック率: ${pct(summary.search.fallbackRate)}（${summary.search.fallbackCount}件）`,
     `- レイテンシ: p50=${summary.search.latencyMs.p50}ms / p95=${summary.search.latencyMs.p95}ms`,

@@ -182,7 +182,7 @@ test("chat-eval/kpi.mjs aggregates search/feedback KPIs, attention queue, and fl
   const ndjson = [
     "server starting...",
     JSON.stringify({ event: "api.search", status: 200, mode: "search", retrieval: "exact", zeroResults: false, latencyMs: 10 }),
-    JSON.stringify({ event: "api.search", status: 200, mode: "search", retrieval: "semantic", zeroResults: false, latencyMs: 40 }),
+    JSON.stringify({ event: "api.search", status: 200, mode: "search", retrieval: "semantic", zeroResults: false, embeddingAttempts: 1, rerankAttempts: 1, latencyMs: 40 }),
     JSON.stringify({ event: "api.search", status: 200, mode: "search", retrieval: "no-related-terms", zeroResults: true, latencyMs: 20, fallbackReason: "no-ai" }),
     JSON.stringify({ event: "api.search", status: 403, mode: null, retrieval: "rejected", latencyMs: 1 }),
     JSON.stringify({ event: "api.feedback", status: 202, outcome: "helpful", faqId: "A-b-26", mode: "strict", retrieval: "online", packId: "lg-999997" }),
@@ -194,6 +194,7 @@ test("chat-eval/kpi.mjs aggregates search/feedback KPIs, attention queue, and fl
 
   const summary = aggregateKpiLogs(parseNdjsonLines(ndjson));
   assert.equal(summary.search.total, 4);
+  assert.deepEqual(summary.search.inference, { measuredRequests: 1, embeddingAttempts: 1, rerankAttempts: 1 });
   assert.equal(summary.search.okCount, 3);
   assert.equal(summary.search.zeroResultsCount, 1);
   assert.equal(summary.search.fallbackCount, 1);
@@ -286,3 +287,12 @@ test("parseNdjsonLines supports Cloudflare wrangler tail JSON and AWS CloudWatch
   assert.equal(fromCw.feedback.attentionQueue[0].faqId, "C-e-2");
 });
 
+
+test("silent level suppresses accepted and rejected feedback logs", async () => {
+  const logs = [];
+  const worker = createWorker({ logger: entry => logs.push(entry) });
+  const env = { FAQ_LOG_LEVEL: "silent" };
+  assert.ok((await worker.fetch(feedbackRequest({ outcome: "helpful", mode: "strict", retrieval: "online" }), env)).ok);
+  assert.equal((await worker.fetch(feedbackRequest({ outcome: "invalid" }), env)).status, 400);
+  assert.deepEqual(logs, []);
+});

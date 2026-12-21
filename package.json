@@ -45,5 +45,6 @@
     "better-sqlite3": true,
     "esbuild": true,
     "workerd": true
-  }
+  },
+  "version": "0.0.0"
 }

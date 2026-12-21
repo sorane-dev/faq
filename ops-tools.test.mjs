@@ -1,3 +1,4 @@
+import { deployVersion } from "./scripts/deploy-version.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { diffCollections, formatDiffMarkdown } from "./diff-collection.mjs";
@@ -99,4 +100,14 @@ test("checkUrlHealth classifies ok, 405->GET fallback, blocked (403/429), broken
   assert.match(md, /missing \(HTTP 404\)/);
   assert.match(md, /slow \(timeout\)/);
   assert.match(md, /waf \(HTTP 403\)/);
+});
+
+test("deployment evidence requires exactly one version for the intended worker", () => {
+  const worker = "sorane-faq";
+  const version = "00000000-0000-0000-0000-000000000001";
+  const row = JSON.stringify({ type: "deploy", worker_name: worker, version_id: version });
+  assert.equal(deployVersion("{}\n" + row + "\n", worker), version);
+  assert.throws(() => deployVersion(row, "other"));
+  assert.throws(() => deployVersion(row + "\n" + row, worker));
+  assert.throws(() => deployVersion(row.replace(version, "unknown"), worker));
 });
