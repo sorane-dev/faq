@@ -269,11 +269,12 @@ export function createWorker({
 
   return {
     async fetch(request, env) {
+      const silent = env.FAQ_LOG_LEVEL?.trim().toLowerCase() === "silent";
       const started = performance.now();
       const url = new URL(request.url);
       if (url.pathname === feedbackPath) {
         function emitFeedbackLog(payload) {
-          if (typeof logger !== "function") return;
+          if (silent || typeof logger !== "function") return;
           const level = payload.status >= 500 ? "error" : payload.status >= 400 ? "warn" : "info";
           try {
             logger({
@@ -311,6 +312,9 @@ export function createWorker({
       }
       if (url.pathname !== path) return env.ASSETS.fetch(request);
 
+      const ai = env.FAQ_DISABLE_AI === "true" ? undefined : env.AI;
+      let embeddingAttempts = 0;
+      let rerankAttempts = 0;
       const timings = {};
       function emitLog({
         status,
@@ -323,10 +327,12 @@ export function createWorker({
         fallbackReason,
         rateLimited,
       }) {
-        if (typeof logger !== "function") return;
+        if (silent || typeof logger !== "function") return;
         const level = status >= 500 ? "error" : (status >= 400 || fallbackReason) ? "warn" : "info";
         const entry = {
           event: "api.search",
+          embeddingAttempts,
+          rerankAttempts,
           level,
           status,
           provider: semantic.provider,
@@ -423,7 +429,7 @@ export function createWorker({
             emitLog({ status: 200, mode: logMode, kind: logKind, retrieval, routing, records: exact, queryLength });
             return routingResponse(exact);
           }
-          if (!env.AI) {
+          if (!ai) {
             emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "contact-unavailable", routing: "unavailable", records: [], queryLength, fallbackReason: "no-ai" });
             return json({ routing: "unavailable", results: [] });
           }
@@ -438,7 +444,8 @@ export function createWorker({
               }
               signal.throwIfAborted();
               const embedStart = performance.now();
-              const vector = await embedQuery(env.AI, query, semantic, signal);
+              embeddingAttempts++;
+              const vector = await embedQuery(ai, query, semantic, signal);
               timings.embedMs = Math.round(performance.now() - embedStart);
               const selected = selectContactResult(rankContacts(contacts, vector, embeddingIndex, semantic.dimensions));
               emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "contact-semantic", routing: selected.length ? "matched" : "no-match", records: selected, queryLength });
@@ -478,7 +485,7 @@ export function createWorker({
           return json({ results: out });
         }
         const local = () => searchWithRelated(index, query, kind, () => related);
-        if (!env.AI) {
+        if (!ai) {
           if (crossLingual && !hasRelatedTerms) {
             const out = results(strict);
             emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: "cross-lingual-fallback", records: out, queryLength, fallbackReason: "no-ai" });
@@ -501,7 +508,8 @@ export function createWorker({
             }
             signal.throwIfAborted();
             const embedStart = performance.now();
-            const vector = await embedQuery(env.AI, query, semantic, signal);
+            embeddingAttempts++;
+            const vector = await embedQuery(ai, query, semantic, signal);
             timings.embedMs = Math.round(performance.now() - embedStart);
             signal.throwIfAborted();
             const { orders, similarities } = semanticOrder(vector, embeddingIndex, index, kind, semantic.dimensions);
@@ -515,7 +523,8 @@ export function createWorker({
               return json({ results: out });
             }
             const rerankStart = performance.now();
-            const response = await rerankPool(env.AI, query, pool, semantic, signal);
+            rerankAttempts++;
+            const response = await rerankPool(ai, query, pool, semantic, signal);
             timings.rerankMs = Math.round(performance.now() - rerankStart);
             const ranked = response.filter(({ id }) => Number.isInteger(id) && id >= 0 && id < pool.length);
             if (new Set(ranked.map(({ id }) => id)).size !== pool.length) throw new Error("Incomplete reranking response");

@@ -35,10 +35,11 @@ const assets = {
   "/index.json": records,
   "/related.json": buildRelatedIndex(records, normalize),
 };
-function fixture({ limited = false, modelFailure = false, vectorsAvailable = true, vectorData = vectors, ai, semanticBudgetMs, logger } = {}) {
+function fixture({ flags = {}, limited = false, modelFailure = false, vectorsAvailable = true, vectorData = vectors, ai, semanticBudgetMs, logger } = {}) {
   const calls = [];
   const logs = [];
   const env = {
+    ...flags,
     ASSETS: {
       async fetch(url) {
         if (url.pathname === "/index.f32" && vectorsAvailable) return new Response(vectorData.buffer);
@@ -262,6 +263,8 @@ test("structured logs record retrieval paths, fallback reasons, counts, and late
   const semRes = await sem.request({ query });
   assert.equal(semRes.status, 200);
   assert.equal(sem.logs.length, 1);
+  assert.equal(sem.logs[0].embeddingAttempts, 1);
+  assert.equal(sem.logs[0].rerankAttempts, 1);
   assert.equal(sem.logs[0].event, "api.search");
   assert.equal(sem.logs[0].level, "info");
   assert.equal(sem.logs[0].retrieval, "semantic");
@@ -476,3 +479,14 @@ test("publicRecord propagates optional topic, verifiedAt, snapshotAt, effectiveF
 });
 
 
+
+test("operator controls preserve local search and stop inference and request logs", async () => {
+  const { request, calls, logs } = fixture({ flags: { FAQ_DISABLE_AI: "true", FAQ_LOG_LEVEL: "silent" } });
+  const fallback = await (await request({ query })).json();
+  assert.ok(fallback.results.some(result => result.url === faq.url));
+  const route = await (await request({ query: "手紙をなくしてしまいました", mode: "contact-routing" })).json();
+  assert.equal(route.routing, "unavailable");
+  assert.equal((await request({ query: "" })).status, 400);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(logs, []);
+});
