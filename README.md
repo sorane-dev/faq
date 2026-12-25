@@ -25,7 +25,7 @@
 
 ```sh
 npm ci
-python3 -m pip install lxml==6.1.1
+python3 -m pip install lxml==6.2.1
 node crawl.ts
 node --import tsx build.ts --collection
 npm run dev -- --local --infer-origin-from-routes false --port 4187
@@ -49,6 +49,8 @@ node check-pwa.mjs http://localhost:4187
 府省庁・独立行政法人・裁判所や個別の行政サービスの収集候補は `candidate-sources.jsonl` に管理します。各回、HTMLのFAQ本文と確認待ちのページを取得し、年金・マイナポータル・e-Taxの目次から新しい個別ページも探索します。本文の整形・公開に使う利用条件は `candidates.ts` のURL範囲に対応しています。範囲外の候補や解説記事、PDFには原典へのリンクを掲載します。全候補URLと本文の収録状況は [収集対象一覧（JSON）](https://faq.sorane.dev/data/faq-sources-current.json) から取得できます。
 
 公正取引委員会の3資料は、`robots.txt` がHTTP 403で取得できない回に `source-snapshots/jftc.json` の取得済み本文を収録します。検索結果と回答ページに保存版の取得日を表示し、配布JSONの出典には `snapshotAt` を付けます。保存版は公正取引委員会の公式FAQから抽出・整形したものです。 [公正取引委員会の利用条件](https://www.jftc.go.jp/kiyaku/index.html)
+
+e-Gov電子申請・納付（`shinsei.e-gov.go.jp`）のFAQも同様に、`robots.txt` がHTTP 403で取得できない回に `source-snapshots/shinsei-egov.json` の取得済み本文を収録し、配布JSONの出典に `snapshotAt` を付けます。 [e-Govの利用規約](https://www.e-gov.go.jp/terms/)
 
 ## FAQデータの点検
 
