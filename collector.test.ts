@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import rehypeParse from "rehype-parse";
 import { unified } from "unified";
-import { definitionQuestions, headingQuestions, tableQuestions } from "./crawl.ts";
+import { definitionQuestions, headingQuestions, tableQuestions, unnumberedHeadingQuestions } from "./crawl.ts";
 import { governmentUrl } from "./model.ts";
 
 const html = unified().use(rehypeParse);
@@ -29,6 +29,55 @@ test("heading pairs require a matching answer identifier and keep links to origi
   assert.match(entry.answer, /<登録方法, https:\/\/www\.digital\.go\.jp\/service\/register>/);
   assert.match(entry.answer, /必要書類\s+本人確認書類/);
   assert.doesNotMatch(entry.answer, /omit|補足|別の項目/);
+});
+
+test("unnumbered question headings inherit section anchors and preserve short answers and links", () => {
+  const page = html.parse(`<main>
+    <h2 id="001">1. 経緯</h2>
+    <h3>Q：なぜ発生したのですか？</h3>
+    <p>A： 原因は現在調査中です。</p>
+    <h2 id="002">2. 利用状況</h2>
+    <h3 id="custom-q">Q：停止中のサービスは？</h3>
+    <p>A: 詳細は<a href="/press/20261225_01">発表ページ</a>や<a href="https://myna.go.jp/html/info/index.html"><svg><title>外部リンク</title></svg>障害情報</a>を確認してください。</p>
+    <h4>補足</h4>
+    <p>引き続き確認できます。</p>
+  </main>`);
+  assert.deepEqual(unnumberedHeadingQuestions(page, base), [
+    {
+      id: "1",
+      question: "なぜ発生したのですか？",
+      anchor: "001",
+      answer: "原因は現在調査中です。",
+    },
+    {
+      id: "2",
+      question: "停止中のサービスは？",
+      anchor: "custom-q",
+      answer: "詳細は<発表ページ, https://www.digital.go.jp/press/20261225_01>や<障害情報, https://myna.go.jp/html/info/index.html>を確認してください。\n\n補足\n\n引き続き確認できます。",
+    },
+  ]);
+});
+
+test("e-Gov snapshot fallback matches manifest seeds and restores entries when robots.txt is forbidden", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { mergeCandidateFaq, parseCandidateManifest, useSavedCandidatePages } = await import("./candidates.ts");
+  const seeds = parseCandidateManifest(await readFile(join(import.meta.dirname, "candidate-sources.jsonl"), "utf8"));
+  const saved = JSON.parse(await readFile(join(import.meta.dirname, "source-snapshots", "shinsei-egov.json"), "utf8"));
+  assert.equal(saved.publisher, "e-Gov電子申請・納付");
+  assert.equal(saved.license, "https://www.e-gov.go.jp/terms/");
+  assert.ok(Array.isArray(saved.pages) && saved.pages.length >= 20);
+  assert.ok(saved.pages.every((page: { url: string; questions: { question: string; answer: string }[] }) =>
+    seeds.some((seed) => seed.kind === "faq" && seed.url === page.url && seed.publisher === saved.publisher) &&
+    page.questions.length > 0 &&
+    page.questions.every((q) => q.question.trim() && q.answer.trim())));
+  const fallback = new Map();
+  const blocked = new Set<string>(saved.pages.map((page: { url: string }) => page.url));
+  useSavedCandidatePages(seeds, fallback, blocked, saved);
+  assert.equal(fallback.size, saved.pages.length);
+  const merged = mergeCandidateFaq(seeds, [], [], fallback, blocked, "2026-12-25T06:00:00.000Z");
+  assert.ok(merged.sources.length >= 20);
+  assert.ok(merged.entries.length >= 200);
+  assert.ok(merged.sources.every((source) => source.snapshotAt === saved.snapshotAt));
 });
 
 test("table pairs retain the original anchor and pair only the matching Q and A", () => {

@@ -211,6 +211,9 @@ try {
       const oldPage = await page.request.get(new URL(path, origin).href);
       assert.equal(oldPage.status(), 404, path);
     }
+    const incidentFaq = sources.find((source) => source.url === "https://www.digital.go.jp/press/20261225_01/FAQ");
+    assert.ok(incidentFaq, "Expected Digital Agency 2026-12-25 FAQ source");
+    assert.ok(entries.filter(({ sourceId }) => sourceId === incidentFaq.id).length >= 10);
   }
   await page.getByRole("link", { name: "窓口一覧・データ", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("窓口一覧・データ");

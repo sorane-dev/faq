@@ -58,6 +58,8 @@ interface Question {
 
 const questionHeading = /^Q(\d+(?:-\d+)*)(?![\d-])[.：:]?\s*(\S.*)$/i;
 const answerHeading = /^A(\d+(?:-\d+)*)$/i;
+const unnumberedQuestionHeading = /^Q[.：:]\s*(\S.*)$/i;
+const answerPrefix = /^[AＡ][.：:]\s*/;
 
 export function headingQuestions(document: Root, url: string, answerFollowsQuestion = false): Question[] {
   const headings = new Set(["h2", "h3", "h4", "h5", "h6"]);
@@ -97,6 +99,52 @@ export function headingQuestions(document: Root, url: string, answerFollowsQuest
         };
       } else {
         pending?.answer?.push(content(child, url));
+      }
+    }
+    finish();
+  }
+  return results;
+}
+
+export function unnumberedHeadingQuestions(document: Root, url: string): Question[] {
+  const headings = new Set(["h2", "h3", "h4", "h5", "h6"]);
+  const results: Question[] = [];
+  for (const parent of elements(document)) {
+    const children = parent.children.filter((node): node is Element => node.type === "element");
+    let sectionAnchor: string | undefined;
+    let sectionLevel: number | undefined;
+    let pending: { question: string; anchor?: string; answer: string[]; answerLevel: number } | undefined;
+    function finish() {
+      if (!pending) return;
+      const answer = clean(pending.answer.join("")).replace(answerPrefix, "");
+      if (answer) {
+        results.push({ id: String(results.length + 1), question: pending.question, anchor: pending.anchor, answer });
+      }
+      pending = undefined;
+    }
+    for (const child of children) {
+      if (headings.has(child.tagName)) {
+        const label = clean(content(child)).replace(/[ＱＡ０-９－：．]/g, (char) => char.normalize("NFKC"));
+        const level = Number(child.tagName[1]);
+        const question = unnumberedQuestionHeading.exec(label);
+        if (!question && pending && level > pending.answerLevel) {
+          pending.answer.push("\n" + content(child, url) + "\n");
+          continue;
+        }
+        finish();
+        if (question) {
+          pending = {
+            question: question[1],
+            anchor: idOf(child) ?? sectionAnchor,
+            answer: [],
+            answerLevel: level,
+          };
+        } else if (sectionLevel === undefined || level <= sectionLevel || idOf(child)) {
+          sectionAnchor = idOf(child);
+          sectionLevel = level;
+        }
+      } else if (pending) {
+        pending.answer.push(content(child, url));
       }
     }
     finish();
@@ -256,6 +304,8 @@ async function collectPages(): Promise<{ sources: FaqSource[]; entries: Entry[] 
   }
   await collect(digital + "/policies/moving_onestop_service/faq-01",
     "デジタル庁", digitalTerms, "引越し手続き", headingQuestions, 10);
+  await collect(digital + "/press/20261225_01/FAQ",
+    "デジタル庁", digitalTerms, "マイナンバー", unnumberedHeadingQuestions, 10);
   await collect(mhlw + "/stf/newpage_40406.html", "厚生労働省", mhlw + "/chosakuken/index.html", "医療保険", tableQuestions, 30);
 
   const ppc = "https://www.ppc.go.jp";

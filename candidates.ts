@@ -276,8 +276,10 @@ export async function collectCandidateSources(priorEntries: Entry[], existingSou
     const next = await crawlPages(discovered, directory);
     const results = new Map([...first.results, ...next.results]);
     const failures = new Set([...first.failures, ...next.failures]);
-    const saved = JSON.parse(await readFile(new URL("./source-snapshots/jftc.json", import.meta.url), "utf8"));
-    useSavedCandidatePages(seeds, results, first.robotsForbidden, saved);
+    for (const file of ["./source-snapshots/jftc.json", "./source-snapshots/shinsei-egov.json"]) {
+      const saved = JSON.parse(await readFile(new URL(file, import.meta.url), "utf8"));
+      useSavedCandidatePages(seeds, results, first.robotsForbidden, saved);
+    }
     for (const item of discovered) {
       if (results.get(item.url)?.questions.length) item.kind = "faq";
     }
