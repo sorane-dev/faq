@@ -106,7 +106,7 @@ def main():
     seen = set()
     ended = False
     for source_id, topic, question, answer in rows:
-        if (source_id, topic, question, answer) == ("EOF", "0", "", "") and not ended:
+        if (source_id, topic, question, answer) in (("EOF", "0", "", ""), ("EOF", "", "", "")) and not ended:
             ended = True
             continue
         if ended and (source_id, topic, question, answer) in (("", "0", "", ""), ("", "", "", "")):
