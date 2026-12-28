@@ -42,7 +42,7 @@ flowchart LR
 `FAQ_AI_PROFILE=bedrock-amazon` を指定して `build.ts` を実行します（環境変数を付けない通常の `build.ts` は Cloudflare 向け出力をそのまま維持します）。
 
 ```sh
-FAQ_AI_PROFILE=bedrock-amazon FAQ_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 FAQ_EMBEDDING_DIMENSIONS=256 node --import tsx build.ts
+FAQ_AI_PROFILE=bedrock-amazon FAQ_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 FAQ_EMBEDDING_DIMENSIONS=256 node build.ts
 ```
 
 ### 2. セマンティックベクトルの生成（Amazon Bedrock）

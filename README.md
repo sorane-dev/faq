@@ -27,14 +27,14 @@
 npm ci
 python3 -m pip install lxml==6.2.1
 node crawl.ts
-node --import tsx build.ts --collection
+node build.ts --collection
 npm run dev -- --local --infer-origin-from-routes false --port 4187
 # 別のターミナルで実行します。
 node check.mjs http://localhost:4187 --multi-source --expanded --webmcp
 node check-pwa.mjs http://localhost:4187
 ```
 
-取得したデータは `.sorane/collection.json`、ビルドしたサイトは `dist/` に生成されます。静的ファイルと検索APIを同じWorkerで配信します。収集せずに既存の Govbot 原本だけを使う場合は `node --import tsx build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。ローカルのプレビューではキーワード検索とオフライン動作を確認できます。
+取得したデータは `.sorane/collection.json`、ビルドしたサイトは `dist/` に生成されます。静的ファイルと検索APIを同じWorkerで配信します。収集せずに既存の Govbot 原本だけを使う場合は `node build.ts /path/to/001102261.xlsx` を実行します。このモードでは従来の SHA-256 で原本を検証します。ローカルのプレビューではキーワード検索とオフライン動作を確認できます。
 
 ## 文字サイズと音声入力
 

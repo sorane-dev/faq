@@ -602,32 +602,23 @@ const offlineDetailUrl = hashedModule("offline-detail", offlineModule("offline-d
 write(join(dist, "sw.js"), offlineModule("offline-sw"));
 const searchScriptUrl = hashedModule("search", readFileSync(join(cwd, "static", "search.mjs"), "utf8")
   .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl)));
+const summarizeMenuTopic = (topic: Topic) => ({
+  key: topic.key,
+  label: topic.label,
+  count: topic.entries.length,
+  url: topicUrl(topic),
+  samples: topic.entries.slice(0, 6).map((entry) => ({
+    id: entry.id,
+    question: entry.question.replace(/\s+/g, " "),
+    url: entryUrl(entry),
+  })),
+});
 const chatMenuPayload = {
   checkedAt: collection?.checkedAt ?? snapshot.date,
   totalFaqs: entries.length,
   totalContacts: govbotContacts.length,
-  majorTopics: orderedTopics.slice(0, 8).map((topic) => ({
-    key: topic.key,
-    label: topic.label,
-    count: topic.entries.length,
-    url: topicUrl(topic),
-    samples: topic.entries.slice(0, 6).map((entry) => ({
-      id: entry.id,
-      question: entry.question.replace(/\s+/g, " "),
-      url: entryUrl(entry),
-    })),
-  })),
-  otherTopics: orderedTopics.slice(8).map((topic) => ({
-    key: topic.key,
-    label: topic.label,
-    count: topic.entries.length,
-    url: topicUrl(topic),
-    samples: topic.entries.slice(0, 6).map((entry) => ({
-      id: entry.id,
-      question: entry.question.replace(/\s+/g, " "),
-      url: entryUrl(entry),
-    })),
-  })),
+  majorTopics: orderedTopics.slice(0, 8).map(summarizeMenuTopic),
+  otherTopics: orderedTopics.slice(8).map(summarizeMenuTopic),
 };
 const chatMenuJson = JSON.stringify(chatMenuPayload);
 const chatMenuHash = createHash("sha256").update(chatMenuJson).digest("hex").slice(0, 16);
@@ -649,13 +640,33 @@ const chatScriptUrl = hashedModule("chat", readFileSync(join(cwd, "static", "cha
   .replace('"./related-search.mjs"', JSON.stringify(relatedScriptUrl))
   .replace('"./offline-data.mjs"', JSON.stringify(offlineDataUrl)));
 
-const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
-const share = (count: number) => shareFormat.format(count / entries.length);
-html("index.html", site.title, `
-<section class="chat-app" aria-labelledby="chat-heading"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>
+function renderChatAppSection({ embed }: { embed: boolean }): string {
+  const sectionClass = embed ? "chat-app chat-app--embed" : "chat-app";
+  const heading = embed ? "くらしの行政FAQ" : "行政相談チャット";
+  const formAttrs = embed
+    ? `data-embed="true" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja"`
+    : `data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack"`;
+  const voiceButton = embed ? "" : `
+        <button type="button" class="chat-icon-btn chat-voice-btn" data-voice-state="idle" aria-label="音声で入力" aria-pressed="false" aria-describedby="voice-status" title="音声で入力" hidden>
+          <svg class="icon-mic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="2" width="6" height="11" rx="3"></rect>
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+          </svg>
+          <svg class="icon-stop" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">
+            <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+          </svg>
+        </button>`;
+  const termsLink = embed
+    ? '<a href="/terms.html" target="_blank" rel="noopener noreferrer">利用規約</a>'
+    : '<a href="/terms.html">利用規約</a>';
+  const noscriptBody = embed
+    ? "チャット画面を使うにはJavaScriptを有効にしてください。"
+    : `チャット画面を使うにはJavaScriptを有効にしてください。<a href="/data.html#breakdown">分野別のFAQ</a>${govbotContacts.length ? 'や<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}も閲覧できます。`;
+  return `<section class="${sectionClass}" aria-labelledby="chat-heading"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>
   <header class="chat-bar">
     <div class="chat-bar-title">
-      <h1 id="chat-heading">行政相談チャット</h1>
+      <h1 id="chat-heading">${heading}</h1>
     </div>
     <div class="chat-bar-actions">
       <button type="button" id="chat-tts-toggle" class="chat-bar-btn chat-tts-toggle" aria-pressed="false" hidden>自動読み上げ</button>
@@ -669,21 +680,11 @@ html("index.html", site.title, `
   </div>
   <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
   <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
-  <form id="chat-form" class="chat-composer" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" data-webmcp-content="/assets/webmcp-content.json" data-webmcp-tools="read_page find_passages list_pages get_dataset get_knowledge_pack" hidden>
+  <form id="chat-form" class="chat-composer" ${formAttrs} hidden>
     <label for="chat-input" class="sr-only">ご質問を入力してください</label>
     <div class="chat-input-box">
       <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="ご質問を入力してください。">
-      <div class="chat-input-actions">
-        <button type="button" class="chat-icon-btn chat-voice-btn" data-voice-state="idle" aria-label="音声で入力" aria-pressed="false" aria-describedby="voice-status" title="音声で入力" hidden>
-          <svg class="icon-mic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="2" width="6" height="11" rx="3"></rect>
-            <path d="M5 10v2a7 7 0 0 0 14 0v-2"></path>
-            <line x1="12" y1="19" x2="12" y2="22"></line>
-          </svg>
-          <svg class="icon-stop" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">
-            <rect x="6" y="6" width="12" height="12" rx="2"></rect>
-          </svg>
-        </button>
+      <div class="chat-input-actions">${voiceButton}
         <button type="submit" class="chat-icon-btn chat-submit-btn" aria-label="送信" title="送信" hidden disabled>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 19V5"></path>
@@ -694,10 +695,15 @@ html("index.html", site.title, `
     </div>
     <div id="chat-pii-warning" class="chat-pii-warning" role="alert" hidden></div>
     <p id="voice-status" class="voice-status" role="status"></p>
-    <p id="chat-note" class="chat-note">名前、住所、収入、マイナンバーなどの個人情報は入力しないでください。回答は一般的な事項の案内であり、最新・個別の内容は公式ページや窓口でご確認ください。ご利用前に<a href="/terms.html">利用規約</a>をご確認ください。</p>
+    <p id="chat-note" class="chat-note">名前、住所、収入、マイナンバーなどの個人情報は入力しないでください。回答は一般的な事項の案内であり、最新・個別の内容は公式ページや窓口でご確認ください。ご利用前に${termsLink}をご確認ください。</p>
   </form>
-  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。<a href="/data.html#breakdown">分野別のFAQ</a>${govbotContacts.length ? 'や<a href="/contact-data.html#contacts">窓口一覧</a>' : ""}も閲覧できます。</p></noscript>
-</section>`, [
+  <noscript><p class="chat-noscript">${noscriptBody}</p></noscript>
+</section>`;
+}
+
+const topicsByCount = [...orderedTopics].sort((a, b) => b.entries.length - a.entries.length);
+const share = (count: number) => shareFormat.format(count / entries.length);
+html("index.html", site.title, `\n${renderChatAppSection({ embed: false })}`, [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<link rel="apple-touch-icon" href="/static/faq-icon-192.png">',
   '<meta name="theme-color" content="#0017c1">',
@@ -725,42 +731,7 @@ write(join(dist, "embed.html"), `<!DOCTYPE html>
 </head>
 <body class="embed-body">
 <main class="embed-main">
-<section class="chat-app chat-app--embed" aria-labelledby="chat-heading"${collection ? ` data-checked-at="${escapeHtml(collection.checkedAt)}"` : ""}>
-  <header class="chat-bar">
-    <div class="chat-bar-title">
-      <h1 id="chat-heading">くらしの行政FAQ</h1>
-    </div>
-    <div class="chat-bar-actions">
-      <button type="button" id="chat-tts-toggle" class="chat-bar-btn chat-tts-toggle" aria-pressed="false" hidden>自動読み上げ</button>
-      <button type="button" id="chat-reset" class="chat-bar-btn">はじめから</button>
-    </div>
-  </header>
-  <div id="chat-overlay-picker" class="chat-overlay-picker" hidden></div>
-  <div id="chat-ai-banner" class="chat-ai-banner" hidden>
-    <p id="chat-ai-banner-text" role="status">端末内AIを準備すると、要約や該当FAQの選定を行えます。</p>
-    <button type="button" id="chat-ai-setup" class="secondary">端末内AIを準備する</button>
-  </div>
-  <div id="chat-overlay-banner" class="chat-overlay-banner" role="status" hidden></div>
-  <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
-  <form id="chat-form" class="chat-composer" data-embed="true" data-index="${indexUrl}" data-related="${relatedUrl}" data-menu="${chatMenuUrl}" data-lang="ja" hidden>
-    <label for="chat-input" class="sr-only">ご質問を入力してください</label>
-    <div class="chat-input-box">
-      <input id="chat-input" type="search" enterkeyhint="send" maxlength="160" autocomplete="off" placeholder="ご質問を入力してください。">
-      <div class="chat-input-actions">
-        <button type="submit" class="chat-icon-btn chat-submit-btn" aria-label="送信" title="送信" hidden disabled>
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 19V5"></path>
-            <path d="M6 11l6-6 6 6"></path>
-          </svg>
-        </button>
-      </div>
-    </div>
-    <div id="chat-pii-warning" class="chat-pii-warning" role="alert" hidden></div>
-    <p id="voice-status" class="voice-status" role="status"></p>
-    <p id="chat-note" class="chat-note">名前、住所、収入、マイナンバーなどの個人情報は入力しないでください。回答は一般的な事項の案内であり、最新・個別の内容は公式ページや窓口でご確認ください。ご利用前に<a href="/terms.html" target="_blank" rel="noopener noreferrer">利用規約</a>をご確認ください。</p>
-  </form>
-  <noscript><p class="chat-noscript">チャット画面を使うにはJavaScriptを有効にしてください。</p></noscript>
-</section>
+${renderChatAppSection({ embed: true })}
 </main>
 </body>
 </html>

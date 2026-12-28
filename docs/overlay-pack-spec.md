@@ -56,7 +56,7 @@
 ## 4. ビルド方法（CLI）
 
 ```sh
-node --import tsx build-overlay-pack.ts examples/municipality-overlay-sample.json --out /tmp/overlay-out
+node build-overlay-pack.ts examples/municipality-overlay-sample.json --out /tmp/overlay-out
 ```
 
 出力先には `packs/<packId>/manifest.json`・`records-<hash>.json`・`index-<hash>.json`・`packs/registry.json` が生成されます。
