@@ -30,7 +30,7 @@ function parseArgs(argv: string[]) {
 function main() {
   const { inputPath, outDir, help } = parseArgs(process.argv.slice(2));
   if (help || !inputPath) {
-    console.log("Usage: node --import tsx build-overlay-pack.ts <overlay-input.json> [--out <dir>]");
+    console.log("Usage: node build-overlay-pack.ts <overlay-input.json> [--out <dir>]");
     process.exit(help ? 0 : 1);
   }
 

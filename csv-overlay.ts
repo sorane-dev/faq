@@ -233,7 +233,7 @@ function parseCliArgs(argv: string[]) {
     else if (arg === "--build-out" && i + 1 < argv.length) buildOut = argv[++i];
     else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: node --import tsx csv-overlay.ts <records.csv> --lg-code <6桁> --name <自治体名> --prefecture <都道府県> [--postal 99900,99901] [--portal https://...] [--out-json <file>] [--build-out <dir>]",
+        "Usage: node csv-overlay.ts <records.csv> --lg-code <6桁> --name <自治体名> --prefecture <都道府県> [--postal 99900,99901] [--portal https://...] [--out-json <file>] [--build-out <dir>]",
       );
       process.exit(0);
     } else if (!arg.startsWith("-") && !csvPath) {

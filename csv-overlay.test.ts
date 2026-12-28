@@ -60,7 +60,7 @@ test("csv-overlay CLI outputs JSON and builds overlay pack directory", () => {
     const outJson = path.join(tmpDir, "overlay.json");
     const buildOut = path.join(tmpDir, "dist");
     execFileSync(process.execPath, [
-      "--import", "tsx", "csv-overlay.ts",
+      "csv-overlay.ts",
       "examples/municipality-overlay-sample.csv",
       "--lg-code", "999997",
       "--name", "架空モデル市",
