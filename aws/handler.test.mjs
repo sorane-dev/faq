@@ -151,6 +151,9 @@ function makeMockBedrockFetch(queryVecFn) {
   const calls = [];
   const mockFetch = async (url, init = {}) => {
     calls.push({ url: String(url), headers: new Headers(init.headers), body: init.body ? String(init.body) : "" });
+    if (String(url).includes("/logging/modelinvocations")) {
+      return Response.json({ loggingConfig: { textDataDeliveryEnabled: false } });
+    }
     const parsed = init.body ? JSON.parse(String(init.body)) : {};
 
     if (String(url).includes("/invoke")) {
@@ -743,39 +746,82 @@ test("production streaming path returns the full oversized asset with response h
   assert.equal(output.metadata.headers["content-length"], String(payload.length));
 });
 
-test("logging guard verifies the account before sending search text to Bedrock", async (t) => {
+test("logging guard fails closed by default before sending search text to Bedrock", async (t) => {
   const { root, distDir } = createFixtureDist();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const env = {
+  const baseEnv = {
     AWS_REGION: "ap-northeast-1", AWS_ACCESS_KEY_ID: "AKIATESTKEY", AWS_SECRET_ACCESS_KEY: "testsecretkey",
-    FAQ_AWS_ALLOWED_REGIONS: "ap-northeast-1", FAQ_REQUIRE_NO_BEDROCK_LOGGING: "true",
+    FAQ_AWS_ALLOWED_REGIONS: "ap-northeast-1",
   };
   const { calls, mockFetch } = makeMockBedrockFetch(() => makeNormalizedVector({ 0: 1 }));
   const query = "住民票を夜間に受け取りたいのですが、どうすればよいですか？";
-  for (const logging of [true, false]) {
+
+  for (const scenario of [
+    { name: "default env with logging enabled", env: baseEnv, response: () => Response.json({ loggingConfig: { textDataDeliveryEnabled: true } }), expectChecked: true, expectCalls: 0, expectSemantic: false },
+    { name: "default env with logging check error", env: baseEnv, response: () => new Response("denied", { status: 403 }), expectChecked: true, expectCalls: 0, expectSemantic: false },
+    { name: "default env with logging check 500", env: baseEnv, response: () => new Response("error", { status: 500 }), expectChecked: true, expectCalls: 0, expectSemantic: false },
+    { name: "default env with logging disabled", env: baseEnv, response: () => Response.json({ loggingConfig: { textDataDeliveryEnabled: false } }), expectChecked: true, expectCalls: 2, expectSemantic: true },
+    { name: "explicit false opt-out", env: { ...baseEnv, FAQ_REQUIRE_NO_BEDROCK_LOGGING: "false" }, response: () => { throw new Error("should skip logging check"); }, expectChecked: false, expectCalls: 2, expectSemantic: true },
+  ]) {
     calls.length = 0;
     let checked = false;
     const lambda = createLambdaHandler({
-      assetsDir: distDir, env,
+      assetsDir: distDir, env: scenario.env,
       async fetch(url, init) {
         if (new URL(url).pathname !== "/logging/modelinvocations") {
-          assert.equal(checked, true);
+          assert.equal(checked, scenario.expectChecked, scenario.name);
           return mockFetch(url, init);
         }
-        assert.equal(init.method, "GET");
-        assert.equal(init.body, undefined);
-        assert.match(new Headers(init.headers).get("authorization"), /^AWS4-HMAC-SHA256 /);
+        assert.equal(init.method, "GET", scenario.name);
+        assert.equal(init.body, undefined, scenario.name);
+        assert.match(new Headers(init.headers).get("authorization"), /^AWS4-HMAC-SHA256 /, scenario.name);
         checked = true;
-        return Response.json({ loggingConfig: { textDataDeliveryEnabled: logging } });
+        return scenario.response();
       },
     });
     const result = await lambda(v1Event({
       method: "POST", path: "/api/search", headers: { "content-type": "application/json" }, body: { query },
     }));
-    assert.equal(checked, true);
-    assert.equal(result.statusCode, 200);
-    assert.equal(calls.length, logging ? 0 : 2);
-    assert.equal(JSON.parse(result.body).retrieval, logging ? undefined : "semantic");
+    assert.equal(checked, scenario.expectChecked, scenario.name);
+    assert.equal(result.statusCode, 200, scenario.name);
+    assert.equal(calls.length, scenario.expectCalls, scenario.name);
+    assert.equal(JSON.parse(result.body).retrieval, scenario.expectSemantic ? "semantic" : undefined, scenario.name);
+  }
+});
+
+test("aws Dockerfile and dockerignore enforce multi-stage digest-pinned non-root packaging", () => {
+  const faqRoot = path.resolve(path.dirname(REPO_TEMPLATE_PATH), "..");
+  const dockerfile = fs.readFileSync(path.join(faqRoot, "aws", "Dockerfile"), "utf8");
+  assert.match(dockerfile, /^FROM public\.ecr\.aws\/lambda\/nodejs:24-arm64@sha256:[a-f0-9]{64} AS stage$/m);
+  assert.match(dockerfile, /^FROM public\.ecr\.aws\/lambda\/nodejs:24-arm64@sha256:[a-f0-9]{64}$/m);
+  assert.match(dockerfile, /^USER 10001:10001$/m);
+  assert.equal(/^COPY \. /m.test(dockerfile), false);
+  for (const runtimeFile of [
+    "package.json",
+    "aws/handler.mjs",
+    "aws/static-assets.mjs",
+    "worker.mjs",
+    "semantic.mjs",
+    "bedrock.mjs",
+    "question-relevance/policy.mjs",
+    "contact-routing/rank.mjs",
+    "static/search.mjs",
+    "static/related-search.mjs",
+    "static/offline-data.mjs",
+    "dist",
+  ]) {
+    assert.equal(dockerfile.includes(runtimeFile), true, `Expected Dockerfile to copy ${runtimeFile}`);
+  }
+  for (const ignorePath of [
+    path.join(faqRoot, ".dockerignore"),
+    path.join(faqRoot, "aws", "Dockerfile.dockerignore"),
+  ]) {
+    const content = fs.readFileSync(ignorePath, "utf8");
+    assert.match(content, /^\.git$/m);
+    assert.match(content, /^\.env$/m);
+    assert.match(content, /^\.env\.\*$/m);
+    assert.match(content, /^node_modules$/m);
+    assert.match(content, /^\*\*\/\*\.test\.mjs$/m);
   }
 });
 

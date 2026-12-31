@@ -61,7 +61,7 @@ jobs:
           npm audit --audit-level=high --json > .sorane/evidence/audit.json
           npm audit signatures > .sorane/evidence/signatures.txt
           npm sbom --sbom-format=cyclonedx > .sorane/evidence/sbom.json
-          python3 -m pip install lxml==6.2.1
+          python3 -m pip install --require-hashes --no-deps -r requirements-ci.txt
           npm exec -- playwright install --with-deps chromium
 
       - name: Check collectors and crawl official sources

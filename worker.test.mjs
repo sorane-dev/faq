@@ -180,7 +180,9 @@ test("invalid, overlong, cross-origin, and rate-limited requests stay outside in
     headers: { Origin: "https://other.example", "Content-Type": "application/json" },
   });
   assert.equal(badOrigin.status, 403);
-  assert.equal(badOrigin.headers.get("Strict-Transport-Security"), "max-age=63072000; includeSubDomains");
+  assert.equal(badOrigin.headers.get("Strict-Transport-Security"), "max-age=63072000; includeSubDomains; preload");
+  assert.equal(badOrigin.headers.get("X-Frame-Options"), "DENY");
+  assert.equal(badOrigin.headers.get("Permissions-Policy"), "accelerometer=(), camera=(), geolocation=(), microphone=()");
   assert.equal(badOrigin.headers.get("Content-Security-Policy"), "default-src 'none'; frame-ancestors 'none'");
   assert.equal(badOrigin.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin");
   assert.equal((await request({ query }, {

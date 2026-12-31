@@ -36,6 +36,12 @@ build:
   security:
     link_scheme_check: error
     csp_profile: strict
+    security_txt:
+      contact:
+        - mailto:security@sorane.dev
+        - https://github.com/sorane-dev/faq/security/advisories/new
+      preferred_languages: [ja, en]
+      policy: https://sorane.dev/security.html
 
 search:
   webmcp:

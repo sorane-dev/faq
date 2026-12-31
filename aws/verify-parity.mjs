@@ -295,7 +295,8 @@ async function main() {
       const parsed = new URL(url);
       const headers = new Headers(options.headers);
       assert.ok(
-        parsed.host === "bedrock-runtime.ap-northeast-1.amazonaws.com"
+        parsed.host === "bedrock.ap-northeast-1.amazonaws.com"
+          || parsed.host === "bedrock-runtime.ap-northeast-1.amazonaws.com"
           || parsed.host === "bedrock-agent-runtime.ap-northeast-1.amazonaws.com",
         `Unexpected Bedrock endpoint host: ${parsed.host}`,
       );
@@ -303,6 +304,10 @@ async function main() {
       assert.ok(auth.startsWith("AWS4-HMAC-SHA256 "), "Expected AWS SigV4 Authorization header");
       assert.ok(headers.get("x-amz-date"), "Expected x-amz-date header");
       assert.ok(headers.get("x-amz-content-sha256"), "Expected x-amz-content-sha256 header");
+
+      if (parsed.host.startsWith("bedrock.") && parsed.pathname === "/logging/modelinvocations") {
+        return Response.json({ loggingConfig: { textDataDeliveryEnabled: false } });
+      }
 
       const payload = JSON.parse(String(options.body ?? "{}"));
       if (parsed.host.startsWith("bedrock-runtime.") && parsed.pathname.endsWith("/invoke")) {

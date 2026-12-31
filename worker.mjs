@@ -30,9 +30,11 @@ const faqIdPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const localePattern = /^[a-z]{2}(?:-[A-Z]{2})?$/;
 const packIdPattern = /^[a-z0-9][a-z0-9-]{1,47}$/;
 const responseHeaders = {
-  "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "accelerometer=(), camera=(), geolocation=(), microphone=()",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 };

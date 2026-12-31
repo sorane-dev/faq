@@ -1,0 +1,34 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "sorane-faq",
+      "version": "0.1.0",
+      "description": "Public FAQ AI search backend enforcing fail-closed Bedrock ZDR (no invocation logging)."
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "faq-ai-rag-backend",
+      "type": "machine-learning-model",
+      "name": "Bedrock ZDR FAQ RAG pipeline",
+      "evidence": {
+        "occurrences": [
+          { "location": "aws/handler.mjs" },
+          { "location": "aws/template.yaml" }
+        ]
+      },
+      "properties": [
+        { "name": "sorane:ai:surface", "value": "rag-backend" },
+        { "name": "sorane:ai:execution-mode", "value": "cloud-zdr" },
+        { "name": "sorane:ai:zdr-enforced", "value": "true" },
+        { "name": "sorane:ai:data-classification-ceiling", "value": "PUBLIC" },
+        { "name": "sorane:ai:human-approval-required", "value": "false" },
+        { "name": "sorane:ai:disclosure-required", "value": "true" }
+      ]
+    }
+  ]
+}
