@@ -1,6 +1,11 @@
 name: Refresh government FAQ
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "nta/**"
+      - ".github/workflows/nta-faq.yml"
   pull_request:
     branches: [main]
     paths-ignore:
@@ -39,7 +44,7 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Verify Cloudflare publish authentication
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.publish)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -147,7 +152,7 @@ jobs:
           check_aws_preview 4190 check-pwa.mjs
 
       - name: Deploy to faq.sorane.dev
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.publish)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -175,7 +180,7 @@ jobs:
           retention-days: 30
 
       - name: Check the public site
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.publish)
         run: |
           for attempt in {1..12}; do
             if node check-pwa.mjs https://faq.sorane.dev --semantic &&
