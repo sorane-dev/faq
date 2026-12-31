@@ -203,7 +203,7 @@ function createLambdaResponseHandler({
     minMargin: parseOptionalNumber(env.FAQ_CONTACT_MIN_MARGIN, "FAQ_CONTACT_MIN_MARGIN") ?? contactThresholds.minMargin,
   });
 
-  const requireNoInvocationLogging = env.FAQ_REQUIRE_NO_BEDROCK_LOGGING === "true";
+  const requireNoInvocationLogging = env.FAQ_REQUIRE_NO_BEDROCK_LOGGING !== "false";
   let AI;
   if (env.FAQ_DISABLE_AI !== "true" && semantic.provider === "bedrock") {
     if (bedrockClient) {

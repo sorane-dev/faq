@@ -1095,12 +1095,38 @@ const embedHeaders = [
   "  Cache-Control: public, max-age=300",
   "",
 ].join("\n");
+const securityTxtHeaders = [
+  "",
+  "/.well-known/security.txt",
+  "  Content-Type: text/plain; charset=utf-8",
+  "  Cache-Control: public, max-age=3600",
+  "",
+].join("\n");
+const securityTxtPath = join(dist, ".well-known/security.txt");
+if (!existsSync(securityTxtPath)) {
+  write(securityTxtPath, [
+    "Contact: mailto:security@sorane.dev",
+    "Contact: https://github.com/sorane-dev/faq/security/advisories/new",
+    "Preferred-Languages: ja, en",
+    "Canonical: https://faq.sorane.dev/.well-known/security.txt",
+    "Policy: https://sorane.dev/security.html",
+    "Expires: 2027-06-30T00:00:00Z",
+    "",
+  ].join("\n"));
+}
+const patchedBaseHeaders = /^  Strict-Transport-Security:.*preload/m.test(baseHeaders)
+  ? baseHeaders
+  : baseHeaders.replace(
+      /^  Strict-Transport-Security: max-age=\d+; includeSubDomains$/m,
+      "  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload",
+    );
 // Match non-root paths separately so the home page never gets two microphone policies.
-write(headers, baseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
+write(headers, patchedBaseHeaders.replace(`  Permissions-Policy: ${policy}\n`, "") +
   ["/:page", "/:directory/*"].map((path) =>
     `\n${path}\n  Permissions-Policy: ${policy}\n`).join("") +
   ["/", "/index.html"].map((path) =>
     `\n${path}\n  ! Permissions-Policy\n  Permissions-Policy: ${speechPolicy}\n`).join("") +
+  (patchedBaseHeaders.includes("/.well-known/security.txt") ? "" : securityTxtHeaders) +
   packHeaders +
   embedHeaders);
 console.log(`FAQ: ${entryCount} entries, ${topics.size} topics, ${contacts.length} directory records in ${dist}`);

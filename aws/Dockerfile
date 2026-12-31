@@ -1,7 +1,22 @@
-FROM public.ecr.aws/lambda/nodejs:24-arm64
+# syntax=docker/dockerfile:1
+FROM public.ecr.aws/lambda/nodejs:24-arm64@sha256:e45cf3ffbc9646564e6685b1837d21257a4697c3246388575c01b720996bf88d AS stage
 
-COPY . ${LAMBDA_TASK_ROOT}/
+WORKDIR /staging
+COPY package.json ./package.json
+COPY aws/handler.mjs aws/static-assets.mjs ./aws/
+COPY worker.mjs semantic.mjs bedrock.mjs ./
+COPY question-relevance/policy.mjs ./question-relevance/policy.mjs
+COPY contact-routing/rank.mjs ./contact-routing/rank.mjs
+COPY static/search.mjs static/related-search.mjs static/offline-data.mjs ./static/
+COPY dist ./dist
+
+RUN chmod -R a+rX,go-w,u-w /staging
+
+FROM public.ecr.aws/lambda/nodejs:24-arm64@sha256:e45cf3ffbc9646564e6685b1837d21257a4697c3246388575c01b720996bf88d
+
+COPY --from=stage --chown=root:root /staging/ ${LAMBDA_TASK_ROOT}/
 
 ENV FAQ_ASSETS_DIR=/var/task/dist
+USER 10001:10001
 
 CMD ["aws/handler.streamingHandler"]

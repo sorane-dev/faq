@@ -120,7 +120,7 @@ node aws/package.mjs
 - `FAQ_ASSETS_DIR`: 静的アセットディレクトリ（SAM 既定 `./dist`）。
 - `FAQ_AWS_ALLOWED_REGIONS`: カンマ区切りの許可リージョン一覧（SAM では `ap-northeast-1` に固定）。
 - `FAQ_LAMBDA_RATE_WINDOW_SEC`: Lambda 内メモリレート制限ウィンドウ秒数（既定 `60`）。
-- `FAQ_REQUIRE_NO_BEDROCK_LOGGING`: SAM では `true`。各検索の直前にログ設定を確認する。運用アカウント側でも Bedrock の呼び出しログを無効に保つ。
+- `FAQ_REQUIRE_NO_BEDROCK_LOGGING`: 既定 `true`（フェイルクローズ。SAM でも `true`）。各検索の直前にログ設定を確認し、記録が有効または確認失敗時はキーワード検索へフォールバックする。`false` はローカル開発・モック検証時の明示オプトアウト専用。運用アカウント側でも Bedrock の呼び出しログを無効に保つ。
 - `FAQ_DISABLE_AI`: `"true"` で Bedrock 呼び出しを無効化（通常検索はキーワード検索へフォールバック）。
 - `AWS_BEARER_TOKEN_BEDROCK`: ローカル開発時に Bedrock Bearer Token を利用する場合に指定（IAM アクセスキー未設定時）。
 
