@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM public.ecr.aws/lambda/nodejs:24-arm64@sha256:e45cf3ffbc9646564e6685b1837d21257a4697c3246388575c01b720996bf88d AS stage
+FROM public.ecr.aws/lambda/nodejs:26-arm64@sha256:7198edb3b7dd894798e42a8b772b811b0d974b38d7cc13ef6e7ac702af1826c5 AS stage
 
 WORKDIR /staging
 COPY package.json ./package.json
@@ -12,7 +12,7 @@ COPY dist ./dist
 
 RUN chmod -R a+rX,go-w,u-w /staging
 
-FROM public.ecr.aws/lambda/nodejs:24-arm64@sha256:e45cf3ffbc9646564e6685b1837d21257a4697c3246388575c01b720996bf88d
+FROM public.ecr.aws/lambda/nodejs:26-arm64@sha256:7198edb3b7dd894798e42a8b772b811b0d974b38d7cc13ef6e7ac702af1826c5
 
 COPY --from=stage --chown=root:root /staging/ ${LAMBDA_TASK_ROOT}/
 
