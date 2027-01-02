@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import type { Element, ElementContent } from "hast";
+import type { ElementContent } from "hast";
 import { headingQuestions } from "../crawl.ts";
+import { clean } from "../html-utils.ts";
 import { compact, digest, elements, parsePage, text, type Page, type Resource, type Target } from "./sources.ts";
 
 export interface RecordFields {
@@ -28,10 +29,6 @@ function plain(node: ElementContent, base: string): string {
   }
   if (node.tagName === "th" || node.tagName === "td") return compact(value) + "\t";
   return blockTags.has(node.tagName) ? "\n" + value + "\n" : value;
-}
-
-function clean(value: string): string {
-  return value.split("\n").map((line) => line.trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function dateIn(value: string): string | undefined {

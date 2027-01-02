@@ -20,6 +20,7 @@ const FAQ_RUNTIME_FILES = [
   "static/search.mjs",
   "static/related-search.mjs",
   "static/offline-data.mjs",
+  "static/local-ai.mjs",
 ];
 
 export function parsePackageArgs(argv = process.argv.slice(2)) {

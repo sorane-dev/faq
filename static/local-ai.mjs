@@ -420,7 +420,7 @@ export function parseJapaneseRewrite(raw, originalQuery = "") {
   return { query, keywords };
 }
 
-function isAbortError(error) {
+export function isAbortError(error) {
   return error?.name === "AbortError" || error?.code === 20;
 }
 

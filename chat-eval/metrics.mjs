@@ -211,7 +211,7 @@ export function compareSummaries(current, baseline) {
   return deltas;
 }
 
-function pct(value) {
+export function pct(value) {
   return `${(value * 100).toFixed(1)}%`;
 }
 

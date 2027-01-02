@@ -9,6 +9,7 @@ import rehypeParse from "rehype-parse";
 import { unified } from "unified";
 import { findCatalogResource } from "./catalog.ts";
 import { getGovernment, getHtml } from "./fetch-government.ts";
+import { clean, elements } from "./html-utils.ts";
 import { governmentUrl, govbotSource, type Collection, type Entry, type FaqSource, type Snapshot } from "./model.ts";
 import { collectMunicipalChatbots } from "./municipal-chatbots.ts";
 
@@ -17,14 +18,6 @@ const digital = "https://www.digital.go.jp";
 const mhlw = "https://www.mhlw.go.jp";
 const skipped = new Set(["button", "iframe", "img", "nav", "script", "style", "svg", "template"]);
 const blocks = new Set(["dd", "div", "dl", "dt", "li", "ol", "p", "section", "table", "tr", "ul"]);
-
-function* elements(node: Element | Root, tags?: Set<string>): Generator<Element> {
-  for (const child of node.children) {
-    if (child.type !== "element") continue;
-    if (!tags || tags.has(child.tagName)) yield child;
-    yield* elements(child, tags);
-  }
-}
 
 function content(node: Element, base?: string): string {
   if (skipped.has(node.tagName) || node.properties.hidden === true) return "";
@@ -38,10 +31,6 @@ function content(node: Element, base?: string): string {
   }
   if (node.tagName === "td" || node.tagName === "th") return text + "　";
   return blocks.has(node.tagName) ? "\n" + text + "\n" : text;
-}
-
-function clean(value: string): string {
-  return value.split("\n").map((line) => line.trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function idOf(node: Element | undefined): string | undefined {

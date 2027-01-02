@@ -1,8 +1,11 @@
-import type { Element, Root } from "hast";
+import type { Element } from "hast";
 import rehypeParse from "rehype-parse";
 import { unified } from "unified";
 import { createHash } from "node:crypto";
 import { getGovernment } from "../fetch-government.ts";
+import { decodeHtmlBytes, elements } from "../html-utils.ts";
+
+export { elements };
 
 const origin = "https://www.nta.go.jp";
 const answerPath = "/taxes/shiraberu/taxanswer/";
@@ -45,13 +48,6 @@ export interface Page {
 const parser = unified().use(rehypeParse);
 export const digest = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
-export function* elements(node: Element | Root, tag?: string): Generator<Element> {
-  if (node.type === "element" && (!tag || node.tagName === tag)) yield node;
-  for (const child of node.children) {
-    if (child.type === "element") yield* elements(child, tag);
-  }
-}
-
 export function text(node: Element): string {
   return node.children.map((child) => child.type === "text" ? child.value : child.type === "element" ? text(child) : "").join("");
 }
@@ -62,9 +58,7 @@ export function compact(value: string): string {
 
 export function parsePage(resource: Resource): Page {
   if (!resource.contentType.includes("text/html")) throw new Error(`Expected HTML: ${resource.url}`);
-  const preview = resource.bytes.subarray(0, 4096).toString("latin1");
-  const charset = (resource.contentType + ";" + preview).match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ?? "utf-8";
-  const document = parser.parse(new TextDecoder(charset).decode(resource.bytes));
+  const document = parser.parse(decodeHtmlBytes(resource.bytes, resource.contentType));
   const body = new URL(resource.url).pathname === invoicePath + "invoice.htm"
     ? [...elements(document, "body")][0]
     : [...elements(document)].find((element) => element.properties.id === "contents");

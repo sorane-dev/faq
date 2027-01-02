@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildOverlayPack,
+  safeHttpUrl,
   validateLgCode,
   writeKnowledgePacks,
   type OverlayPackContactInput,
@@ -21,15 +22,6 @@ export interface CsvOverlayMeta {
   sourceTitle?: string;
   licenseUrl?: string;
   checkedAt?: string;
-}
-
-function isSafeHttpUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    return (parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password;
-  } catch {
-    return false;
-  }
 }
 
 export function parseCsv(rawText: string): Array<Record<string, string>> {
@@ -106,7 +98,7 @@ export function csvRowsToOverlayInput(
   }
 
   const portalUrl = meta.portalUrl?.trim() || "";
-  if (portalUrl && !isSafeHttpUrl(portalUrl)) {
+  if (portalUrl && !safeHttpUrl(portalUrl)) {
     throw new Error(`Invalid portal URL: ${portalUrl}`);
   }
 
@@ -135,7 +127,7 @@ export function csvRowsToOverlayInput(
     }
 
     const rawPageUrl = (row.pageUrl || row.localUrl || portalUrl).trim();
-    if (!rawPageUrl || !isSafeHttpUrl(rawPageUrl)) {
+    if (!rawPageUrl || !safeHttpUrl(rawPageUrl)) {
       throw new Error(`Row ${lineNo} (${id}): valid http(s) pageUrl (or --portal) is required`);
     }
     if (!fallbackOriginUrl) fallbackOriginUrl = rawPageUrl;
@@ -182,7 +174,7 @@ export function csvRowsToOverlayInput(
 
   const sourceUrl = portalUrl || fallbackOriginUrl;
   const licenseUrl = meta.licenseUrl?.trim() || sourceUrl;
-  if (!isSafeHttpUrl(licenseUrl)) {
+  if (!safeHttpUrl(licenseUrl)) {
     throw new Error(`Invalid licenseUrl: ${licenseUrl}`);
   }
 

@@ -1,11 +1,6 @@
-import { escapeHtml, isSafeUrl } from "@sorane/core";
+import { escapeHtml } from "@sorane/core";
 import { govbotSource, type FaqSource } from "./model.ts";
-
-function safeHrefAttr(url: string): string {
-  const trimmed = url.trim();
-  if (!trimmed || !isSafeUrl(trimmed)) return "#";
-  return escapeHtml(trimmed);
-}
+import { safeHrefAttr } from "./text-links.ts";
 
 const count = new Intl.NumberFormat("ja-JP");
 const etaxBase = "https://www.e-tax.nta.go.jp/toiawase/";

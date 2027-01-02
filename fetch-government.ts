@@ -1,5 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import robotsParser from "robots-parser";
+import { decodeHtmlBytes } from "./html-utils.ts";
 import { governmentUrl } from "./model.ts";
 
 const agent = "SoraneFAQ";
@@ -99,7 +100,5 @@ export async function getHtml(url: string) {
   const response = await getGovernment(url, 4 * 1024 * 1024);
   const type = response.headers.get("content-type") ?? "";
   if (!type.includes("text/html")) throw new Error(`Expected HTML at ${url}`);
-  const preview = response.bytes.subarray(0, 4096).toString("latin1");
-  const charset = (type + ";" + preview).match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ?? "utf-8";
-  return { url: response.url.href, text: new TextDecoder(charset).decode(response.bytes) };
+  return { url: response.url.href, text: decodeHtmlBytes(response.bytes, type) };
 }
