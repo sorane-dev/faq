@@ -7,7 +7,7 @@ COPY aws/handler.mjs aws/static-assets.mjs ./aws/
 COPY worker.mjs semantic.mjs bedrock.mjs ./
 COPY question-relevance/policy.mjs ./question-relevance/policy.mjs
 COPY contact-routing/rank.mjs ./contact-routing/rank.mjs
-COPY static/search.mjs static/related-search.mjs static/offline-data.mjs ./static/
+COPY static/search.mjs static/related-search.mjs static/offline-data.mjs static/local-ai.mjs ./static/
 COPY dist ./dist
 
 RUN chmod -R a+rX,go-w,u-w /staging

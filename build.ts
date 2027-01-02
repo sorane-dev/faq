@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPage, escapeHtml, isSafeUrl, mergeConfig, runBuild, type MergeConfigInput } from "@sorane/core";
+import { buildPage, escapeHtml, mergeConfig, runBuild, type MergeConfigInput } from "@sorane/core";
 import { parseYaml } from "@sorane/okf";
 
 import { govbotSource, type Collection, type Entry, type Snapshot } from "./model.ts";
@@ -22,6 +22,7 @@ import { normalize } from "./static/search.mjs";
 import { buildRelatedIndex } from "./static/related-search.mjs";
 import { buildGovbotPack, buildOverlayPack, writeKnowledgePacks, type OverlayPackInput } from "./packs.ts";
 import { isDefaultCloudflareProfile, resolveSemanticProfile } from "./semantic.mjs";
+import { ANSWER_LINK_RE, answerText, safeHrefAttr } from "./text-links.ts";
 
 const semanticProfile = resolveSemanticProfile({
   profile: process.env.FAQ_AI_PROFILE,
@@ -136,12 +137,10 @@ function markdownText(text: string): string {
   return text.replace(/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/g, "\\$&");
 }
 
-const answerLink = /<([^<>]+?),\s*(https?:\/\/[^<>\s]+)>/gi;
-
 function answerMarkdown(answer: string): string {
   let text = "";
   let offset = 0;
-  for (const match of answer.matchAll(answerLink)) {
+  for (const match of answer.matchAll(ANSWER_LINK_RE)) {
     const url = URL.parse(match[2]);
     text += markdownText(answer.slice(offset, match.index));
     if (!url || url.username || url.password) {
@@ -156,10 +155,6 @@ function answerMarkdown(answer: string): string {
     .map((line) => line.trim())
     .join("\n")
     .replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
-}
-
-function answerText(answer: string): string {
-  return answer.replace(answerLink, "$1").replace(/\s+/g, " ").trim();
 }
 
 function doc(metadata: Record<string, unknown>, body: string): string {
@@ -217,12 +212,6 @@ function html(path: string, title: string, bodyHtml: string, extraHead: string[]
     extraHead,
   });
   write(join(dist, path), withReadingControls(page));
-}
-
-function safeHrefAttr(url: string): string {
-  const trimmed = url.trim();
-  if (!trimmed || !isSafeUrl(trimmed)) return "#";
-  return escapeHtml(trimmed);
 }
 
 const collectedReferences = collection?.references ?? [];

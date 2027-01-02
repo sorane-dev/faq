@@ -10,13 +10,13 @@ import {
   relatedStopWords,
 } from "./static/related-search.mjs";
 import { normalize, normalizeAliases, qaSearchAliases } from "./static/search.mjs";
+import { answerText } from "./text-links.ts";
 
 export const GOVBOT_PACK_ID = "govbot-ja";
 export const GOVBOT_PACK_TITLE = "くらしの行政FAQ（総務省 Govbot）";
 export const GOVBOT_PACK_DESCRIPTION =
   "総務省 Govbot の公開FAQ全分野と相談窓口を端末内検索・ローカルRAG向けに整形したパックです。";
 
-const answerLinkPattern = /<([^<>]+?),\s*(https?:\/\/[^<>\s]+)>/gi;
 const controlCharPattern = /[\x00-\x1f\x7f]/;
 
 export interface PackLink {
@@ -192,16 +192,139 @@ export function validateLgCode(code: string | undefined): boolean {
   return digits[5] === expected;
 }
 
-function answerText(answer: string): string {
-  return answer.replace(answerLinkPattern, "$1").replace(/\s+/g, " ").trim();
-}
-
 function collapseText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
 function sha256Hex(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
+interface FinalizePackOptions {
+  packId: string;
+  title: string;
+  description: string;
+  lang: string;
+  checkedAt: string;
+  versionPrefix: string;
+  source: PackSource;
+  faqRecords: PackRecord[];
+  contactRecords: PackRecord[];
+  kind?: "overlay";
+  extendsPack?: string;
+  municipality?: PackMunicipality;
+  extraDetail?: (record: PackRecord) => Array<string | undefined>;
+}
+
+function finalizePack(options: FinalizePackOptions): BuiltPack {
+  const {
+    packId,
+    title,
+    description,
+    lang,
+    checkedAt,
+    versionPrefix,
+    source,
+    faqRecords,
+    contactRecords,
+    kind,
+    extendsPack,
+    municipality,
+    extraDetail,
+  } = options;
+
+  const records = [...faqRecords, ...contactRecords];
+  const indexInput = records.map((record) => ({
+    question: record.question,
+    answer: record.answer,
+    detail: (extraDetail ? extraDetail(record) : [record.topic, record.agency, record.detail])
+      .filter(Boolean)
+      .join(" "),
+    keywords: record.keywords,
+  }));
+  const postings = buildRelatedIndex(indexInput, normalize) as Record<string, number[]>;
+
+  const indexPayload: PackIndex = {
+    schemaVersion: 1,
+    packId,
+    algorithm: "bm25f-ja-v1",
+    docCount: records.length,
+    normalization: {
+      form: "NFKC",
+      lowercase: true,
+      foldKatakanaToHiragana: true,
+    },
+    aliases: {
+      ...normalizeAliases,
+      ...qaSearchAliases,
+      ...relatedAliases,
+    },
+    stopWords: [...relatedStopWords],
+    generalQuestionWords: [...relatedGeneralQuestionWords],
+    postings,
+  };
+
+  const recordsContent = JSON.stringify({
+    schemaVersion: 1,
+    packId,
+    ...(kind ? { kind } : {}),
+    ...(extendsPack ? { extends: extendsPack } : {}),
+    ...(municipality ? { municipality } : {}),
+    records,
+  });
+  const indexContent = JSON.stringify(indexPayload);
+
+  const recordsSha256 = sha256Hex(recordsContent);
+  const indexSha256 = sha256Hex(indexContent);
+  const recordsBytes = Buffer.byteLength(recordsContent, "utf8");
+  const indexBytes = Buffer.byteLength(indexContent, "utf8");
+
+  const recordsFileName = `records-${recordsSha256.slice(0, 16)}.json`;
+  const indexFileName = `index-${indexSha256.slice(0, 16)}.json`;
+  const filesHash16 = sha256Hex(`${recordsSha256}\0${indexSha256}`).slice(0, 16);
+
+  const counts: PackCounts = {
+    total: records.length,
+    faq: faqRecords.length,
+    contact: contactRecords.length,
+    topics: new Set(faqRecords.map((r) => r.topic)).size,
+  };
+
+  const manifest: PackManifest = {
+    schemaVersion: 1,
+    packId,
+    ...(kind ? { kind } : {}),
+    ...(extendsPack ? { extends: extendsPack } : {}),
+    ...(municipality ? { municipality } : {}),
+    title,
+    lang,
+    version: `${versionPrefix}-${filesHash16}`,
+    generatedAt: checkedAt,
+    checkedAt,
+    source,
+    counts,
+    files: {
+      records: {
+        path: recordsFileName,
+        bytes: recordsBytes,
+        sha256: recordsSha256,
+      },
+      index: {
+        path: indexFileName,
+        bytes: indexBytes,
+        sha256: indexSha256,
+      },
+    },
+  };
+
+  return {
+    packId,
+    title,
+    description,
+    manifest,
+    recordsFile: { name: recordsFileName, content: recordsContent, bytes: recordsBytes, sha256: recordsSha256 },
+    indexFile: { name: indexFileName, content: indexContent, bytes: indexBytes, sha256: indexSha256 },
+  };
 }
 
 function sanitizeLinks(rawAnswer: string): PackLink[] {
@@ -360,66 +483,13 @@ export function buildGovbotPack(options: GovbotPackOptions): BuiltPack {
     return record;
   });
 
-  const records = [...faqRecords, ...contactRecords];
-  const indexInput = records.map((record) => ({
-    question: record.question,
-    answer: record.answer,
-    detail: [record.topic, record.agency, record.detail].filter(Boolean).join(" "),
-    keywords: record.keywords,
-  }));
-  const postings = buildRelatedIndex(indexInput, normalize) as Record<string, number[]>;
-
-  const indexPayload: PackIndex = {
-    schemaVersion: 1,
-    packId: GOVBOT_PACK_ID,
-    algorithm: "bm25f-ja-v1",
-    docCount: records.length,
-    normalization: {
-      form: "NFKC",
-      lowercase: true,
-      foldKatakanaToHiragana: true,
-    },
-    aliases: {
-      ...normalizeAliases,
-      ...qaSearchAliases,
-      ...relatedAliases,
-    },
-    stopWords: [...relatedStopWords],
-    generalQuestionWords: [...relatedGeneralQuestionWords],
-    postings,
-  };
-
-  const recordsContent = JSON.stringify({
-    schemaVersion: 1,
-    packId: GOVBOT_PACK_ID,
-    records,
-  });
-  const indexContent = JSON.stringify(indexPayload);
-
-  const recordsSha256 = sha256Hex(recordsContent);
-  const indexSha256 = sha256Hex(indexContent);
-  const recordsBytes = Buffer.byteLength(recordsContent, "utf8");
-  const indexBytes = Buffer.byteLength(indexContent, "utf8");
-
-  const recordsFileName = `records-${recordsSha256.slice(0, 16)}.json`;
-  const indexFileName = `index-${indexSha256.slice(0, 16)}.json`;
-  const filesHash16 = sha256Hex(`${recordsSha256}\0${indexSha256}`).slice(0, 16);
-
-  const counts: PackCounts = {
-    total: records.length,
-    faq: faqRecords.length,
-    contact: contactRecords.length,
-    topics: new Set(faqRecords.map((r) => r.topic)).size,
-  };
-
-  const manifest: PackManifest = {
-    schemaVersion: 1,
+  return finalizePack({
     packId: GOVBOT_PACK_ID,
     title: GOVBOT_PACK_TITLE,
+    description: GOVBOT_PACK_DESCRIPTION,
     lang: "ja",
-    version: `${snapshot.date}-${filesHash16}`,
-    generatedAt: checkedAt,
     checkedAt,
+    versionPrefix: snapshot.date,
     source: {
       id: govbotSource.id,
       title: govbotSource.title,
@@ -431,29 +501,9 @@ export function buildGovbotPack(options: GovbotPackOptions): BuiltPack {
       workbookDate: snapshot.date,
       workbookSha256: snapshot.sha256,
     },
-    counts,
-    files: {
-      records: {
-        path: recordsFileName,
-        bytes: recordsBytes,
-        sha256: recordsSha256,
-      },
-      index: {
-        path: indexFileName,
-        bytes: indexBytes,
-        sha256: indexSha256,
-      },
-    },
-  };
-
-  return {
-    packId: GOVBOT_PACK_ID,
-    title: GOVBOT_PACK_TITLE,
-    description: GOVBOT_PACK_DESCRIPTION,
-    manifest,
-    recordsFile: { name: recordsFileName, content: recordsContent, bytes: recordsBytes, sha256: recordsSha256 },
-    indexFile: { name: indexFileName, content: indexContent, bytes: indexBytes, sha256: indexSha256 },
-  };
+    faqRecords,
+    contactRecords,
+  });
 }
 
 export interface OverlayPackFaqInput {
@@ -652,66 +702,17 @@ export function buildOverlayPack(input: OverlayPackInput): BuiltPack {
     return record;
   });
 
-  const records = [...faqRecords, ...contactRecords];
-  const indexInput = records.map((record) => ({
-    question: record.question,
-    answer: record.answer,
-    detail: [record.topic, name, record.agency, record.detail].filter(Boolean).join(" "),
-    keywords: record.keywords,
-  }));
-  const postings = buildRelatedIndex(indexInput, normalize) as Record<string, number[]>;
-
-  const indexPayload: PackIndex = {
-    schemaVersion: 1,
-    packId,
-    algorithm: "bm25f-ja-v1",
-    docCount: records.length,
-    normalization: {
-      form: "NFKC",
-      lowercase: true,
-      foldKatakanaToHiragana: true,
-    },
-    aliases: {
-      ...normalizeAliases,
-      ...qaSearchAliases,
-      ...relatedAliases,
-    },
-    stopWords: [...relatedStopWords],
-    generalQuestionWords: [...relatedGeneralQuestionWords],
-    postings,
-  };
-
-  const recordsContent = JSON.stringify({
-    schemaVersion: 1,
-    packId,
-    kind: "overlay",
-    extends: baseExtends,
-    municipality: cleanMunicipality,
-    records,
-  });
-  const indexContent = JSON.stringify(indexPayload);
-
-  const recordsSha256 = sha256Hex(recordsContent);
-  const indexSha256 = sha256Hex(indexContent);
-  const recordsBytes = Buffer.byteLength(recordsContent, "utf8");
-  const indexBytes = Buffer.byteLength(indexContent, "utf8");
-
-  const recordsFileName = `records-${recordsSha256.slice(0, 16)}.json`;
-  const indexFileName = `index-${indexSha256.slice(0, 16)}.json`;
-  const filesHash16 = sha256Hex(`${recordsSha256}\0${indexSha256}`).slice(0, 16);
   const datePrefix = /^\d{4}-\d{2}-\d{2}/.test(checkedAt) ? checkedAt.slice(0, 10) : "overlay";
-
-  const manifest: PackManifest = {
-    schemaVersion: 1,
+  return finalizePack({
     packId,
-    kind: "overlay",
-    extends: baseExtends,
-    municipality: cleanMunicipality,
     title,
+    description,
     lang,
-    version: `${datePrefix}-${filesHash16}`,
-    generatedAt: checkedAt,
     checkedAt,
+    versionPrefix: datePrefix,
+    kind: "overlay",
+    extendsPack: baseExtends,
+    municipality: cleanMunicipality,
     source: {
       id: source.id.trim(),
       title: collapseText(source.title),
@@ -720,34 +721,10 @@ export function buildOverlayPack(input: OverlayPackInput): BuiltPack {
       url: sourceUrl,
       licenseUrl,
     },
-    counts: {
-      total: records.length,
-      faq: faqRecords.length,
-      contact: contactRecords.length,
-      topics: new Set(faqRecords.map((r) => r.topic)).size,
-    },
-    files: {
-      records: {
-        path: recordsFileName,
-        bytes: recordsBytes,
-        sha256: recordsSha256,
-      },
-      index: {
-        path: indexFileName,
-        bytes: indexBytes,
-        sha256: indexSha256,
-      },
-    },
-  };
-
-  return {
-    packId,
-    title,
-    description,
-    manifest,
-    recordsFile: { name: recordsFileName, content: recordsContent, bytes: recordsBytes, sha256: recordsSha256 },
-    indexFile: { name: indexFileName, content: indexContent, bytes: indexBytes, sha256: indexSha256 },
-  };
+    faqRecords,
+    contactRecords,
+    extraDetail: (record) => [record.topic, name, record.agency, record.detail],
+  });
 }
 
 function writeFile(targetPath: string, content: string): void {

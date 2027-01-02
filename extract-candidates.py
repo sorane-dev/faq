@@ -24,7 +24,7 @@ def main_area(doc):
     nodes = doc.xpath('//main|//*[@role="main"]')
     if nodes:
         return nodes[0]
-    ids = ('contents', 'main', 'main-content', 'content', 'content-main', 'main_contents', 'mainContents', 'contentbody', 'mainArea', 'main_content', 'mainContents', 'rightArea', 'tmp_contents', 'main_body')
+    ids = ('contents', 'main', 'main-content', 'content', 'content-main', 'main_contents', 'mainContents', 'contentbody', 'mainArea', 'main_content', 'rightArea', 'tmp_contents', 'main_body')
     for id_value in ids:
         nodes = doc.xpath('//*[@id=$id]', id=id_value)
         if nodes:

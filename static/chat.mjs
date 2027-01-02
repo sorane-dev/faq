@@ -14,6 +14,7 @@ import {
   dedupeRecords,
   detectSensitiveInput,
   evaluateRecordFreshness,
+  isAbortError,
   isNonJapaneseQuery,
   mergeCandidateLists,
   resolveAutoChatMode,
@@ -254,10 +255,6 @@ function recordLinkHref(record) {
     return `${base}#answer`;
   }
   return base;
-}
-
-function isAbortError(error) {
-  return error?.name === "AbortError" || error?.code === 20;
 }
 
 function applyEmbedLinkTarget(link, isEmbed) {

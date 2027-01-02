@@ -808,6 +808,7 @@ test("aws Dockerfile and dockerignore enforce multi-stage digest-pinned non-root
     "static/search.mjs",
     "static/related-search.mjs",
     "static/offline-data.mjs",
+    "static/local-ai.mjs",
     "dist",
   ]) {
     assert.equal(dockerfile.includes(runtimeFile), true, `Expected Dockerfile to copy ${runtimeFile}`);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { pct, percentile } from "./metrics.mjs";
 
 export const DISALLOWED_PII_KEYS = Object.freeze([
   "query",
@@ -102,13 +103,6 @@ export function parseNdjsonLines(rawText) {
     }
   }
   return entries;
-}
-
-function percentile(values, p) {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const rank = Math.ceil((p / 100) * sorted.length) - 1;
-  return sorted[Math.max(0, Math.min(sorted.length - 1, rank))];
 }
 
 function increment(map, key) {
@@ -223,10 +217,6 @@ export function aggregateKpiLogs(entries = []) {
       violations: piiViolations,
     },
   };
-}
-
-function pct(value) {
-  return `${(value * 100).toFixed(1)}%`;
 }
 
 export function formatKpiMarkdown(summary) {

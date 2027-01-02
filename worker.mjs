@@ -3,6 +3,7 @@ import { acceptsQuestionScore } from "./question-relevance/policy.mjs";
 import { decodeEmbedding, passage, resolveSemanticProfile } from "./semantic.mjs";
 import { distinctRecords, matchesKind, normalize, prepareIndex, prioritizeOtherKind, searchEntries, searchWithRelated } from "./static/search.mjs";
 import { questionEvidence, rankRelated, relatedTerms } from "./static/related-search.mjs";
+import { isNonJapaneseQuery } from "./static/local-ai.mjs";
 
 const path = "/api/search";
 const feedbackPath = "/api/feedback";
@@ -215,24 +216,17 @@ function classifyFallbackError(error, deadlineAborted, requestAborted) {
   return "ai-error";
 }
 
-const CROSS_LINGUAL_SCRIPT_RE = /[\p{Script=Latin}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Hebrew}\p{Script=Bengali}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Lao}]/gu;
-const JAPANESE_KANA_RE = /[ぁ-ゖァ-ヶー]/;
-const CHINESE_NON_JA_RE = /[么吗这们个为对办证护签补贴缴户儿迁钱费疗险领转报怎请兒國簽證辦麼這們對嗎繳醫轉學]/u;
-const HAN_RE = /\p{Script=Han}/u;
-const FAQ_ID_RE = /^[a-z]{1,4}(?:-[a-z0-9]+)+$/i;
-const PHONE_RE = /^(?:#\d{4}|18[89]|0\d{1,4}[\s\-‐−–―ー]?\d{1,4}[\s\-‐−–―ー]?\d{3,4})$/;
-const ASCII_FAQ_TERM_RE = /^(?:e-?tax|fax|faq|pdf|csv|json|okfc|govbot)$/i;
-
-function isCrossLingualQuery(rawQuery) {
-  const text = String(rawQuery ?? "").trim();
-  if (!text) return false;
-  if (FAQ_ID_RE.test(text) || PHONE_RE.test(text) || ASCII_FAQ_TERM_RE.test(text)) return false;
-  if (text.includes("@") || /^https?:\/\//i.test(text)) return false;
-  if (JAPANESE_KANA_RE.test(text)) return false;
-  if (CHINESE_NON_JA_RE.test(text)) return true;
-  if (HAN_RE.test(text)) return false;
-  const matches = text.match(CROSS_LINGUAL_SCRIPT_RE);
-  return Boolean(matches && matches.length >= 2);
+function checkPostAndOrigin(request, url, onReject) {
+  if (request.method !== "POST") {
+    onReject(405);
+    return new Response(null, { status: 405, headers: { Allow: "POST", ...responseHeaders } });
+  }
+  const origin = request.headers.get("Origin");
+  if ((origin && origin !== url.origin) || request.headers.get("Sec-Fetch-Site") === "cross-site") {
+    onReject(403);
+    return json({ error: "Forbidden" }, 403);
+  }
+  return null;
 }
 
 export function createWorker({
@@ -246,6 +240,16 @@ export function createWorker({
   // These are immutable public assets for this deployed Worker version.
   let corpus;
   let vectors;
+
+  async function checkRateLimit(request, env, limiter, errorMessage, onLimit) {
+    if (!limiter) return null;
+    const limitKey = normalizeRateLimitKey(getClientIp(request, env));
+    if (!(await limiter.limit({ key: limitKey })).success) {
+      onLimit();
+      return json({ error: errorMessage }, 429);
+    }
+    return null;
+  }
 
   async function loadCorpus(binding) {
     if (corpus) return corpus;
@@ -289,26 +293,21 @@ export function createWorker({
             // Logging must never fail feedback requests.
           }
         }
-        if (request.method !== "POST") {
-          emitFeedbackLog({ status: 405 });
-          return new Response(null, { status: 405, headers: { Allow: "POST", ...responseHeaders } });
-        }
-        const origin = request.headers.get("Origin");
-        if ((origin && origin !== url.origin) || request.headers.get("Sec-Fetch-Site") === "cross-site") {
-          emitFeedbackLog({ status: 403 });
-          return json({ error: "Forbidden" }, 403);
-        }
+        const guardError = checkPostAndOrigin(request, url, (status) => emitFeedbackLog({ status }));
+        if (guardError) return guardError;
         const feedback = await readFeedback(request);
         if (!feedback) {
           emitFeedbackLog({ status: 400 });
           return json({ error: "Invalid feedback" }, 400);
         }
-        const limitKey = normalizeRateLimitKey(getClientIp(request, env));
-        const limiter = env.FEEDBACK_LIMIT ?? env.SEARCH_LIMIT;
-        if (limiter && !(await limiter.limit({ key: limitKey })).success) {
-          emitFeedbackLog({ status: 429, rateLimited: true });
-          return json({ error: "Feedback temporarily limited" }, 429);
-        }
+        const rateLimitError = await checkRateLimit(
+          request,
+          env,
+          env.FEEDBACK_LIMIT ?? env.SEARCH_LIMIT,
+          "Feedback temporarily limited",
+          () => emitFeedbackLog({ status: 429, rateLimited: true }),
+        );
+        if (rateLimitError) return rateLimitError;
         emitFeedbackLog({ status: 202, ...feedback });
         return json({ ok: true }, 202);
       }
@@ -363,15 +362,8 @@ export function createWorker({
         }
       }
 
-      if (request.method !== "POST") {
-        emitLog({ status: 405, retrieval: "rejected" });
-        return new Response(null, { status: 405, headers: { Allow: "POST", ...responseHeaders } });
-      }
-      const origin = request.headers.get("Origin");
-      if ((origin && origin !== url.origin) || request.headers.get("Sec-Fetch-Site") === "cross-site") {
-        emitLog({ status: 403, retrieval: "rejected" });
-        return json({ error: "Forbidden" }, 403);
-      }
+      const guardError = checkPostAndOrigin(request, url, (status) => emitLog({ status, retrieval: "rejected" }));
+      if (guardError) return guardError;
       const input = await readQuery(request);
       if (!input) {
         emitLog({ status: 400, retrieval: "rejected" });
@@ -381,11 +373,14 @@ export function createWorker({
       const logMode = mode === "contact-routing" ? "contact-routing" : "search";
       const logKind = kind ?? "all";
       const queryLength = query.length;
-      const limitKey = normalizeRateLimitKey(getClientIp(request, env));
-      if (env.SEARCH_LIMIT && !(await env.SEARCH_LIMIT.limit({ key: limitKey })).success) {
-        emitLog({ status: 429, mode: logMode, kind: logKind, retrieval: "rejected", rateLimited: true, queryLength });
-        return json({ error: "Search temporarily limited" }, 429);
-      }
+      const rateLimitError = await checkRateLimit(
+        request,
+        env,
+        env.SEARCH_LIMIT,
+        "Search temporarily limited",
+        () => emitLog({ status: 429, mode: logMode, kind: logKind, retrieval: "rejected", rateLimited: true, queryLength }),
+      );
+      if (rateLimitError) return rateLimitError;
       let lastDeadlineAborted = false;
       async function withinBudget(work) {
         const remaining = Math.floor(semanticBudgetMs - (performance.now() - started));
@@ -471,7 +466,7 @@ export function createWorker({
           emitLog({ status: 200, mode: logMode, kind: logKind, retrieval: isExact ? "exact" : "short-keyword", records: out, queryLength });
           return json({ results: out });
         }
-        const crossLingual = isCrossLingualQuery(query);
+        const crossLingual = isNonJapaneseQuery(query);
         const { terms, expansion } = relatedTerms(query, normalize);
         const hasRelatedTerms = [...terms, ...expansion].some((word) => Object.hasOwn(related, word));
         if (!hasRelatedTerms && !crossLingual) {

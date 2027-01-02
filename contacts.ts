@@ -1,4 +1,5 @@
 import type { Entry } from "./model.ts";
+import { ANSWER_LINK_RE } from "./text-links.ts";
 
 export const contactTopic = "国等の相談窓口はこちら";
 export const contactsHome = "/contact-data.html#contacts";
@@ -66,8 +67,7 @@ function httpUrl(value: string): string | undefined {
 
 export function officialLinks(value: string): { url: string; label: string }[] {
   const links = new Map<string, string>();
-  const labeled = /<([^<>]+?),\s*(https?:\/\/[^<>\s]+)>/gi;
-  const remaining = value.replace(labeled, (_, label: string, href: string) => {
+  const remaining = value.replace(ANSWER_LINK_RE, (_, label: string, href: string) => {
     const url = httpUrl(href);
     if (url) links.set(url, label.trim());
     return "";

@@ -1,12 +1,7 @@
 import type { SourceReference } from "./model.ts";
-import { escapeHtml, isSafeUrl } from "@sorane/core";
+import { escapeHtml } from "@sorane/core";
 import { contactsData, contactsHome, contactUrl, type Contact, type ContactChannel } from "./contacts.ts";
-
-function safeHrefAttr(url: string): string {
-  const trimmed = url.trim();
-  if (!trimmed || !isSafeUrl(trimmed)) return "#";
-  return escapeHtml(trimmed);
-}
+import { ANSWER_LINK_RE, safeHrefAttr } from "./text-links.ts";
 
 const count = new Intl.NumberFormat("ja-JP");
 
@@ -38,7 +33,7 @@ function channelLink(channel: ContactChannel) {
 }
 
 function readableField(value: string): string {
-  return escapeHtml(value.replace(/<([^<>]+?),\s*https?:\/\/[^<>\s]+>/gi, "$1")).replace(/\n/g, "<br>");
+  return escapeHtml(value.replace(ANSWER_LINK_RE, "$1")).replace(/\n/g, "<br>");
 }
 
 function td(label: string, value?: string) {
